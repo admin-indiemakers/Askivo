@@ -14,7 +14,7 @@ export function ProjectCard({ project }: { project: Project }) {
     <Link
       to="/projects/$projectId"
       params={{ projectId: project.id }}
-      className="group flex flex-col rounded-2xl border border-[#E8E3D8] bg-[#FAF8F5] card-hover p-4 shadow-card transition-all hover:-translate-y-0.5 hover:shadow-pop"
+      className="group flex flex-col rounded-2xl border border-[#E8E3D8] bg-white card-hover p-4 shadow-card transition-all hover:-translate-y-0.5 hover:shadow-pop"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2.5">

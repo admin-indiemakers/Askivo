@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { formatDistanceToNow } from "date-fns";
 import {
@@ -12,9 +12,12 @@ import {
   GanttChart,
   LayoutGrid,
   ListChecks,
+  Maximize2,
   Menu,
+  Minimize2,
   PanelLeftClose,
   PanelLeftOpen,
+  PanelRightClose,
   PanelRightOpen,
   Plus,
   Search,
@@ -62,6 +65,7 @@ import { cn } from "@/lib/utils";
 
 const NAV = [
   { to: "/", label: "Overview", icon: LayoutGrid },
+  { to: "/ai", label: "AI Assistant", icon: Bot },
   { to: "/tasks", label: "My Tasks", icon: ListChecks },
   { to: "/projects", label: "Projects", icon: FolderKanban },
   { to: "/beacon", label: "Beacon", icon: RadioTower },
@@ -69,7 +73,6 @@ const NAV = [
   { to: "/calendar", label: "Calendar", icon: Calendar },
   { to: "/timeline", label: "Timeline", icon: GanttChart },
   { to: "/reports", label: "Reports & Analytics", icon: BarChart3 },
-  { to: "/ai", label: "AI Assistant", icon: Bot },
   { to: "/documents", label: "Documents", icon: FileText },
   { to: "/notifications", label: "Notifications", icon: Bell },
   { to: "/settings", label: "Settings", icon: Settings },
@@ -426,10 +429,57 @@ export function NotificationBell() {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { ui } = useStore();
+  const navigate = useNavigate();
   const [mobileAi, setMobileAi] = useState(false);
   const [search, setSearch] = useState(false);
   const [voice, setVoice] = useState(false);
   const [wide, setWide] = useState(true);
+
+  // Resizable AI Assistant dock width
+  const [aiDockWidth, setAiDockWidth] = useState(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("nexus_ai_dock_width");
+      if (saved) {
+        const parsed = parseInt(saved, 10);
+        if (!isNaN(parsed) && parsed >= 320 && parsed <= 800) return parsed;
+      }
+    }
+    return 380;
+  });
+  const [isResizingAi, setIsResizingAi] = useState(false);
+  const resizeStartXRef = useRef(0);
+  const resizeStartWidthRef = useRef(380);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem("nexus_ai_dock_width", String(aiDockWidth));
+      } catch {
+        // ignore
+      }
+    }
+  }, [aiDockWidth]);
+
+  useEffect(() => {
+    if (!isResizingAi) return;
+
+    const onPointerMove = (e: MouseEvent) => {
+      const delta = resizeStartXRef.current - e.clientX;
+      const newWidth = Math.min(800, Math.max(320, resizeStartWidthRef.current + delta));
+      setAiDockWidth(newWidth);
+    };
+
+    const onPointerUp = () => {
+      setIsResizingAi(false);
+    };
+
+    document.addEventListener("mousemove", onPointerMove);
+    document.addEventListener("mouseup", onPointerUp);
+    return () => {
+      document.removeEventListener("mousemove", onPointerMove);
+      document.removeEventListener("mouseup", onPointerUp);
+    };
+  }, [isResizingAi]);
 
   useEffect(() => {
     const mq = window.matchMedia("(min-width: 1280px)");
@@ -482,14 +532,14 @@ export function AppShell({ children }: { children: ReactNode }) {
         </Sheet>
 
         {/* Right-Hand Main Workspace Area */}
-        <div className="flex-1 flex flex-col h-full min-w-0 bg-[#FAF8F5] dark:bg-background relative overflow-hidden">
+        <div className="flex-1 flex flex-col h-full min-w-0 bg-white dark:bg-background relative overflow-hidden">
           {isAiPage ? (
             /* AI Assistant Page occupies right content with its WorkspaceHeader and chat canvas */
             children
           ) : (
             /* Regular Workspace Pages */
             <>
-              <header className="flex h-14 shrink-0 items-center gap-2 border-b border-[#E8E3D8] dark:border-border bg-[#FAF8F5] dark:bg-card px-3 md:px-5 z-10">
+              <header className="flex h-14 shrink-0 items-center gap-2 border-b border-[#E8E3D8] dark:border-border bg-white dark:bg-card px-3 md:px-5 z-10">
                 <Button
                   variant="ghost"
                   size="icon"
@@ -514,7 +564,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </Button>
                 <button
                   onClick={() => setSearch(true)}
-                  className="flex h-8 max-w-md flex-1 items-center gap-2 rounded-full border border-[#E8E3D8] dark:border-border bg-[#FAF8F5] dark:bg-background hover:bg-[#EFECE5] px-3.5 text-xs text-muted-foreground transition-colors cursor-pointer"
+                  className="flex h-8 max-w-md flex-1 items-center gap-2 rounded-full border border-[#E8E3D8] dark:border-border bg-white dark:bg-background hover:bg-[#F5F3EE] px-3.5 text-xs text-muted-foreground transition-colors cursor-pointer"
                 >
                   <Search className="size-3.5" />
                   <span className="flex-1 text-left">Search projects, tasks, people…</span>
@@ -528,7 +578,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <Button
                     variant="outline"
                     size="sm"
-                    className="h-7.5 rounded-full text-xs gap-1.5 border-[#E8E3D8] dark:border-border bg-[#FAF8F5] dark:bg-card hover:bg-[#EFECE5] text-[#111111] dark:text-foreground"
+                    className="h-7.5 rounded-full text-xs gap-1.5 border-[#E8E3D8] dark:border-border bg-white dark:bg-card hover:bg-[#F5F3EE] text-[#111111] dark:text-foreground"
                     onClick={() => setVoice(true)}
                     aria-label="Talk to Voice Assistant"
                   >
@@ -539,7 +589,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <Button
                       variant="outline"
                       size="sm"
-                      className="h-7.5 rounded-full text-xs gap-1.5 border-[#E8E3D8] dark:border-border bg-[#FAF8F5] dark:bg-card hover:bg-[#EFECE5] text-[#111111] dark:text-foreground"
+                      className="h-7.5 rounded-full text-xs gap-1.5 border-[#E8E3D8] dark:border-border bg-white dark:bg-card hover:bg-[#F5F3EE] text-[#111111] dark:text-foreground"
                       onClick={() => (wide ? ui.setAiOpen(true) : setMobileAi(true))}
                     >
                       <Bot className="size-3.5 text-primary" />
@@ -560,20 +610,82 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </div>
               </header>
 
-              <main className="flex-1 overflow-y-auto bg-[#FAF8F5] dark:bg-background no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+              <main className="flex-1 overflow-y-auto bg-white dark:bg-background no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
                 <div className="mx-auto max-w-[1280px] px-4 py-6 md:px-8">{children}</div>
               </main>
             </>
           )}
         </div>
 
-        {/* Companion AI Dock on right if opened on non-AI pages */}
+        {/* Companion AI Dock on right if opened on non-AI pages (Resizable) */}
         {showAiDock && (
-          <div className="w-[340px] shrink-0 border-l border-[#E8E3D8] dark:border-border bg-[#FAF8F5]">
-            <AiPanel />
+          <div
+            style={{ width: `${aiDockWidth}px` }}
+            className={cn(
+              "relative shrink-0 border-l border-[#E8E3D8] dark:border-border bg-[#FAF8F5] flex flex-col transition-none",
+              isResizingAi && "select-none",
+            )}
+          >
+            {/* Draggable resize handle */}
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize AI assistant panel"
+              className={cn(
+                "group absolute -left-1.5 top-0 bottom-0 w-3 cursor-col-resize z-30 flex items-center justify-center transition-colors",
+                isResizingAi ? "cursor-col-resize" : "",
+              )}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                resizeStartXRef.current = e.clientX;
+                resizeStartWidthRef.current = aiDockWidth;
+                setIsResizingAi(true);
+              }}
+            >
+              <div
+                className={cn(
+                  "w-1 h-8 rounded-full bg-[#DDD7CB] dark:bg-muted-foreground/30 group-hover:bg-primary transition-colors",
+                  isResizingAi && "bg-primary h-12",
+                )}
+              />
+            </div>
+            <AiPanel onClose={() => ui.setAiOpen(false)} />
           </div>
         )}
       </div>
+
+      {/* Floating Bottom-Right AI Assistant Trigger Icon */}
+      {!isAiPage && !ui.aiOpen && (
+        <div className="fixed bottom-6 right-6 z-40">
+          <button
+            type="button"
+            aria-label="Open AI Assistant"
+            title="Open AI Assistant"
+            onClick={() => {
+              if (wide) ui.setAiOpen(true);
+              else setMobileAi(true);
+            }}
+            className="group relative flex size-13 items-center justify-center rounded-full bg-[#111111] text-white shadow-[0_8px_24px_rgba(0,0,0,0.24)] hover:shadow-[0_12px_28px_rgba(0,0,0,0.32)] hover:scale-105 active:scale-95 transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 cursor-pointer"
+          >
+            <Bot className="size-6 text-white transition-transform group-hover:rotate-6" />
+            <span className="absolute -top-1 -right-1 flex size-3.5">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+              <span className="relative inline-flex size-3.5 rounded-full border-2 border-white bg-emerald-500" />
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Mobile AI Assistant Drawer */}
+      <Sheet open={mobileAi} onOpenChange={setMobileAi}>
+        <SheetContent
+          side="right"
+          className="w-full sm:max-w-md p-0 bg-[#FAF8F5] border-l border-[#E8E3D8] text-[#111111]"
+        >
+          <SheetTitle className="sr-only">AI Assistant</SheetTitle>
+          <AiPanel onClose={() => setMobileAi(false)} />
+        </SheetContent>
+      </Sheet>
 
       <GlobalSearch open={search} setOpen={setSearch} />
       <TaskDrawer />

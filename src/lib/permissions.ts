@@ -4,6 +4,8 @@ import type { Role } from "./db-map";
 
 export const canManage = (role: Role | null | undefined) => role === "admin" || role === "manager";
 
+export const canDeleteMember = (role: Role | null | undefined) => role === "admin" || role === "manager";
+
 /** Managers/admins may assign anyone; members may only create work for themselves (or leave it unassigned). */
 export const canAssignTo = (
   role: Role | null | undefined,

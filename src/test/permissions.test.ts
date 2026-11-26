@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { canAssignTo, canEditTask, canManage, requiresConfirmation } from "@/lib/permissions";
+import {
+  canAssignTo,
+  canDeleteMember,
+  canEditTask,
+  canManage,
+  requiresConfirmation,
+} from "@/lib/permissions";
 
 describe("workspace permissions", () => {
   it("lets admins and project managers assign work to other people", () => {
@@ -25,6 +31,13 @@ describe("workspace permissions", () => {
   it("only admins and managers can create projects", () => {
     expect(canManage("member")).toBe(false);
     expect(canManage("manager")).toBe(true);
+  });
+
+  it("only admins and managers can delete members", () => {
+    expect(canDeleteMember("member")).toBe(false);
+    expect(canDeleteMember("manager")).toBe(true);
+    expect(canDeleteMember("admin")).toBe(true);
+    expect(canDeleteMember(null)).toBe(false);
   });
 
   it("requires confirmation for changes to more than one task", () => {

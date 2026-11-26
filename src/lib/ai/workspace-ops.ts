@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays, formatISO } from "date-fns";
 import type { Database, Json } from "@/integrations/supabase/types";
 import { toTask, type Role } from "@/lib/db-map";
-import { canAssignTo, canEditTask, canManage } from "@/lib/permissions";
+import { canAssignTo, canDeleteMember, canEditTask, canManage } from "@/lib/permissions";
 import type { Priority, Status, Task } from "@/lib/types";
 
 export interface OpsContext {
@@ -466,4 +466,171 @@ export async function rejectProposal(ctx: OpsContext, id: string) {
     return { ok: false as const, error: "Nothing to cancel." };
   await resolve(ctx, id, "rejected", null);
   return { ok: true as const };
+}
+
+export interface DeleteMemberInput {
+  memberId: string;
+  reassignToMemberId?: string | null;
+}
+
+export interface DeleteMemberResult {
+  deletedMemberId: string;
+  deletedMemberName: string;
+  unassignedTasksCount: number;
+  reassignedTasksCount: number;
+}
+
+export async function deleteMember(
+  ctx: OpsContext,
+  input: DeleteMemberInput,
+): Promise<OpResult<DeleteMemberResult>> {
+  const fail = async (error: string) => ({
+    ok: false as const,
+    error,
+    auditId: await audit(
+      ctx,
+      "delete_member",
+      "failed",
+      `Could not remove member ${input.memberId}`,
+      input,
+      { error },
+    ),
+  });
+
+  if (!canDeleteMember(ctx.role)) {
+    return fail("Only workspace admins and project managers can remove members from the team directory.");
+  }
+
+  if (input.memberId === ctx.meId) {
+    return fail("You cannot remove yourself from the workspace.");
+  }
+
+  const { data: member, error: mErr } = await ctx.sb
+    .from("members")
+    .select("*")
+    .eq("id", input.memberId)
+    .maybeSingle();
+
+  if (mErr || !member) {
+    return fail(`Team member ${input.memberId} does not exist.`);
+  }
+
+  let targetMemberName: string | null = null;
+  if (input.reassignToMemberId) {
+    if (input.reassignToMemberId === input.memberId) {
+      return fail("Cannot reassign tasks to the member being removed.");
+    }
+    const { data: targetM } = await ctx.sb
+      .from("members")
+      .select("id, name")
+      .eq("id", input.reassignToMemberId)
+      .maybeSingle();
+    if (!targetM) {
+      return fail(`Reassignment target member ${input.reassignToMemberId} does not exist.`);
+    }
+    targetMemberName = targetM.name;
+  }
+
+  // 1. Reassign or unassign tasks currently assigned to this member
+  const { data: assignedTasks, error: tErr } = await ctx.sb
+    .from("tasks")
+    .select("id, project_id, title")
+    .eq("assignee_id", input.memberId);
+
+  if (tErr) {
+    return fail(`Failed to check tasks for member: ${tErr.message}`);
+  }
+
+  const taskCount = assignedTasks?.length ?? 0;
+  if (taskCount > 0) {
+    const nextAssignee = input.reassignToMemberId ?? null;
+    const { error: taskUpdateErr } = await ctx.sb
+      .from("tasks")
+      .update({ assignee_id: nextAssignee })
+      .eq("assignee_id", input.memberId);
+
+    if (taskUpdateErr) {
+      return fail(`Failed to update assigned tasks: ${taskUpdateErr.message}`);
+    }
+  }
+
+  // 2. Unset reporter_id on tasks reported by this member
+  await ctx.sb
+    .from("tasks")
+    .update({ reporter_id: null })
+    .eq("reporter_id", input.memberId);
+
+  // 3. Update projects where this member is the owner
+  await ctx.sb
+    .from("projects")
+    .update({ owner_id: input.reassignToMemberId ?? null })
+    .eq("owner_id", input.memberId);
+
+  // 4. Remove member from project member_ids arrays
+  const { data: memberProjects } = await ctx.sb
+    .from("projects")
+    .select("id, member_ids")
+    .contains("member_ids", [input.memberId]);
+
+  if (memberProjects?.length) {
+    for (const proj of memberProjects) {
+      const updatedMemberIds = (proj.member_ids || []).filter((id) => id !== input.memberId);
+      await ctx.sb
+        .from("projects")
+        .update({ member_ids: updatedMemberIds })
+        .eq("id", proj.id);
+    }
+  }
+
+  // 5. Delete member record
+  const { error: delErr } = await ctx.sb
+    .from("members")
+    .delete()
+    .eq("id", input.memberId);
+
+  if (delErr) {
+    return fail(`Failed to delete member: ${delErr.message}`);
+  }
+
+  // If member has user_id, remove user_roles record
+  if (member.user_id) {
+    await ctx.sb
+      .from("user_roles")
+      .delete()
+      .eq("user_id", member.user_id);
+  }
+
+  const reassignedCount = input.reassignToMemberId ? taskCount : 0;
+  const unassignedCount = input.reassignToMemberId ? 0 : taskCount;
+
+  const summary = input.reassignToMemberId
+    ? `Removed member ${member.name} and reassigned ${taskCount} task(s) to ${targetMemberName}`
+    : `Removed member ${member.name} and unassigned ${taskCount} task(s)`;
+
+  await logAi(ctx, summary, null);
+
+  const auditId = await audit(
+    ctx,
+    "delete_member",
+    "executed",
+    summary,
+    input,
+    {
+      deletedMemberId: member.id,
+      deletedMemberName: member.name,
+      unassignedTasksCount: unassignedCount,
+      reassignedTasksCount: reassignedCount,
+    },
+  );
+
+  return {
+    ok: true,
+    data: {
+      deletedMemberId: member.id,
+      deletedMemberName: member.name,
+      unassignedTasksCount: unassignedCount,
+      reassignedTasksCount: reassignedCount,
+    },
+    auditId,
+  };
 }

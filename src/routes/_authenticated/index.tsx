@@ -173,7 +173,7 @@ function Overview() {
       </div>
 
       {/* Unified 4-in-1 KPI Metrics Card */}
-      <div className="rounded-2xl border border-[#E8E3D8] bg-[#FAF8F5] shadow-card overflow-hidden">
+      <div className="rounded-2xl border border-[#E8E3D8] bg-white shadow-card overflow-hidden">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
           {kpis.map((c, i) => (
             <div

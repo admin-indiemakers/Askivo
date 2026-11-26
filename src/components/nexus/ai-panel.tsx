@@ -9,8 +9,11 @@ import {
   Expand,
   History,
   Languages,
+  Maximize2,
   Mic,
   MicOff,
+  Minimize2,
+  PanelRightOpen,
   PhoneCall,
   Plus,
   Trash2,
@@ -232,7 +235,7 @@ export function AiPanel({
           <Button
             variant="ghost"
             size="icon"
-            className="size-7"
+            className="size-7 text-muted-foreground hover:text-foreground"
             aria-label="Close assistant"
             onClick={onClose}
           >
@@ -285,6 +288,7 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
   const ta = useRef<HTMLTextAreaElement>(null);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const transport = useMemo(
     () =>
@@ -361,6 +365,14 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
   });
 
   const busy = status === "submitted" || status === "streaming";
+
+  // Auto-scroll to the bottom whenever a new message is sent, received, or stream updates
+  useEffect(() => {
+    if (messages.length > 0 || busy) {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [messages, busy, status]);
+
   const send = (text: string) => {
     const t = text.trim();
     if (!t || busy) return;
@@ -375,6 +387,9 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
     setInput("");
     recordAiRequest();
     void sendMessage({ text: t });
+    setTimeout(() => {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }, 50);
   };
 
   useEffect(() => {
@@ -497,6 +512,7 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
               <Shimmer className="text-xs">Checking your workspace…</Shimmer>
             )}
           {error && !busy && <p className="text-xs text-destructive">{error.message}</p>}
+          <div ref={messagesEndRef} className="h-px w-full" />
         </ConversationContent>
         <ConversationScrollButton />
       </Conversation>

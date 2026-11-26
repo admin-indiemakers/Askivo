@@ -212,7 +212,7 @@ export function Panel({
 }) {
   return (
     <section
-      className={cn("rounded-2xl border border-[#E8E3D8] bg-[#FAF8F5] shadow-card", className)}
+      className={cn("rounded-2xl border border-[#E8E3D8] bg-white shadow-card", className)}
     >
       {title && (
         <header className="flex items-center justify-between gap-2 border-b border-[#E8E3D8] px-5 py-3.5">

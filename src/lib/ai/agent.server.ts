@@ -9,6 +9,7 @@ import { daysUntil, isOverdue, projectStats } from "@/lib/selectors";
 import { canManage, ROLE_LABEL } from "@/lib/permissions";
 import {
   createTask,
+  deleteMember,
   proposeChanges,
   proposePlan,
   resolveContext,
@@ -381,6 +382,24 @@ function buildTools(ctx: OpsContext) {
           : { error: r.error };
       },
     }),
+    delete_member: tool({
+      description:
+        "Delete or remove a member from the workspace team directory. Requires workspace admin or project manager role. Optionally reassigns their active tasks to another member (otherwise unassigns them). Deletes their membership and cleans up project ownership.",
+      inputSchema: z.object({
+        memberId: z.string().describe("ID of the member to delete/remove"),
+        reassignToMemberId: z
+          .string()
+          .nullish()
+          .describe("Optional member ID to reassign all of this member's open/assigned tasks to"),
+      }),
+      execute: async (input) => {
+        const r = await deleteMember(ctx, {
+          memberId: input.memberId,
+          reassignToMemberId: input.reassignToMemberId ?? null,
+        });
+        return r.ok ? { success: true, ...r.data } : { success: false, error: r.error };
+      },
+    }),
   };
 }
 
@@ -404,7 +423,7 @@ function systemPrompt(
 Today is ${weekday}, ${local} (user's time zone ${tz}). Resolve relative dates ("Friday", "next week", "end of month") against this date; "Friday" means the next upcoming Friday (today if today is Friday). Always state the resolved calendar date.
 
 Signed-in user: ${ctx.meName} (member id ${ctx.meId || "none"}), workspace role: ${ctx.role ? ROLE_LABEL[ctx.role] : "none"}.
-${canManage(ctx.role) ? "They may create, assign and reassign tasks for anyone and create projects." : "They are a regular member: they may only create or change tasks assigned to or reported by themselves, and cannot assign work to others or create projects. If they ask for that, explain it needs an admin or project manager — do not attempt it."}
+${canManage(ctx.role) ? "They may create, assign and reassign tasks for anyone, delete/remove team members, and create projects." : "They are a regular member: they may only create or change tasks assigned to or reported by themselves, and cannot assign work to others, remove team members, or create projects. If they ask for that, explain it needs an admin or project manager — do not attempt it."}
 ${scope ? `The user scoped this conversation to project "${scope.name}" (${scope.id}); default to it.` : ""}
 
 Team directory (id — name — job title — app role):
