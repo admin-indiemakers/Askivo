@@ -136,24 +136,114 @@ export type Database = {
         };
         Relationships: [];
       };
+      calendar_events: {
+        Row: {
+          attendee_ids: string[];
+          created_at: string;
+          created_by: string | null;
+          date: string;
+          description: string;
+          end_time: string;
+          id: string;
+          location: string;
+          meeting_url: string;
+          project_id: string | null;
+          start_time: string;
+          title: string;
+          updated_at: string;
+        };
+        Insert: {
+          attendee_ids?: string[];
+          created_at?: string;
+          created_by?: string | null;
+          date: string;
+          description?: string;
+          end_time: string;
+          id?: string;
+          location?: string;
+          meeting_url?: string;
+          project_id?: string | null;
+          start_time: string;
+          title?: string;
+          updated_at?: string;
+        };
+        Update: {
+          attendee_ids?: string[];
+          created_at?: string;
+          created_by?: string | null;
+          date?: string;
+          description?: string;
+          end_time?: string;
+          id?: string;
+          location?: string;
+          meeting_url?: string;
+          project_id?: string | null;
+          start_time?: string;
+          title?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "calendar_events_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "members";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "calendar_events_project_id_fkey";
+            columns: ["project_id"];
+            isOneToOne: false;
+            referencedRelation: "projects";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       docs: {
         Row: {
           author_id: string | null;
+          category?: string;
+          content?: string;
+          created_at?: string;
+          description?: string;
+          doc_type?: string;
+          file_name?: string | null;
+          file_path?: string | null;
+          file_size?: number | null;
           id: string;
+          mime_type?: string | null;
           project_id: string | null;
           title: string;
           updated_at: string;
         };
         Insert: {
           author_id?: string | null;
+          category?: string;
+          content?: string;
+          created_at?: string;
+          description?: string;
+          doc_type?: string;
+          file_name?: string | null;
+          file_path?: string | null;
+          file_size?: number | null;
           id?: string;
+          mime_type?: string | null;
           project_id?: string | null;
           title: string;
           updated_at?: string;
         };
         Update: {
           author_id?: string | null;
+          category?: string;
+          content?: string;
+          created_at?: string;
+          description?: string;
+          doc_type?: string;
+          file_name?: string | null;
+          file_path?: string | null;
+          file_size?: number | null;
           id?: string;
+          mime_type?: string | null;
           project_id?: string | null;
           title?: string;
           updated_at?: string;
@@ -203,6 +293,59 @@ export type Database = {
           user_id?: string | null;
         };
         Relationships: [];
+      };
+      notes: {
+        Row: {
+          archived: boolean;
+          color: string;
+          content: string;
+          created_at: string;
+          folder: string;
+          id: string;
+          pinned: boolean;
+          project_id: string | null;
+          tags: string[];
+          title: string;
+          updated_at: string;
+          user_id: string;
+        };
+        Insert: {
+          archived?: boolean;
+          color?: string;
+          content?: string;
+          created_at?: string;
+          folder?: string;
+          id?: string;
+          pinned?: boolean;
+          project_id?: string | null;
+          tags?: string[];
+          title?: string;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Update: {
+          archived?: boolean;
+          color?: string;
+          content?: string;
+          created_at?: string;
+          folder?: string;
+          id?: string;
+          pinned?: boolean;
+          project_id?: string | null;
+          tags?: string[];
+          title?: string;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "notes_project_id_fkey";
+            columns: ["project_id"];
+            isOneToOne: false;
+            referencedRelation: "projects";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       notifications: {
         Row: {
@@ -411,6 +554,240 @@ export type Database = {
           allowed_user_ids?: string[];
           updated_by?: string;
           updated_at?: string;
+        };
+        Relationships: [];
+      };
+      crm_activities: {
+        Row: {
+          activity_at: string;
+          company_id: string | null;
+          completed: boolean;
+          completed_at: string | null;
+          contact_id: string | null;
+          created_at: string;
+          deal_id: string | null;
+          description: string;
+          due_date: string | null;
+          id: string;
+          is_reminder: boolean;
+          outcome: string;
+          owner_id: string | null;
+          project_id: string | null;
+          reminder_at: string | null;
+          title: string;
+          type: string;
+          updated_at: string;
+        };
+        Insert: {
+          activity_at?: string;
+          company_id?: string | null;
+          completed?: boolean;
+          completed_at?: string | null;
+          contact_id?: string | null;
+          created_at?: string;
+          deal_id?: string | null;
+          description?: string;
+          due_date?: string | null;
+          id?: string;
+          is_reminder?: boolean;
+          outcome?: string;
+          owner_id?: string | null;
+          project_id?: string | null;
+          reminder_at?: string | null;
+          title: string;
+          type?: string;
+          updated_at?: string;
+        };
+        Update: {
+          activity_at?: string;
+          company_id?: string | null;
+          completed?: boolean;
+          completed_at?: string | null;
+          contact_id?: string | null;
+          created_at?: string;
+          deal_id?: string | null;
+          description?: string;
+          due_date?: string | null;
+          id?: string;
+          is_reminder?: boolean;
+          outcome?: string;
+          owner_id?: string | null;
+          project_id?: string | null;
+          reminder_at?: string | null;
+          title?: string;
+          type?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      crm_companies: {
+        Row: {
+          company_size: string;
+          created_at: string;
+          created_by: string | null;
+          id: string;
+          industry: string;
+          last_activity_at: string;
+          name: string;
+          notes: string;
+          onboarding_checklist: Json;
+          onboarding_progress: number;
+          onboarding_status: string;
+          owner_id: string | null;
+          primary_contact_id: string | null;
+          project_id: string | null;
+          updated_at: string;
+          website: string;
+        };
+        Insert: {
+          company_size?: string;
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          industry?: string;
+          last_activity_at?: string;
+          name: string;
+          notes?: string;
+          onboarding_checklist?: Json;
+          onboarding_progress?: number;
+          onboarding_status?: string;
+          owner_id?: string | null;
+          primary_contact_id?: string | null;
+          project_id?: string | null;
+          updated_at?: string;
+          website?: string;
+        };
+        Update: {
+          company_size?: string;
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          industry?: string;
+          last_activity_at?: string;
+          name?: string;
+          notes?: string;
+          onboarding_checklist?: Json;
+          onboarding_progress?: number;
+          onboarding_status?: string;
+          owner_id?: string | null;
+          primary_contact_id?: string | null;
+          project_id?: string | null;
+          updated_at?: string;
+          website?: string;
+        };
+        Relationships: [];
+      };
+      crm_contacts: {
+        Row: {
+          company_id: string | null;
+          created_at: string;
+          created_by: string | null;
+          designation: string;
+          email: string;
+          id: string;
+          last_contacted_at: string | null;
+          name: string;
+          notes: string;
+          owner_id: string | null;
+          phone: string;
+          project_id: string | null;
+          status: string;
+          updated_at: string;
+        };
+        Insert: {
+          company_id?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          designation?: string;
+          email?: string;
+          id?: string;
+          last_contacted_at?: string | null;
+          name: string;
+          notes?: string;
+          owner_id?: string | null;
+          phone?: string;
+          project_id?: string | null;
+          status?: string;
+          updated_at?: string;
+        };
+        Update: {
+          company_id?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          designation?: string;
+          email?: string;
+          id?: string;
+          last_contacted_at?: string | null;
+          name?: string;
+          notes?: string;
+          owner_id?: string | null;
+          phone?: string;
+          project_id?: string | null;
+          status?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      crm_deals: {
+        Row: {
+          assignee_id: string | null;
+          closed_at: string | null;
+          company_id: string | null;
+          contact_id: string | null;
+          created_at: string;
+          currency: string;
+          follow_up_date: string;
+          id: string;
+          kind: string;
+          notes: string;
+          priority: string;
+          project_id: string | null;
+          reporter_id: string | null;
+          source: string;
+          stage: string;
+          title: string;
+          updated_at: string;
+          value: number;
+        };
+        Insert: {
+          assignee_id?: string | null;
+          closed_at?: string | null;
+          company_id?: string | null;
+          contact_id?: string | null;
+          created_at?: string;
+          currency?: string;
+          follow_up_date?: string;
+          id?: string;
+          kind?: string;
+          notes?: string;
+          priority?: string;
+          project_id?: string | null;
+          reporter_id?: string | null;
+          source?: string;
+          stage?: string;
+          title: string;
+          updated_at?: string;
+          value?: number;
+        };
+        Update: {
+          assignee_id?: string | null;
+          closed_at?: string | null;
+          company_id?: string | null;
+          contact_id?: string | null;
+          created_at?: string;
+          currency?: string;
+          follow_up_date?: string;
+          id?: string;
+          kind?: string;
+          notes?: string;
+          priority?: string;
+          project_id?: string | null;
+          reporter_id?: string | null;
+          source?: string;
+          stage?: string;
+          title?: string;
+          updated_at?: string;
+          value?: number;
         };
         Relationships: [];
       };

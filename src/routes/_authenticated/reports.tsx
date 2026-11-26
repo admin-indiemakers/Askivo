@@ -25,9 +25,16 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useStore } from "@/lib/store";
-import { isOverdue, projectStats } from "@/lib/selectors";
+import {
+  crmActivityStats,
+  crmPipelineStats,
+  filterCrmByProjectAndRange,
+  formatCrmCurrency,
+  isOverdue,
+  projectStats,
+} from "@/lib/selectors";
 import { pageHead } from "@/lib/head";
-import { PRIORITIES, STATUSES } from "@/lib/types";
+import { PRIORITIES, STATUSES, type CrmDateRange } from "@/lib/types";
 import { PageHeader, Panel } from "@/components/nexus/bits";
 
 export const Route = createFileRoute("/_authenticated/reports")({
@@ -86,6 +93,17 @@ function Reports() {
     name: h.replace("_", " "),
     value: state.projects.filter((p) => projectStats(p, state.tasks).health === h).length,
   }));
+
+  const crmRange: CrmDateRange = range === "14" || range === "28" ? "30d" : "90d";
+  const crmDeals = filterCrmByProjectAndRange(state.crmDeals, proj, crmRange);
+  const crmActs = filterCrmByProjectAndRange(
+    state.crmActivities,
+    proj,
+    crmRange,
+    (a) => a.activityAt || a.createdAt,
+  ).filter((a) => who === "all" || a.ownerId === who);
+  const crmDealKpi = crmPipelineStats(crmDeals);
+  const crmActKpi = crmActivityStats(crmActs);
 
   return (
     <div>
@@ -281,6 +299,41 @@ function Reports() {
           </div>
         </Panel>
       </div>
+
+      <Panel title="Sales CRM activity & pipeline contribution" className="mt-4">
+        <div className="grid grid-cols-2 gap-3 p-4 md:grid-cols-4">
+          <div className="rounded-xl border bg-background p-3">
+            <p className="text-xs text-muted-foreground">Pipeline Value</p>
+            <p className="mt-1 text-lg font-semibold tabular-nums">
+              {formatCrmCurrency(crmDealKpi.pipelineValue)}
+            </p>
+            <p className="text-[11px] text-muted-foreground">{crmDealKpi.openDeals} open deals</p>
+          </div>
+          <div className="rounded-xl border bg-background p-3">
+            <p className="text-xs text-muted-foreground">Closed Won</p>
+            <p className="mt-1 text-lg font-semibold tabular-nums">
+              {formatCrmCurrency(crmDealKpi.wonValue)}
+            </p>
+            <p className="text-[11px] text-muted-foreground">
+              {crmDealKpi.wonDeals} won ({crmDealKpi.winRate}% win rate)
+            </p>
+          </div>
+          <div className="rounded-xl border bg-background p-3">
+            <p className="text-xs text-muted-foreground">Sales Activities Logged</p>
+            <p className="mt-1 text-lg font-semibold tabular-nums">{crmActKpi.total}</p>
+            <p className="text-[11px] text-muted-foreground">
+              {crmActKpi.calls} calls · {crmActKpi.meetings} meetings · {crmActKpi.emails} emails
+            </p>
+          </div>
+          <div className="rounded-xl border bg-background p-3">
+            <p className="text-xs text-muted-foreground">Activities Completed</p>
+            <p className="mt-1 text-lg font-semibold tabular-nums">{crmActKpi.completed}</p>
+            <p className="text-[11px] text-muted-foreground">
+              {crmActKpi.openReminders} open reminders
+            </p>
+          </div>
+        </div>
+      </Panel>
     </div>
   );
 }

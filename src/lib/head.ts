@@ -1,8 +1,8 @@
 export const pageHead = (title: string, description: string) => () => ({
   meta: [
-    { title: `${title} · NEXUS` },
+    { title: `${title} · Askivo` },
     { name: "description", content: description },
-    { property: "og:title", content: `${title} · NEXUS` },
+    { property: "og:title", content: `${title} · Askivo` },
     { property: "og:description", content: description },
     { property: "og:type", content: "website" },
     { name: "twitter:card", content: "summary_large_image" },

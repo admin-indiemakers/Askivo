@@ -1,30 +1,42 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Hexagon } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import askivoMark from "@/assets/askivo-mark.png";
 
 const safePath = (p: unknown) =>
   typeof p === "string" && p.startsWith("/") && !p.startsWith("//") ? p : "/";
 
+interface AuthSearchParams {
+  redirect?: string | undefined;
+  mode?: "up" | "in" | undefined;
+  email?: string | undefined;
+  name?: string | undefined;
+}
+
 export const Route = createFileRoute("/auth")({
-  validateSearch: (s: Record<string, unknown>) => ({
-    redirect: typeof s["redirect"] === "string" ? s["redirect"] : undefined,
-  }),
+  validateSearch: (s: Record<string, unknown>): AuthSearchParams => {
+    const out: AuthSearchParams = {};
+    if (typeof s["redirect"] === "string") out.redirect = s["redirect"];
+    if (s["mode"] === "up" || s["mode"] === "in") out.mode = s["mode"];
+    if (typeof s["email"] === "string") out.email = s["email"];
+    if (typeof s["name"] === "string") out.name = s["name"];
+    return out;
+  },
   head: () => ({
     meta: [
-      { title: "Sign in · NEXUS" },
+      { title: "Sign in · Askivo" },
       {
         name: "description",
-        content: "Sign in to your NEXUS workspace to manage projects, tasks and Nexus AI.",
+        content: "Sign in to your Askivo workspace to manage projects, tasks and Askivo AI.",
       },
-      { property: "og:title", content: "Sign in · NEXUS" },
+      { property: "og:title", content: "Sign in · Askivo" },
       {
         property: "og:description",
-        content: "Sign in to your NEXUS workspace to manage projects, tasks and Nexus AI.",
+        content: "Sign in to your Askivo workspace to manage projects, tasks and Askivo AI.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -34,15 +46,15 @@ export const Route = createFileRoute("/auth")({
 });
 
 function AuthPage() {
-  const { redirect } = Route.useSearch();
+  const search = Route.useSearch();
   const navigate = useNavigate();
-  const [mode, setMode] = useState<"in" | "up">("in");
-  const [email, setEmail] = useState("");
+  const [mode, setMode] = useState<"in" | "up">(search.mode || "in");
+  const [email, setEmail] = useState(search.email || "");
   const [password, setPassword] = useState("");
-  const [name, setName] = useState("");
+  const [name, setName] = useState(search.name || "");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
-  const target = safePath(redirect);
+  const target = safePath(search.redirect);
 
   useEffect(() => {
     void supabase.auth.getUser().then(({ data }) => {
@@ -84,12 +96,14 @@ function AuthPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="w-full max-w-sm rounded-2xl border bg-card p-6 shadow-card">
-        <div className="mb-5 flex items-center gap-2">
-          <span className="flex size-8 items-center justify-center rounded-lg bg-foreground text-background">
-            <Hexagon className="size-4" />
-          </span>
+        <div className="mb-5 flex items-center gap-2.5">
+          <img
+            src={askivoMark}
+            alt="Askivo"
+            className="size-8 rounded-lg object-contain"
+          />
           <div>
-            <p className="text-sm font-bold tracking-tight">NEXUS</p>
+            <p className="text-sm font-bold tracking-tight">ASKIVO</p>
             <p className="text-xs text-muted-foreground">
               {mode === "in" ? "Sign in to your workspace" : "Create your account"}
             </p>

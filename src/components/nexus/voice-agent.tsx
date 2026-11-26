@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import {
+  AlertCircle,
   Mic,
   MicOff,
   MessageSquare,
@@ -21,9 +22,10 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { playNaturalVoice } from "./natural-voice";
 import { transcribeClip } from "./transcribe";
+import { getUserAiConfig, recordAiRequest } from "@/lib/ai/user-ai-config";
 
 /* Free, key-less voice: the browser's built-in speech recognition + speech synthesis.
-   Answers come from the same Nexus AI agent (live workspace data, same permissions). */
+   Answers come from the same Askivo AI agent (live workspace data, same permissions). */
 
 type Phase = "idle" | "listening" | "thinking" | "speaking";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -73,18 +75,25 @@ function speakable(md: string) {
     .trim();
 }
 
-function extractText(m: { role: string; parts?: Array<{ type: string; text?: string }> }): string {
-  if (!m.parts) return "";
-  return m.parts
-    .filter((p) => p.type === "text" && p.text)
-    .map((p) => p.text)
-    .join(" ")
-    .trim();
+function extractText(m: { role: string; content?: string; parts?: Array<{ type: string; text?: string }> }): string {
+  if (m.parts && m.parts.length > 0) {
+    const text = m.parts
+      .filter((p) => p.type === "text" && p.text)
+      .map((p) => p.text)
+      .join(" ")
+      .trim();
+    if (text) return text;
+  }
+  if (typeof m.content === "string") return m.content.trim();
+  return "";
 }
 
 export function voiceSupported() {
   if (typeof window === "undefined") return false;
-  return Boolean(navigator.mediaDevices && typeof MediaRecorder !== "undefined");
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const hasWebSpeech = Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
+  const hasMedia = Boolean(navigator.mediaDevices && typeof MediaRecorder !== "undefined");
+  return hasWebSpeech || hasMedia;
 }
 
 export function VoiceAgent({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -102,7 +111,7 @@ export function VoiceAgent({ open, onClose }: { open: boolean; onClose: () => vo
     <div
       className="fixed inset-0 z-50 flex flex-col items-center justify-between bg-background/95 p-4 sm:p-6 backdrop-blur-xl"
       role="dialog"
-      aria-label="Nexus voice assistant"
+      aria-label="Askivo voice assistant"
     >
       {threadId ? (
         <VoiceSession threadId={threadId} onClose={onClose} />
@@ -128,9 +137,11 @@ function VoiceSession({ threadId, onClose }: { threadId: string; onClose: () => 
   const [heard, setHeard] = useState("");
   const [reply, setReply] = useState("");
   const [greeting, setGreeting] = useState("");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showTranscript, setShowTranscript] = useState(true);
   const [muted, setMuted] = useState(false);
   const supported = voiceSupported();
+  const isInsecureContext = typeof window !== "undefined" && window.isSecureContext === false;
 
   const recRef = useRef<Rec>(null);
   const activeRef = useRef(true);
@@ -142,11 +153,19 @@ function VoiceSession({ threadId, onClose }: { threadId: string; onClose: () => 
   const raf = useRef(0);
   const ttsAbort = useRef<AbortController | null>(null);
   const ttsLevel = useRef(0);
+  const currentUtterancesRef = useRef<SpeechSynthesisUtterance[]>([]);
+  const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
   const stopSpeech = () => {
     ttsAbort.current?.abort();
     ttsAbort.current = null;
-    window.speechSynthesis?.cancel();
+    currentUtterancesRef.current = [];
+    try {
+      window.speechSynthesis?.cancel();
+    } catch {
+      /* noop */
+    }
   };
 
   const transport = useMemo(
@@ -155,13 +174,31 @@ function VoiceSession({ threadId, onClose }: { threadId: string; onClose: () => 
         api: "/api/chat",
         headers: async (): Promise<Record<string, string>> => {
           const { data } = await supabase.auth.getSession();
-          return data.session ? { Authorization: `Bearer ${data.session.access_token}` } : {};
+          const headers: Record<string, string> = {};
+          if (data.session) headers["Authorization"] = `Bearer ${data.session.access_token}`;
+          const userCfg = getUserAiConfig();
+          if (userCfg?.apiKey) {
+            headers["x-user-ai-key"] = userCfg.apiKey;
+            headers["x-user-ai-model"] = userCfg.model;
+            headers["x-user-ai-provider"] = userCfg.provider;
+          }
+          return headers;
         },
-        body: () => ({
-          threadId,
-          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-          projectId: null,
-        }),
+        body: () => {
+          const userCfg = getUserAiConfig();
+          return {
+            threadId,
+            timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            projectId: null,
+            ...(userCfg?.apiKey
+              ? {
+                  userApiKey: userCfg.apiKey,
+                  userModel: userCfg.model,
+                  userProvider: userCfg.provider,
+                }
+              : {}),
+          };
+        },
       }),
     [threadId],
   );
@@ -169,30 +206,65 @@ function VoiceSession({ threadId, onClose }: { threadId: string; onClose: () => 
   const listenRef = useRef<() => void>(() => {});
 
   const browserSpeak = useCallback((clean: string, then?: () => void) => {
-    const synth = window.speechSynthesis;
-    if (!synth) {
+    if (typeof window === "undefined" || !window.speechSynthesis) {
       setPhase("idle");
       then?.();
       return;
     }
+    const synth = window.speechSynthesis;
+    try {
+      synth.cancel();
+      if (synth.paused) synth.resume();
+    } catch {
+      /* noop */
+    }
+
     const parts = clean.match(/[^.!?]+[.!?]*/g) ?? [clean];
     const voice = pickVoice();
+    let completed = false;
+
+    const cleanup = () => {
+      if (completed) return;
+      completed = true;
+      currentUtterancesRef.current = [];
+      if (activeRef.current) {
+        setPhase("idle");
+        then?.();
+      }
+    };
+
+    const maxDuration = Math.max(3000, Math.min(30000, clean.length * 120));
+    const safetyTimer = setTimeout(cleanup, maxDuration);
+
+    currentUtterancesRef.current = [];
     parts.forEach((p, i) => {
-      const u = new SpeechSynthesisUtterance(p.trim());
+      const trimmed = p.trim();
+      if (!trimmed) return;
+      const u = new SpeechSynthesisUtterance(trimmed);
       if (voice) u.voice = voice;
       u.rate = 1.05;
       u.pitch = 1.15;
       u.onboundary = () => {
         ttsLevel.current = 0.55 + Math.random() * 0.45;
       };
-      if (i === parts.length - 1)
+      if (i === parts.length - 1) {
         u.onend = () => {
-          if (!activeRef.current) return;
-          setPhase("idle");
-          then?.();
+          clearTimeout(safetyTimer);
+          cleanup();
         };
+        u.onerror = () => {
+          clearTimeout(safetyTimer);
+          cleanup();
+        };
+      }
+      currentUtterancesRef.current.push(u);
       synth.speak(u);
     });
+
+    if (currentUtterancesRef.current.length === 0) {
+      clearTimeout(safetyTimer);
+      cleanup();
+    }
   }, []);
 
   const speak = useCallback(
@@ -227,38 +299,161 @@ function VoiceSession({ threadId, onClose }: { threadId: string; onClose: () => 
     id: `voice-${threadId}`,
     transport,
     onFinish: ({ message }) => {
+      recordAiRequest();
       void refresh();
       void qc.invalidateQueries({ queryKey: ["ai-threads"] });
-      const text = message.parts
-        .map((p) => (p.type === "text" ? p.text : ""))
-        .join(" ")
-        .trim();
-      speak(text || "Done. Anything else?", () => listenRef.current());
+      setErrorMsg(null);
+      const text = extractText(message);
+      setReply(text);
+      setHeard("");
+      speak(text || "Done. Anything else?", () => {
+        if (!mutedRef.current && (supported || audio.current)) {
+          listenRef.current();
+        }
+      });
     },
-    onError: (e) =>
-      speak(`Sorry, I couldn't get that. ${e.message ?? ""}`, () => listenRef.current()),
+    onError: (e) => {
+      setPhase("idle");
+      const msg = e.message || "Failed to communicate with Askivo AI. Please verify your AI setup.";
+      setErrorMsg(msg);
+      setReply(msg);
+      setHeard("");
+      speak(`Sorry, I ran into an issue. ${msg}`, () => {
+        if (!mutedRef.current && (supported || audio.current)) {
+          listenRef.current();
+        }
+      });
+    },
   });
 
   // Auto-scroll chat box when conversation updates
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, heard, reply, phase, greeting]);
+  }, [messages, heard, reply, phase, greeting, errorMsg]);
 
-  // Records from the mic, detects when you stop talking, then transcribes on the server.
+  // Speech recognition: uses Web Speech API natively in modern browsers with MediaRecorder fallback
   const listen = useCallback(() => {
-    if (!activeRef.current || mutedRef.current || !supported) return;
-    const a = audio.current;
-    if (!a) {
-      setPhase("idle");
-      setReply("Microphone access is blocked. Allow it in your browser to talk to me.");
-      return;
-    }
+    if (!activeRef.current || mutedRef.current) return;
     try {
       recRef.current?.abort();
     } catch {
       /* noop */
     }
     stopSpeech();
+    setErrorMsg(null);
+
+    // Primary: Web Speech API (Client-side, free, instant, zero keys required, live interim text)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const WinSpeech = typeof window !== "undefined" ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition : null;
+
+    if (WinSpeech) {
+      try {
+        const sr = new WinSpeech();
+        sr.continuous = true;
+        sr.interimResults = true;
+        sr.lang = "en-US";
+
+        let finalAccumulated = "";
+        let submitted = false;
+
+        const commitSpeech = (textToSubmit: string) => {
+          if (submitted) return;
+          submitted = true;
+          if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+          try {
+            sr.stop();
+          } catch {
+            /* noop */
+          }
+          const clean = textToSubmit.trim();
+          if (!clean) {
+            setPhase("idle");
+            return;
+          }
+          setHeard(clean);
+          setPhase("thinking");
+          recordAiRequest();
+          void sendMessage({ text: clean });
+        };
+
+        sr.onstart = () => {
+          if (!activeRef.current) return;
+          setPhase("listening");
+          setHeard("");
+        };
+
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        sr.onresult = (ev: any) => {
+          if (!activeRef.current || submitted) return;
+          let interim = "";
+          for (let i = ev.resultIndex; i < ev.results.length; ++i) {
+            const res = ev.results[i];
+            if (!res || !res[0]) continue;
+            if (res.isFinal) {
+              finalAccumulated += res[0].transcript + " ";
+            } else {
+              interim += res[0].transcript;
+            }
+          }
+          const current = (finalAccumulated + interim).trim();
+          if (current) {
+            setHeard(current);
+            if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+            silenceTimerRef.current = setTimeout(() => {
+              commitSpeech(current);
+            }, 1400);
+          }
+        };
+
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        sr.onerror = (ev: any) => {
+          if (ev.error === "aborted" || submitted) return;
+          console.warn("[Voice] Web Speech recognition error:", ev.error);
+          if (ev.error === "not-allowed") {
+            setPhase("idle");
+            setReply("Microphone access is blocked in browser settings.");
+          }
+        };
+
+        sr.onend = () => {
+          if (!submitted && activeRef.current && phaseRef.current === "listening") {
+            if (finalAccumulated.trim()) {
+              commitSpeech(finalAccumulated.trim());
+            } else {
+              setPhase("idle");
+            }
+          }
+        };
+
+        recRef.current = {
+          stop: () => commitSpeech(finalAccumulated || heard),
+          abort: () => {
+            submitted = true;
+            if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+            try {
+              sr.abort();
+            } catch {}
+          },
+        };
+
+        sr.start();
+        return;
+      } catch (e) {
+        console.warn("[Voice] Web Speech failed, trying MediaRecorder fallback:", e);
+      }
+    }
+
+    // Secondary: MediaRecorder fallback with server STT
+    const a = audio.current;
+    if (!a) {
+      setPhase("idle");
+      setReply(
+        isInsecureContext
+          ? "Microphone is restricted by browser on HTTP IP. Use http://localhost:8080 or tap chips."
+          : "Microphone access is blocked. Allow it in your browser to talk to me.",
+      );
+      return;
+    }
     if (a.ctx.state === "suspended") void a.ctx.resume();
     const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((m) =>
       MediaRecorder.isTypeSupported(m),
@@ -316,6 +511,7 @@ function VoiceSession({ threadId, onClose }: { threadId: string; onClose: () => 
             return;
           }
           setHeard(t);
+          recordAiRequest();
           void sendMessage({ text: t });
         })
         .catch(() => {
@@ -329,54 +525,56 @@ function VoiceSession({ threadId, onClose }: { threadId: string; onClose: () => 
     setHeard("");
     setPhase("listening");
     mr.start(250);
-  }, [sendMessage, supported]);
+  }, [sendMessage, isInsecureContext, heard]);
   listenRef.current = listen;
 
   // Mic level meter for the orb + greeting + AEC/Noise suppression filter
   useEffect(() => {
     activeRef.current = true;
     (async () => {
-      try {
-        // Professional Audio Constraints: Acoustic Echo Cancellation (AEC), Noise Suppression, AGC
-        let stream: MediaStream;
+      if (typeof navigator !== "undefined" && navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === "function") {
         try {
-          stream = await navigator.mediaDevices.getUserMedia({
-            audio: {
-              echoCancellation: { ideal: true },
-              noiseSuppression: { ideal: true },
-              autoGainControl: { ideal: true },
-              channelCount: 1,
-              sampleRate: { ideal: 48000 },
-            },
-          });
+          // Professional Audio Constraints: Acoustic Echo Cancellation (AEC), Noise Suppression, AGC
+          let stream: MediaStream;
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({
+              audio: {
+                echoCancellation: { ideal: true },
+                noiseSuppression: { ideal: true },
+                autoGainControl: { ideal: true },
+                channelCount: 1,
+                sampleRate: { ideal: 48000 },
+              },
+            });
+          } catch {
+            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          }
+
+          const ctx = new AudioContext();
+
+          // Web Audio DSP Chain: High-pass filter cuts sub-85Hz rumble/fan noise, notch cuts 60Hz hum
+          const highPass = ctx.createBiquadFilter();
+          highPass.type = "highpass";
+          highPass.frequency.value = 85;
+          highPass.Q.value = 0.7;
+
+          const notch = ctx.createBiquadFilter();
+          notch.type = "notch";
+          notch.frequency.value = 60;
+          notch.Q.value = 4.0;
+
+          const an = ctx.createAnalyser();
+          an.fftSize = 512;
+
+          const source = ctx.createMediaStreamSource(stream);
+          source.connect(highPass);
+          highPass.connect(notch);
+          notch.connect(an);
+
+          audio.current = { stream, ctx, an };
         } catch {
-          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          /* microphone access optional */
         }
-
-        const ctx = new AudioContext();
-
-        // Web Audio DSP Chain: High-pass filter cuts sub-85Hz rumble/fan noise, notch cuts 60Hz hum
-        const highPass = ctx.createBiquadFilter();
-        highPass.type = "highpass";
-        highPass.frequency.value = 85;
-        highPass.Q.value = 0.7;
-
-        const notch = ctx.createBiquadFilter();
-        notch.type = "notch";
-        notch.frequency.value = 60;
-        notch.Q.value = 4.0;
-
-        const an = ctx.createAnalyser();
-        an.fftSize = 512;
-
-        const source = ctx.createMediaStreamSource(stream);
-        source.connect(highPass);
-        highPass.connect(notch);
-        notch.connect(an);
-
-        audio.current = { stream, ctx, an };
-      } catch {
-        /* meter optional */
       }
 
       const buf = new Uint8Array(256);
@@ -396,18 +594,19 @@ function VoiceSession({ threadId, onClose }: { threadId: string; onClose: () => 
 
       const h = new Date().getHours();
       const hi = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
-      if (!supported) {
-        setReply("Voice needs microphone access, which this browser does not support.");
-        return;
-      }
-      const initialGreeting = `${hi} ${firstName}! I'm Nova, your Nexus assistant. Ask me about your projects, deadlines or who's free, or tell me to create a task.`;
+      const initialGreeting = `${hi} ${firstName}! I'm Nova, your Askivo assistant. Ask me about your projects, deadlines or who's free, or tell me to create a task.`;
       setGreeting(initialGreeting);
-      speak(initialGreeting, () => listenRef.current());
+      speak(initialGreeting, () => {
+        if (!mutedRef.current && (supported || audio.current)) {
+          listenRef.current();
+        }
+      });
     })();
 
     return () => {
       activeRef.current = false;
       cancelAnimationFrame(raf.current);
+      if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
       try {
         recRef.current?.abort();
       } catch {
@@ -423,17 +622,19 @@ function VoiceSession({ threadId, onClose }: { threadId: string; onClose: () => 
   const tapOrb = () => {
     if (phase === "speaking") {
       stopSpeech();
-      listen();
+      if (!muted) listen();
     } else if (phase === "thinking") {
       void stop();
-      listen();
+      setPhase("idle");
     } else if (phase === "listening") {
       try {
         recRef.current?.stop();
       } catch {
         /* noop */
       }
-    } else listen();
+    } else {
+      if (!muted) listen();
+    }
   };
 
   const toggleMute = () => {
@@ -447,7 +648,9 @@ function VoiceSession({ threadId, onClose }: { threadId: string; onClose: () => 
         /* noop */
       }
       setPhase("idle");
-    } else listen();
+    } else {
+      listen();
+    }
   };
 
   const label = {
@@ -470,8 +673,10 @@ function VoiceSession({ threadId, onClose }: { threadId: string; onClose: () => 
     } catch {
       /* noop */
     }
-    setHeard(s);
+    setErrorMsg(null);
+    setHeard("");
     setPhase("thinking");
+    recordAiRequest();
     void sendMessage({ text: s });
   };
 
@@ -518,6 +723,20 @@ function VoiceSession({ threadId, onClose }: { threadId: string; onClose: () => 
 
       {/* Main Center Area: Animated Orb + Live Chat Box */}
       <div className="flex flex-1 w-full max-w-2xl flex-col items-center justify-center gap-4 py-2 min-h-0">
+        {/* Notice for Insecure Context (e.g. LAN IP over HTTP) */}
+        {isInsecureContext && (
+          <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-700 dark:text-amber-300 max-w-xl text-left">
+            <AlertCircle className="size-4 shrink-0" />
+            <span>
+              Microphone is restricted by browsers on HTTP IP addresses. For full voice talking, use{" "}
+              <a href="http://localhost:8080" className="font-semibold underline">
+                http://localhost:8080
+              </a>{" "}
+              or HTTPS. You can tap the suggestion chips below to interact now!
+            </span>
+          </div>
+        )}
+
         {/* Glowing Voice Orb */}
         <button
           onClick={tapOrb}
@@ -614,8 +833,8 @@ function VoiceSession({ threadId, onClose }: { threadId: string; onClose: () => 
                 );
               })}
 
-              {/* Live Speech In-Progress (When user is heard or AI is thinking) */}
-              {phase === "thinking" && heard && (
+              {/* Live Speech In-Progress (When user is speaking into mic) */}
+              {phase === "listening" && heard && (
                 <div className="flex items-start gap-2.5 ml-auto max-w-[85%] justify-end animate-fadeIn">
                   <div className="rounded-2xl rounded-tr-xs bg-primary/80 text-primary-foreground px-3.5 py-2 text-xs font-medium">
                     <p>“{heard}”</p>
@@ -623,6 +842,7 @@ function VoiceSession({ threadId, onClose }: { threadId: string; onClose: () => 
                 </div>
               )}
 
+              {/* Nova Thinking Indicator */}
               {phase === "thinking" && (
                 <div className="flex items-start gap-2.5 mr-auto max-w-[90%]">
                   <div className="grid size-6 shrink-0 place-items-center rounded-full bg-primary/10 text-primary animate-spin">
@@ -632,6 +852,19 @@ function VoiceSession({ threadId, onClose }: { threadId: string; onClose: () => 
                     <span className="inline-flex items-center gap-1.5">
                       Checking your workspace…
                     </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Error Notice */}
+              {errorMsg && (
+                <div className="flex items-start gap-2.5 mr-auto max-w-[90%]">
+                  <div className="grid size-6 shrink-0 place-items-center rounded-full bg-destructive/10 text-destructive mt-0.5">
+                    <Sparkles className="size-3.5" />
+                  </div>
+                  <div className="rounded-2xl rounded-tl-xs bg-destructive/10 text-destructive border border-destructive/20 px-3.5 py-2 text-xs">
+                    <p className="font-semibold mb-0.5">Askivo AI Notice</p>
+                    <p>{errorMsg}</p>
                   </div>
                 </div>
               )}

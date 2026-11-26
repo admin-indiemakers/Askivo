@@ -2,10 +2,25 @@
 import type { Database } from "@/integrations/supabase/types";
 import type {
   Activity,
+  CalendarEvent,
+  CrmActivity,
+  CrmActivityType,
+  CrmCompany,
+  CrmCompanyStatus,
+  CrmContact,
+  CrmContactStatus,
+  CrmDeal,
+  CrmDealKind,
+  CrmDealStage,
   Doc,
+  DocType,
   Member,
   Milestone,
+  Note,
+  NoteColor,
   Notification,
+  OnboardingChecklistItem,
+  Priority,
   Project,
   Subtask,
   Comment,
@@ -83,7 +98,32 @@ export const toDoc = (r: Tables["docs"]["Row"]): Doc => ({
   projectId: r.project_id ?? "",
   updatedAt: r.updated_at,
   authorId: r.author_id ?? "",
+  description: r.description ?? "",
+  content: r.content ?? "",
+  docType: r.doc_type === "file" || r.file_path ? ("file" as DocType) : ("doc" as DocType),
+  category: r.category ?? "General",
+  fileName: r.file_name ?? null,
+  filePath: r.file_path ?? null,
+  mimeType: r.mime_type ?? null,
+  fileSize: r.file_size ?? null,
+  createdAt: r.created_at ?? r.updated_at,
 });
+
+export function docPatchToRow(p: Partial<Doc>): Tables["docs"]["Update"] {
+  const o: Tables["docs"]["Update"] = {};
+  if (p.title !== undefined) o.title = p.title;
+  if (p.projectId !== undefined) o.project_id = p.projectId || null;
+  if (p.description !== undefined) o.description = p.description;
+  if (p.content !== undefined) o.content = p.content;
+  if (p.docType !== undefined) o.doc_type = p.docType;
+  if (p.category !== undefined) o.category = p.category;
+  if (p.fileName !== undefined) o.file_name = p.fileName;
+  if (p.filePath !== undefined) o.file_path = p.filePath;
+  if (p.mimeType !== undefined) o.mime_type = p.mimeType;
+  if (p.fileSize !== undefined) o.file_size = p.fileSize;
+  if (p.updatedAt !== undefined) o.updated_at = p.updatedAt;
+  return o;
+}
 
 export function taskPatchToRow(p: Partial<Task>): Tables["tasks"]["Update"] {
   const o: Tables["tasks"]["Update"] = {};
@@ -122,5 +162,215 @@ export function projectPatchToRow(p: Partial<Project>): Tables["projects"]["Upda
   if (p.deadline !== undefined) o.deadline = p.deadline;
   if (p.color !== undefined) o.color = p.color;
   if (p.milestones !== undefined) o.milestones = p.milestones as never;
+  return o;
+}
+
+export const toCrmCompany = (r: Tables["crm_companies"]["Row"]): CrmCompany => ({
+  id: r.id,
+  name: r.name,
+  industry: r.industry,
+  companySize: r.company_size,
+  website: r.website,
+  projectId: r.project_id,
+  ownerId: r.owner_id,
+  primaryContactId: r.primary_contact_id,
+  onboardingStatus: r.onboarding_status as CrmCompanyStatus,
+  onboardingProgress: r.onboarding_progress,
+  onboardingChecklist: (r.onboarding_checklist as unknown as OnboardingChecklistItem[]) ?? [],
+  notes: r.notes,
+  lastActivityAt: r.last_activity_at,
+  createdBy: r.created_by,
+  createdAt: r.created_at,
+});
+
+export function crmCompanyPatchToRow(p: Partial<CrmCompany>): Tables["crm_companies"]["Update"] {
+  const o: Tables["crm_companies"]["Update"] = {};
+  if (p.name !== undefined) o.name = p.name;
+  if (p.industry !== undefined) o.industry = p.industry;
+  if (p.companySize !== undefined) o.company_size = p.companySize;
+  if (p.website !== undefined) o.website = p.website;
+  if (p.projectId !== undefined) o.project_id = p.projectId || null;
+  if (p.ownerId !== undefined) o.owner_id = p.ownerId || null;
+  if (p.primaryContactId !== undefined) o.primary_contact_id = p.primaryContactId || null;
+  if (p.onboardingStatus !== undefined) o.onboarding_status = p.onboardingStatus;
+  if (p.onboardingProgress !== undefined) o.onboarding_progress = p.onboardingProgress;
+  if (p.onboardingChecklist !== undefined) o.onboarding_checklist = p.onboardingChecklist as never;
+  if (p.notes !== undefined) o.notes = p.notes;
+  if (p.lastActivityAt !== undefined) o.last_activity_at = p.lastActivityAt;
+  return o;
+}
+
+export const toCrmContact = (r: Tables["crm_contacts"]["Row"]): CrmContact => ({
+  id: r.id,
+  name: r.name,
+  companyId: r.company_id,
+  projectId: r.project_id,
+  designation: r.designation,
+  email: r.email,
+  phone: r.phone,
+  status: r.status as CrmContactStatus,
+  ownerId: r.owner_id,
+  lastContactedAt: r.last_contacted_at,
+  notes: r.notes,
+  createdBy: r.created_by,
+  createdAt: r.created_at,
+});
+
+export function crmContactPatchToRow(p: Partial<CrmContact>): Tables["crm_contacts"]["Update"] {
+  const o: Tables["crm_contacts"]["Update"] = {};
+  if (p.name !== undefined) o.name = p.name;
+  if (p.companyId !== undefined) o.company_id = p.companyId || null;
+  if (p.projectId !== undefined) o.project_id = p.projectId || null;
+  if (p.designation !== undefined) o.designation = p.designation;
+  if (p.email !== undefined) o.email = p.email;
+  if (p.phone !== undefined) o.phone = p.phone;
+  if (p.status !== undefined) o.status = p.status;
+  if (p.ownerId !== undefined) o.owner_id = p.ownerId || null;
+  if (p.lastContactedAt !== undefined) o.last_contacted_at = p.lastContactedAt;
+  if (p.notes !== undefined) o.notes = p.notes;
+  return o;
+}
+
+export const toCrmDeal = (r: Tables["crm_deals"]["Row"]): CrmDeal => ({
+  id: r.id,
+  title: r.title,
+  kind: r.kind as CrmDealKind,
+  stage: r.stage as CrmDealStage,
+  value: Number(r.value) || 0,
+  currency: r.currency || "INR",
+  companyId: r.company_id,
+  contactId: r.contact_id,
+  projectId: r.project_id,
+  assigneeId: r.assignee_id,
+  reporterId: r.reporter_id,
+  followUpDate: r.follow_up_date,
+  priority: r.priority as Priority,
+  source: r.source,
+  notes: r.notes,
+  closedAt: r.closed_at,
+  createdAt: r.created_at,
+});
+
+export function crmDealPatchToRow(p: Partial<CrmDeal>): Tables["crm_deals"]["Update"] {
+  const o: Tables["crm_deals"]["Update"] = {};
+  if (p.title !== undefined) o.title = p.title;
+  if (p.kind !== undefined) o.kind = p.kind;
+  if (p.stage !== undefined) o.stage = p.stage;
+  if (p.value !== undefined) o.value = p.value;
+  if (p.currency !== undefined) o.currency = p.currency;
+  if (p.companyId !== undefined) o.company_id = p.companyId || null;
+  if (p.contactId !== undefined) o.contact_id = p.contactId || null;
+  if (p.projectId !== undefined) o.project_id = p.projectId || null;
+  if (p.assigneeId !== undefined) o.assignee_id = p.assigneeId || null;
+  if (p.followUpDate !== undefined) o.follow_up_date = p.followUpDate;
+  if (p.priority !== undefined) o.priority = p.priority;
+  if (p.source !== undefined) o.source = p.source;
+  if (p.notes !== undefined) o.notes = p.notes;
+  if (p.closedAt !== undefined) o.closed_at = p.closedAt;
+  return o;
+}
+
+export const toCrmActivity = (r: Tables["crm_activities"]["Row"]): CrmActivity => ({
+  id: r.id,
+  type: r.type as CrmActivityType,
+  title: r.title,
+  description: r.description,
+  projectId: r.project_id,
+  companyId: r.company_id,
+  contactId: r.contact_id,
+  dealId: r.deal_id,
+  ownerId: r.owner_id,
+  activityAt: r.activity_at,
+  dueDate: r.due_date,
+  reminderAt: r.reminder_at,
+  isReminder: r.is_reminder,
+  completed: r.completed,
+  completedAt: r.completed_at,
+  outcome: r.outcome,
+  createdAt: r.created_at,
+});
+
+export function crmActivityPatchToRow(p: Partial<CrmActivity>): Tables["crm_activities"]["Update"] {
+  const o: Tables["crm_activities"]["Update"] = {};
+  if (p.type !== undefined) o.type = p.type;
+  if (p.title !== undefined) o.title = p.title;
+  if (p.description !== undefined) o.description = p.description;
+  if (p.projectId !== undefined) o.project_id = p.projectId || null;
+  if (p.companyId !== undefined) o.company_id = p.companyId || null;
+  if (p.contactId !== undefined) o.contact_id = p.contactId || null;
+  if (p.dealId !== undefined) o.deal_id = p.dealId || null;
+  if (p.ownerId !== undefined) o.owner_id = p.ownerId || null;
+  if (p.activityAt !== undefined) o.activity_at = p.activityAt;
+  if (p.dueDate !== undefined) o.due_date = p.dueDate;
+  if (p.reminderAt !== undefined) o.reminder_at = p.reminderAt;
+  if (p.isReminder !== undefined) o.is_reminder = p.isReminder;
+  if (p.completed !== undefined) o.completed = p.completed;
+  if (p.completedAt !== undefined) o.completed_at = p.completedAt;
+  if (p.outcome !== undefined) o.outcome = p.outcome;
+  return o;
+}
+
+const VALID_NOTE_COLORS = new Set<NoteColor>(["slate", "green", "amber", "blue", "rose", "violet"]);
+
+export const toNote = (r: Tables["notes"]["Row"]): Note => ({
+  id: r.id,
+  userId: r.user_id,
+  title: r.title,
+  content: r.content,
+  folder: r.folder || "Personal",
+  tags: r.tags ?? [],
+  color: VALID_NOTE_COLORS.has(r.color as NoteColor) ? (r.color as NoteColor) : "slate",
+  pinned: r.pinned,
+  archived: r.archived,
+  projectId: r.project_id,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+});
+
+export function notePatchToRow(p: Partial<Note>): Tables["notes"]["Update"] {
+  const o: Tables["notes"]["Update"] = {};
+  if (p.title !== undefined) o.title = p.title;
+  if (p.content !== undefined) o.content = p.content;
+  if (p.folder !== undefined) o.folder = p.folder;
+  if (p.tags !== undefined) o.tags = p.tags;
+  if (p.color !== undefined) o.color = p.color;
+  if (p.pinned !== undefined) o.pinned = p.pinned;
+  if (p.archived !== undefined) o.archived = p.archived;
+  if (p.projectId !== undefined) o.project_id = p.projectId || null;
+  if (p.updatedAt !== undefined) o.updated_at = p.updatedAt;
+  return o;
+}
+
+export const toCalendarEvent = (r: Tables["calendar_events"]["Row"]): CalendarEvent => ({
+  id: r.id,
+  title: r.title,
+  description: r.description ?? "",
+  startTime: r.start_time,
+  endTime: r.end_time,
+  date: r.date,
+  projectId: r.project_id ?? null,
+  createdBy: r.created_by ?? null,
+  attendeeIds: r.attendee_ids ?? [],
+  location: r.location ?? "",
+  meetingUrl: r.meeting_url ?? "",
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+});
+
+export function calendarEventPatchToRow(
+  p: Partial<CalendarEvent>,
+): Tables["calendar_events"]["Update"] {
+  const o: Tables["calendar_events"]["Update"] = {};
+  if (p.title !== undefined) o.title = p.title;
+  if (p.description !== undefined) o.description = p.description;
+  if (p.startTime !== undefined) o.start_time = p.startTime;
+  if (p.endTime !== undefined) o.end_time = p.endTime;
+  if (p.date !== undefined) o.date = p.date;
+  if (p.projectId !== undefined) o.project_id = p.projectId || null;
+  if (p.createdBy !== undefined) o.created_by = p.createdBy || null;
+  if (p.attendeeIds !== undefined) o.attendee_ids = p.attendeeIds;
+  if (p.location !== undefined) o.location = p.location;
+  if (p.meetingUrl !== undefined) o.meeting_url = p.meetingUrl;
+  if (p.updatedAt !== undefined) o.updated_at = p.updatedAt;
   return o;
 }

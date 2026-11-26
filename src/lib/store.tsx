@@ -11,21 +11,46 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import type { Activity, Doc, Member, Notification, Project, Task } from "./types";
+import type {
+  Activity,
+  CalendarEvent,
+  CrmActivity,
+  CrmCompany,
+  CrmContact,
+  CrmDeal,
+  Doc,
+  Note,
+  Notification,
+  Project,
+  Task,
+} from "./types";
 import {
+  calendarEventPatchToRow,
+  crmActivityPatchToRow,
+  crmCompanyPatchToRow,
+  crmContactPatchToRow,
+  crmDealPatchToRow,
+  docPatchToRow,
+  notePatchToRow,
   projectPatchToRow,
   taskPatchToRow,
   taskToRow,
   toActivity,
+  toCalendarEvent,
+  toCrmActivity,
+  toCrmCompany,
+  toCrmContact,
+  toCrmDeal,
   toDoc,
   toMember,
+  toNote,
   toNotification,
   toProject,
   toTask,
   type Role,
 } from "./db-map";
 
-export type WorkspaceMember = Member & { userId: string | null; email: string | null };
+export type WorkspaceMember = ReturnType<typeof toMember>;
 
 export interface State {
   members: WorkspaceMember[];
@@ -34,6 +59,18 @@ export interface State {
   activity: Activity[];
   notifications: Notification[];
   docs: Doc[];
+  docsSetupRequired: boolean;
+  crmCompanies: CrmCompany[];
+  crmContacts: CrmContact[];
+  crmDeals: CrmDeal[];
+  crmActivities: CrmActivity[];
+  crmSetupRequired: boolean;
+  notes: Note[];
+  notesSetupRequired: boolean;
+  events: CalendarEvent[];
+  eventsSetupRequired: boolean;
+  /** Signed-in Supabase auth user id (null until loaded). */
+  userId: string | null;
   /** Member id of the signed-in person ("" until loaded). */
   meId: string;
   myRole: Role | null;
@@ -48,6 +85,17 @@ const empty = (): State => ({
   activity: [],
   notifications: [],
   docs: [],
+  docsSetupRequired: false,
+  crmCompanies: [],
+  crmContacts: [],
+  crmDeals: [],
+  crmActivities: [],
+  crmSetupRequired: false,
+  notes: [],
+  notesSetupRequired: false,
+  events: [],
+  eventsSetupRequired: false,
+  userId: null,
   meId: "",
   myRole: null,
   roles: {},
@@ -63,7 +111,28 @@ type Action =
   | { type: "deleteTask"; id: string }
   | { type: "log"; activity: Activity }
   | { type: "readNotification"; id: string }
-  | { type: "readAll" };
+  | { type: "readAll" }
+  | { type: "addCrmCompany"; company: CrmCompany }
+  | { type: "updateCrmCompany"; id: string; patch: Partial<CrmCompany> }
+  | { type: "deleteCrmCompany"; id: string }
+  | { type: "addCrmContact"; contact: CrmContact }
+  | { type: "updateCrmContact"; id: string; patch: Partial<CrmContact> }
+  | { type: "deleteCrmContact"; id: string }
+  | { type: "addCrmDeal"; deal: CrmDeal }
+  | { type: "updateCrmDeal"; id: string; patch: Partial<CrmDeal> }
+  | { type: "deleteCrmDeal"; id: string }
+  | { type: "addCrmActivity"; activity: CrmActivity }
+  | { type: "updateCrmActivity"; id: string; patch: Partial<CrmActivity> }
+  | { type: "deleteCrmActivity"; id: string }
+  | { type: "addNote"; note: Note }
+  | { type: "updateNote"; id: string; patch: Partial<Note> }
+  | { type: "deleteNote"; id: string }
+  | { type: "addDoc"; doc: Doc }
+  | { type: "updateDoc"; id: string; patch: Partial<Doc> }
+  | { type: "deleteDoc"; id: string }
+  | { type: "addCalendarEvent"; event: CalendarEvent }
+  | { type: "updateCalendarEvent"; id: string; patch: Partial<CalendarEvent> }
+  | { type: "deleteCalendarEvent"; id: string };
 
 function reducer(s: State, a: Action): State {
   switch (a.type) {
@@ -72,7 +141,10 @@ function reducer(s: State, a: Action): State {
     case "addProject":
       return { ...s, projects: [a.project, ...s.projects] };
     case "updateProject":
-      return { ...s, projects: s.projects.map((p) => (p.id === a.id ? { ...p, ...a.patch } : p)) };
+      return {
+        ...s,
+        projects: s.projects.map((p) => (p.id === a.id ? { ...p, ...a.patch } : p)),
+      };
     case "addTasks":
       return { ...s, tasks: [...a.tasks, ...s.tasks] };
     case "updateTask":
@@ -93,16 +165,157 @@ function reducer(s: State, a: Action): State {
       };
     case "readAll":
       return { ...s, notifications: s.notifications.map((n) => ({ ...n, read: true })) };
+    case "addCrmCompany":
+      return { ...s, crmCompanies: [a.company, ...s.crmCompanies] };
+    case "updateCrmCompany":
+      return {
+        ...s,
+        crmCompanies: s.crmCompanies.map((c) => (c.id === a.id ? { ...c, ...a.patch } : c)),
+      };
+    case "deleteCrmCompany":
+      return { ...s, crmCompanies: s.crmCompanies.filter((c) => c.id !== a.id) };
+    case "addCrmContact":
+      return { ...s, crmContacts: [a.contact, ...s.crmContacts] };
+    case "updateCrmContact":
+      return {
+        ...s,
+        crmContacts: s.crmContacts.map((c) => (c.id === a.id ? { ...c, ...a.patch } : c)),
+      };
+    case "deleteCrmContact":
+      return { ...s, crmContacts: s.crmContacts.filter((c) => c.id !== a.id) };
+    case "addCrmDeal":
+      return { ...s, crmDeals: [a.deal, ...s.crmDeals] };
+    case "updateCrmDeal":
+      return {
+        ...s,
+        crmDeals: s.crmDeals.map((d) => (d.id === a.id ? { ...d, ...a.patch } : d)),
+      };
+    case "deleteCrmDeal":
+      return { ...s, crmDeals: s.crmDeals.filter((d) => d.id !== a.id) };
+    case "addCrmActivity":
+      return { ...s, crmActivities: [a.activity, ...s.crmActivities] };
+    case "updateCrmActivity":
+      return {
+        ...s,
+        crmActivities: s.crmActivities.map((x) => (x.id === a.id ? { ...x, ...a.patch } : x)),
+      };
+    case "deleteCrmActivity":
+      return { ...s, crmActivities: s.crmActivities.filter((x) => x.id !== a.id) };
+    case "addNote":
+      return { ...s, notes: [a.note, ...s.notes] };
+    case "updateNote":
+      return {
+        ...s,
+        notes: s.notes.map((n) => (n.id === a.id ? { ...n, ...a.patch } : n)),
+      };
+    case "deleteNote":
+      return { ...s, notes: s.notes.filter((n) => n.id !== a.id) };
+    case "addDoc":
+      return { ...s, docs: [a.doc, ...s.docs] };
+    case "updateDoc":
+      return {
+        ...s,
+        docs: s.docs.map((d) => (d.id === a.id ? { ...d, ...a.patch } : d)),
+      };
+    case "deleteDoc":
+      return { ...s, docs: s.docs.filter((d) => d.id !== a.id) };
+    case "addCalendarEvent":
+      return { ...s, events: [...s.events, a.event] };
+    case "updateCalendarEvent":
+      return {
+        ...s,
+        events: s.events.map((e) => (e.id === a.id ? { ...e, ...a.patch } : e)),
+      };
+    case "deleteCalendarEvent":
+      return { ...s, events: s.events.filter((e) => e.id !== a.id) };
   }
 }
 
 export const uid = (p: string) => `${p}-${Math.random().toString(36).slice(2, 10)}`;
 
+function isMissingTableError(error: { code?: string; message?: string } | null | undefined) {
+  if (!error) return false;
+  const code = error.code ?? "";
+  const msg = (error.message ?? "").toLowerCase();
+  return (
+    code === "42P01" ||
+    code === "PGRST205" ||
+    code === "42703" ||
+    msg.includes("does not exist") ||
+    msg.includes("could not find the table")
+  );
+}
+
+function isMarkedForRemovalProject(proj: { id: string; name?: string; description?: string }) {
+  const id = proj.id;
+  const nameNorm = (proj.name || "").trim().toLowerCase();
+  const desc = (proj.description || "").toLowerCase();
+
+  // 1. Hardcoded demo project IDs
+  if (["p-mkt", "p-web", "p-ai", "p-mobile", "p-api"].includes(id)) return true;
+
+  // 2. Hardcoded demo project names
+  if (
+    [
+      "marketing campaign",
+      "website redesign",
+      "ai platform",
+      "mobile app",
+      "backend api",
+    ].includes(nameNorm)
+  ) {
+    return true;
+  }
+
+  // 3. Duplicate NextGen (Hotel management system)
+  // Preserves real "Next Gen" (Restaurant employee management with AI agent)
+  if (nameNorm === "nextgen" && (desc.includes("hotel") || desc.includes("hotel management"))) {
+    return true;
+  }
+
+  return false;
+}
+
+function isMarkedForRemovalMember(mem: { id: string; name?: string; email?: string | null }) {
+  const id = mem.id;
+  const nameNorm = (mem.name || "").trim().toLowerCase();
+  const emailNorm = (mem.email || "").trim().toLowerCase();
+
+  if (["u-alex", "u-sarah", "u-michael", "u-priya", "u-diego", "u-emma"].includes(id)) return true;
+  if (
+    [
+      "sarah chen",
+      "michael brooks",
+      "diego alvarez",
+      "emma wilson",
+      "emma watson",
+      "alex morgan",
+      "priya patel",
+    ].includes(nameNorm)
+  ) {
+    return true;
+  }
+  if (
+    [
+      "alex@example.com",
+      "sarah@example.com",
+      "michael@example.com",
+      "priya@example.com",
+      "diego@example.com",
+      "emma@example.com",
+    ].includes(emailNorm)
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 /** Reads the full workspace from the database. */
 export async function fetchWorkspace(): Promise<Partial<State>> {
   const { data: auth } = await supabase.auth.getUser();
   const userId = auth.user?.id;
-  const [m, p, t, a, n, d, r] = await Promise.all([
+  const [m, p, t, a, n, d, r, cc, ccnt, cd, ca, nt, ev] = await Promise.all([
     supabase.from("members").select("*").order("created_at"),
     supabase.from("projects").select("*").order("created_at", { ascending: false }),
     supabase.from("tasks").select("*").order("created_at", { ascending: false }),
@@ -110,20 +323,129 @@ export async function fetchWorkspace(): Promise<Partial<State>> {
     supabase.from("notifications").select("*").order("created_at", { ascending: false }).limit(100),
     supabase.from("docs").select("*").order("updated_at", { ascending: false }),
     supabase.from("user_roles").select("user_id, role"),
+    supabase.from("crm_companies").select("*").order("last_activity_at", { ascending: false }),
+    supabase.from("crm_contacts").select("*").order("created_at", { ascending: false }),
+    supabase.from("crm_deals").select("*").order("created_at", { ascending: false }),
+    supabase.from("crm_activities").select("*").order("activity_at", { ascending: false }),
+    userId
+      ? supabase
+          .from("notes")
+          .select("*")
+          .eq("user_id", userId)
+          .order("pinned", { ascending: false })
+          .order("updated_at", { ascending: false })
+      : Promise.resolve({ data: [], error: null }),
+    supabase.from("calendar_events").select("*").order("start_time", { ascending: true }),
   ]);
-  const err = [m, p, t, a, n, d, r].find((x) => x.error)?.error;
-  if (err) throw new Error(err.message);
-  const members = (m.data ?? []).map(toMember);
+  const coreErr = [m, p, t, a, n, d, r].find((x) => x.error)?.error;
+  if (coreErr) throw new Error(coreErr.message);
+
+  const crmErrors = [cc.error, ccnt.error, cd.error, ca.error].filter(Boolean);
+  const crmMissing = crmErrors.some((e) => isMissingTableError(e));
+  const nonMissingCrmErr = crmErrors.find((e) => !isMissingTableError(e));
+  if (nonMissingCrmErr) throw new Error(nonMissingCrmErr.message);
+
+  const notesMissing = isMissingTableError(nt.error);
+  if (nt.error && !notesMissing) throw new Error(nt.error.message);
+
+  const eventsMissing = isMissingTableError(ev.error);
+  if (ev.error && !eventsMissing) throw new Error(ev.error.message);
+
+  const docRows = d.data ?? [];
+  const docsSetupRequired = docRows.length > 0 && !("file_path" in docRows[0]!);
+
+  const rawProjects = p.data ?? [];
+  const rawTasks = t.data ?? [];
+  const rawMembers = m.data ?? [];
+
+  const markedProjects = rawProjects.filter(isMarkedForRemovalProject);
+  const markedProjectIds = markedProjects.map((x) => x.id);
+
+  const markedMembers = rawMembers.filter(isMarkedForRemovalMember);
+  const markedMemberIds = markedMembers.map((x) => x.id);
+
   const roles: Record<string, Role> = {};
   (r.data ?? []).forEach((x) => (roles[x.user_id] = x.role));
-  const me = members.find((x) => x.userId === userId);
+
+  // Purge marked items from DB in background if signed in as admin/manager
+  if (userId && (roles[userId] === "admin" || roles[userId] === "manager")) {
+    if (markedProjectIds.length > 0 || markedMemberIds.length > 0) {
+      void (async () => {
+        try {
+          if (markedProjectIds.length > 0) {
+            await supabase.from("tasks").delete().in("project_id", markedProjectIds);
+            await supabase.from("projects").delete().in("id", markedProjectIds);
+            await supabase.from("activity").delete().in("project_id", markedProjectIds);
+            await supabase.from("docs").delete().in("project_id", markedProjectIds);
+            await supabase.from("notifications").delete().in("project_id", markedProjectIds);
+          }
+          if (markedMemberIds.length > 0) {
+            await supabase.from("tasks").delete().in("assignee_id", markedMemberIds);
+            await supabase.from("members").delete().in("id", markedMemberIds);
+            await supabase.from("activity").delete().in("actor_id", markedMemberIds);
+            await supabase.from("docs").delete().in("author_id", markedMemberIds);
+          }
+        } catch (err) {
+          console.warn("[auto-purge] Cleanup error:", err);
+        }
+      })();
+    }
+  }
+
+  // Filter out marked items immediately for UI state
+  const cleanProjects = rawProjects.filter((x) => !isMarkedForRemovalProject(x));
+  const cleanMembers = rawMembers.filter((x) => !isMarkedForRemovalMember(x)).map(toMember);
+  const cleanTasks = rawTasks
+    .filter(
+      (x) =>
+        !markedProjectIds.includes(x.project_id) &&
+        (!x.assignee_id || !markedMemberIds.includes(x.assignee_id)),
+    )
+    .map(toTask);
+  const cleanActivity = (a.data ?? [])
+    .filter(
+      (x) =>
+        (!x.project_id || !markedProjectIds.includes(x.project_id)) &&
+        (!x.actor_id || !markedMemberIds.includes(x.actor_id)),
+    )
+    .map(toActivity);
+  const cleanDocs = docRows
+    .filter((x) => !x.project_id || !markedProjectIds.includes(x.project_id))
+    .map(toDoc);
+  const cleanNotifications = (n.data ?? [])
+    .filter((x) => !x.project_id || !markedProjectIds.includes(x.project_id))
+    .map(toNotification);
+
+  let me = cleanMembers.find((x) => x.userId === userId);
+  if (!me && userId && auth.user?.email) {
+    const userEmail = auth.user.email.toLowerCase();
+    const preInvited = cleanMembers.find(
+      (x) => x.email?.toLowerCase() === userEmail && !x.userId,
+    );
+    if (preInvited) {
+      void supabase.from("members").update({ user_id: userId }).eq("id", preInvited.id);
+      preInvited.userId = userId;
+      me = preInvited;
+    }
+  }
   return {
-    members,
-    projects: (p.data ?? []).map(toProject),
-    tasks: (t.data ?? []).map(toTask),
-    activity: (a.data ?? []).map(toActivity),
-    notifications: (n.data ?? []).map(toNotification),
-    docs: (d.data ?? []).map(toDoc),
+    members: cleanMembers,
+    projects: cleanProjects.map(toProject),
+    tasks: cleanTasks,
+    activity: cleanActivity,
+    notifications: cleanNotifications,
+    docs: cleanDocs,
+    docsSetupRequired,
+    crmCompanies: crmMissing ? [] : (cc.data ?? []).map(toCrmCompany),
+    crmContacts: crmMissing ? [] : (ccnt.data ?? []).map(toCrmContact),
+    crmDeals: crmMissing ? [] : (cd.data ?? []).map(toCrmDeal),
+    crmActivities: crmMissing ? [] : (ca.data ?? []).map(toCrmActivity),
+    crmSetupRequired: crmMissing,
+    notes: notesMissing ? [] : (nt.data ?? []).map(toNote),
+    notesSetupRequired: notesMissing,
+    events: eventsMissing ? [] : (ev.data ?? []).map(toCalendarEvent),
+    eventsSetupRequired: eventsMissing,
+    userId: userId ?? null,
     meId: me?.id ?? "",
     myRole: userId ? (roles[userId] ?? null) : null,
     roles,
@@ -179,7 +501,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       "tasks",
       "activity",
       "notifications",
+      "docs",
       "user_roles",
+      "crm_companies",
+      "crm_contacts",
+      "crm_deals",
+      "crm_activities",
+      "notes",
+      "calendar_events",
     ]) {
       channel.on("postgres_changes", { event: "*", schema: "public", table }, () => {
         if (timer.current) clearTimeout(timer.current);
@@ -263,12 +592,13 @@ export function useActions() {
       if (error) fail(what)(error);
       return !error;
     };
-    const log = (text: string, projectId?: string) => {
+    const log = (text: string, projectId?: string | null) => {
+      if (!me) return;
       const activity: Activity = {
         id: uid("a"),
         actorId: me,
         text,
-        projectId,
+        projectId: projectId ?? undefined,
         createdAt: new Date().toISOString(),
       };
       dispatch({ type: "log", activity });
@@ -278,6 +608,18 @@ export function useActions() {
           .from("activity")
           .insert({ id: activity.id, actor_id: me, text, project_id: projectId ?? null }),
       );
+    };
+    const touchCompanyActivity = (companyId: string | null) => {
+      if (!companyId) return;
+      const now = new Date().toISOString();
+      dispatch({ type: "updateCrmCompany", id: companyId, patch: { lastActivityAt: now } });
+      void supabase.from("crm_companies").update({ last_activity_at: now }).eq("id", companyId);
+    };
+    const touchContactActivity = (contactId: string | null) => {
+      if (!contactId) return;
+      const now = new Date().toISOString();
+      dispatch({ type: "updateCrmContact", id: contactId, patch: { lastContactedAt: now } });
+      void supabase.from("crm_contacts").update({ last_contacted_at: now }).eq("id", contactId);
     };
     return {
       log,
@@ -353,6 +695,611 @@ export function useActions() {
           supabase.from("notifications").update({ read: true }).eq("read", false),
         );
       },
+      addCrmCompany: async (
+        c: Omit<CrmCompany, "id" | "createdAt" | "lastActivityAt" | "createdBy">,
+      ) => {
+        const now = new Date().toISOString();
+        const company: CrmCompany = {
+          ...c,
+          id: uid("comp"),
+          createdBy: me || null,
+          lastActivityAt: now,
+          createdAt: now,
+        };
+        dispatch({ type: "addCrmCompany", company });
+        const ok = await run(
+          "add company",
+          supabase.from("crm_companies").insert({
+            id: company.id,
+            name: company.name,
+            industry: company.industry,
+            company_size: company.companySize,
+            website: company.website,
+            project_id: company.projectId,
+            owner_id: company.ownerId ?? (me || null),
+            primary_contact_id: company.primaryContactId,
+            onboarding_status: company.onboardingStatus,
+            onboarding_progress: company.onboardingProgress,
+            onboarding_checklist: company.onboardingChecklist as never,
+            notes: company.notes,
+            last_activity_at: now,
+            created_by: me || null,
+          }),
+        );
+        if (ok) log(`added CRM company “${company.name}”`, company.projectId);
+        return ok ? company : null;
+      },
+      updateCrmCompany: async (id: string, patch: Partial<CrmCompany>) => {
+        dispatch({ type: "updateCrmCompany", id, patch });
+        return run(
+          "update company",
+          supabase
+            .from("crm_companies")
+            .update(crmCompanyPatchToRow(patch))
+            .eq("id", id)
+            .select("id")
+            .single(),
+        );
+      },
+      deleteCrmCompany: async (id: string) => {
+        const c = state.crmCompanies.find((x) => x.id === id);
+        dispatch({ type: "deleteCrmCompany", id });
+        const ok = await run(
+          "delete company",
+          supabase.from("crm_companies").delete().eq("id", id).select("id").single(),
+        );
+        if (ok && c) log(`deleted CRM company “${c.name}”`, c.projectId);
+        return ok;
+      },
+      addCrmContact: async (c: Omit<CrmContact, "id" | "createdAt" | "createdBy">) => {
+        const now = new Date().toISOString();
+        const contact: CrmContact = {
+          ...c,
+          id: uid("cnt"),
+          createdBy: me || null,
+          createdAt: now,
+        };
+        dispatch({ type: "addCrmContact", contact });
+        const ok = await run(
+          "add contact",
+          supabase.from("crm_contacts").insert({
+            id: contact.id,
+            name: contact.name,
+            company_id: contact.companyId,
+            project_id: contact.projectId,
+            designation: contact.designation,
+            email: contact.email,
+            phone: contact.phone,
+            status: contact.status,
+            owner_id: contact.ownerId ?? (me || null),
+            last_contacted_at: contact.lastContactedAt,
+            notes: contact.notes,
+            created_by: me || null,
+          }),
+        );
+        if (ok) {
+          touchCompanyActivity(contact.companyId);
+          log(`added CRM contact “${contact.name}”`, contact.projectId);
+        }
+        return ok ? contact : null;
+      },
+      updateCrmContact: async (id: string, patch: Partial<CrmContact>) => {
+        dispatch({ type: "updateCrmContact", id, patch });
+        return run(
+          "update contact",
+          supabase
+            .from("crm_contacts")
+            .update(crmContactPatchToRow(patch))
+            .eq("id", id)
+            .select("id")
+            .single(),
+        );
+      },
+      deleteCrmContact: async (id: string) => {
+        const c = state.crmContacts.find((x) => x.id === id);
+        dispatch({ type: "deleteCrmContact", id });
+        const ok = await run(
+          "delete contact",
+          supabase.from("crm_contacts").delete().eq("id", id).select("id").single(),
+        );
+        if (ok && c) log(`deleted CRM contact “${c.name}”`, c.projectId);
+        return ok;
+      },
+      addCrmDeal: async (dInput: Omit<CrmDeal, "id" | "createdAt" | "reporterId" | "closedAt">) => {
+        const now = new Date().toISOString();
+        const closedAt =
+          dInput.stage === "closed_won" || dInput.stage === "closed_lost" ? now : null;
+        const deal: CrmDeal = {
+          ...dInput,
+          id: uid("deal"),
+          reporterId: me || null,
+          closedAt,
+          createdAt: now,
+        };
+        dispatch({ type: "addCrmDeal", deal });
+        const ok = await run(
+          "create deal",
+          supabase.from("crm_deals").insert({
+            id: deal.id,
+            title: deal.title,
+            kind: deal.kind,
+            stage: deal.stage,
+            value: deal.value,
+            currency: deal.currency,
+            company_id: deal.companyId,
+            contact_id: deal.contactId,
+            project_id: deal.projectId,
+            assignee_id: deal.assigneeId,
+            reporter_id: me || null,
+            follow_up_date: deal.followUpDate,
+            priority: deal.priority,
+            source: deal.source,
+            notes: deal.notes,
+            closed_at: closedAt,
+          }),
+        );
+        if (ok) {
+          touchCompanyActivity(deal.companyId);
+          log(`added ${deal.kind} “${deal.title}”`, deal.projectId);
+        }
+        return ok ? deal : null;
+      },
+      updateCrmDeal: async (id: string, patch: Partial<CrmDeal>, note?: string) => {
+        const prev = state.crmDeals.find((x) => x.id === id);
+        const enriched: Partial<CrmDeal> = { ...patch };
+        if (patch.stage !== undefined) {
+          enriched.closedAt =
+            patch.stage === "closed_won" || patch.stage === "closed_lost"
+              ? new Date().toISOString()
+              : null;
+        }
+        dispatch({ type: "updateCrmDeal", id, patch: enriched });
+        const ok = await run(
+          "update deal",
+          supabase
+            .from("crm_deals")
+            .update(crmDealPatchToRow(enriched))
+            .eq("id", id)
+            .select("id")
+            .single(),
+        );
+        if (ok && prev) {
+          touchCompanyActivity(enriched.companyId ?? prev.companyId);
+          if (note) log(`${note} “${prev.title}”`, enriched.projectId ?? prev.projectId);
+        }
+        return ok;
+      },
+      deleteCrmDeal: async (id: string) => {
+        const dPrev = state.crmDeals.find((x) => x.id === id);
+        dispatch({ type: "deleteCrmDeal", id });
+        const ok = await run(
+          "delete deal",
+          supabase.from("crm_deals").delete().eq("id", id).select("id").single(),
+        );
+        if (ok && dPrev) log(`deleted deal “${dPrev.title}”`, dPrev.projectId);
+        return ok;
+      },
+      addCrmActivity: async (aInput: Omit<CrmActivity, "id" | "createdAt" | "completedAt">) => {
+        const now = new Date().toISOString();
+        const completedAt = aInput.completed ? now : null;
+        const activity: CrmActivity = {
+          ...aInput,
+          id: uid("act"),
+          ownerId: aInput.ownerId ?? (me || null),
+          completedAt,
+          createdAt: now,
+        };
+        dispatch({ type: "addCrmActivity", activity });
+        const ok = await run(
+          "log CRM activity",
+          supabase.from("crm_activities").insert({
+            id: activity.id,
+            type: activity.type,
+            title: activity.title,
+            description: activity.description,
+            project_id: activity.projectId,
+            company_id: activity.companyId,
+            contact_id: activity.contactId,
+            deal_id: activity.dealId,
+            owner_id: activity.ownerId,
+            activity_at: activity.activityAt,
+            due_date: activity.dueDate,
+            reminder_at: activity.reminderAt,
+            is_reminder: activity.isReminder,
+            completed: activity.completed,
+            completed_at: completedAt,
+            outcome: activity.outcome,
+          }),
+        );
+        if (ok) {
+          touchCompanyActivity(activity.companyId);
+          touchContactActivity(activity.contactId);
+          log(`logged ${activity.type.replace("_", " ")} “${activity.title}”`, activity.projectId);
+        }
+        return ok ? activity : null;
+      },
+      updateCrmActivity: async (id: string, patch: Partial<CrmActivity>) => {
+        const prev = state.crmActivities.find((x) => x.id === id);
+        const enriched: Partial<CrmActivity> = { ...patch };
+        if (patch.completed !== undefined) {
+          enriched.completedAt = patch.completed ? new Date().toISOString() : null;
+        }
+        dispatch({ type: "updateCrmActivity", id, patch: enriched });
+        const ok = await run(
+          "update CRM activity",
+          supabase
+            .from("crm_activities")
+            .update(crmActivityPatchToRow(enriched))
+            .eq("id", id)
+            .select("id")
+            .single(),
+        );
+        if (ok && prev && patch.completed === true) {
+          log(`completed CRM ${prev.type.replace("_", " ")} “${prev.title}”`, prev.projectId);
+        }
+        return ok;
+      },
+      deleteCrmActivity: async (id: string) => {
+        const prev = state.crmActivities.find((x) => x.id === id);
+        dispatch({ type: "deleteCrmActivity", id });
+        const ok = await run(
+          "delete CRM activity",
+          supabase.from("crm_activities").delete().eq("id", id).select("id").single(),
+        );
+        if (ok && prev) log(`deleted CRM activity “${prev.title}”`, prev.projectId);
+        return ok;
+      },
+      addNote: async (
+        n: Omit<Note, "id" | "userId" | "createdAt" | "updatedAt">,
+      ): Promise<Note | null> => {
+        if (!state.userId) {
+          toast.error("Sign in to save personal notes.");
+          return null;
+        }
+        const now = new Date().toISOString();
+        const note: Note = {
+          ...n,
+          id: uid("note"),
+          userId: state.userId,
+          createdAt: now,
+          updatedAt: now,
+        };
+        dispatch({ type: "addNote", note });
+        const ok = await run(
+          "create note",
+          supabase.from("notes").insert({
+            id: note.id,
+            user_id: note.userId,
+            title: note.title,
+            content: note.content,
+            folder: note.folder,
+            tags: note.tags,
+            color: note.color,
+            pinned: note.pinned,
+            archived: note.archived,
+            project_id: note.projectId,
+          }),
+        );
+        return ok ? note : null;
+      },
+      updateNote: async (id: string, patch: Partial<Note>) => {
+        if (!state.userId) return false;
+        const enriched: Partial<Note> = { ...patch, updatedAt: new Date().toISOString() };
+        dispatch({ type: "updateNote", id, patch: enriched });
+        return run(
+          "update note",
+          supabase
+            .from("notes")
+            .update(notePatchToRow(enriched))
+            .eq("id", id)
+            .eq("user_id", state.userId)
+            .select("id")
+            .single(),
+        );
+      },
+      deleteNote: async (id: string) => {
+        if (!state.userId) return false;
+        dispatch({ type: "deleteNote", id });
+        return run(
+          "delete note",
+          supabase
+            .from("notes")
+            .delete()
+            .eq("id", id)
+            .eq("user_id", state.userId)
+            .select("id")
+            .single(),
+        );
+      },
+      uploadDocumentFile: async (input: {
+        file: File;
+        title?: string;
+        projectId?: string | null;
+        category?: string;
+        description?: string;
+      }): Promise<Doc | null> => {
+        const docsBucket = "workspace-docs";
+        const isDocsSchemaOrStorageErr = (err: { message?: string; code?: string } | null) => {
+          if (!err) return false;
+          const m = (err.message ?? "").toLowerCase();
+          const c = err.code ?? "";
+          return (
+            c === "42501" ||
+            c === "42703" ||
+            c === "PGRST204" ||
+            m.includes("bucket not found") ||
+            m.includes("row-level security") ||
+            m.includes("permission denied") ||
+            m.includes("column")
+          );
+        };
+        const safeName = input.file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+        const folder = input.projectId || "workspace";
+        const storagePath = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safeName}`;
+        const { error: uploadErr } = await supabase.storage
+          .from(docsBucket)
+          .upload(storagePath, input.file, {
+            contentType: input.file.type || "application/octet-stream",
+            upsert: false,
+          });
+        if (uploadErr) {
+          if (isDocsSchemaOrStorageErr(uploadErr)) {
+            dispatch({ type: "hydrate", state: { docsSetupRequired: true } });
+            toast.error(
+              "Documents storage setup required — run the Documents SQL migration shown in the banner.",
+            );
+          } else {
+            toast.error(`Couldn’t upload file: ${uploadErr.message}`);
+          }
+          return null;
+        }
+        const now = new Date().toISOString();
+        const doc: Doc = {
+          id: uid("doc"),
+          title: input.title?.trim() || input.file.name,
+          projectId: input.projectId ?? "",
+          authorId: me,
+          updatedAt: now,
+          createdAt: now,
+          description: input.description ?? "",
+          content: "",
+          docType: "file",
+          category: input.category ?? "General",
+          fileName: input.file.name,
+          filePath: storagePath,
+          mimeType: input.file.type || "application/octet-stream",
+          fileSize: input.file.size,
+        };
+        const { error: insertErr } = await supabase.from("docs").insert({
+          id: doc.id,
+          title: doc.title,
+          project_id: doc.projectId || null,
+          author_id: me || null,
+          description: doc.description ?? "",
+          content: "",
+          doc_type: "file",
+          category: doc.category ?? "General",
+          file_name: doc.fileName ?? null,
+          file_path: doc.filePath ?? null,
+          mime_type: doc.mimeType ?? null,
+          file_size: doc.fileSize ?? null,
+          updated_at: now,
+        });
+        if (insertErr) {
+          await supabase.storage.from(docsBucket).remove([storagePath]);
+          if (isDocsSchemaOrStorageErr(insertErr)) {
+            dispatch({ type: "hydrate", state: { docsSetupRequired: true } });
+            toast.error(
+              "Documents table migration required — run the Documents SQL migration shown in the banner.",
+            );
+          } else {
+            toast.error(`Couldn’t save document: ${insertErr.message}`);
+          }
+          return null;
+        }
+        dispatch({ type: "addDoc", doc });
+        log(`uploaded document “${doc.title}”`, doc.projectId || null);
+        return doc;
+      },
+      createDocument: async (input: {
+        title: string;
+        projectId?: string | null;
+        category?: string;
+        description?: string;
+        content?: string;
+      }): Promise<Doc | null> => {
+        const now = new Date().toISOString();
+        const doc: Doc = {
+          id: uid("doc"),
+          title: input.title.trim() || "Untitled document",
+          projectId: input.projectId ?? "",
+          authorId: me,
+          updatedAt: now,
+          createdAt: now,
+          description: input.description ?? "",
+          content: input.content ?? "",
+          docType: "doc",
+          category: input.category ?? "General",
+          fileName: null,
+          filePath: null,
+          mimeType: null,
+          fileSize: null,
+        };
+        const { error } = await supabase.from("docs").insert({
+          id: doc.id,
+          title: doc.title,
+          project_id: doc.projectId || null,
+          author_id: me || null,
+          description: doc.description ?? "",
+          content: doc.content ?? "",
+          doc_type: "doc",
+          category: doc.category ?? "General",
+          updated_at: now,
+        });
+        if (error) {
+          const msg = error.message.toLowerCase();
+          if (
+            error.code === "42501" ||
+            error.code === "42703" ||
+            error.code === "PGRST204" ||
+            msg.includes("permission denied") ||
+            msg.includes("row-level security")
+          ) {
+            dispatch({ type: "hydrate", state: { docsSetupRequired: true } });
+          }
+          toast.error(`Couldn’t create document: ${error.message}`);
+          return null;
+        }
+        dispatch({ type: "addDoc", doc });
+        log(`created document “${doc.title}”`, doc.projectId || null);
+        return doc;
+      },
+      updateDocument: async (id: string, patch: Partial<Doc>, replacementFile?: File) => {
+        const docsBucket = "workspace-docs";
+        const prev = state.docs.find((x) => x.id === id);
+        let nextPatch: Partial<Doc> = { ...patch, updatedAt: new Date().toISOString() };
+        let newStoragePath: string | null = null;
+        if (replacementFile) {
+          const safeName = replacementFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+          const folder = (patch.projectId ?? prev?.projectId) || "workspace";
+          newStoragePath = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safeName}`;
+          const { error: uploadErr } = await supabase.storage
+            .from(docsBucket)
+            .upload(newStoragePath, replacementFile, {
+              contentType: replacementFile.type || "application/octet-stream",
+              upsert: false,
+            });
+          if (uploadErr) {
+            toast.error(`Couldn’t upload replacement file: ${uploadErr.message}`);
+            return false;
+          }
+          nextPatch = {
+            ...nextPatch,
+            docType: "file",
+            fileName: replacementFile.name,
+            filePath: newStoragePath,
+            mimeType: replacementFile.type || "application/octet-stream",
+            fileSize: replacementFile.size,
+          };
+        }
+        dispatch({ type: "updateDoc", id, patch: nextPatch });
+        const ok = await run(
+          "update document",
+          supabase.from("docs").update(docPatchToRow(nextPatch)).eq("id", id).select("id").single(),
+        );
+        if (!ok && newStoragePath) {
+          await supabase.storage.from(docsBucket).remove([newStoragePath]);
+          return false;
+        }
+        if (ok && newStoragePath && prev?.filePath) {
+          await supabase.storage.from(docsBucket).remove([prev.filePath]);
+        }
+        return ok;
+      },
+      deleteDocument: async (id: string) => {
+        const prev = state.docs.find((x) => x.id === id);
+        dispatch({ type: "deleteDoc", id });
+        const ok = await run(
+          "delete document",
+          supabase.from("docs").delete().eq("id", id).select("id").single(),
+        );
+        if (ok) {
+          if (prev?.filePath) {
+            await supabase.storage.from("workspace-docs").remove([prev.filePath]);
+          }
+          if (prev) log(`deleted document “${prev.title}”`, prev.projectId || null);
+        }
+        return ok;
+      },
+      getDocumentUrl: async (filePath: string, downloadName?: string): Promise<string | null> => {
+        const { data, error } = await supabase.storage
+          .from("workspace-docs")
+          .createSignedUrl(filePath, 3600, downloadName ? { download: downloadName } : undefined);
+        if (error) {
+          toast.error(`Couldn’t access file: ${error.message}`);
+          return null;
+        }
+        return data.signedUrl;
+      },
+      createCalendarEvent: async (
+        e: Omit<CalendarEvent, "id" | "createdAt" | "updatedAt">,
+      ): Promise<CalendarEvent | null> => {
+        const now = new Date().toISOString();
+        const event: CalendarEvent = {
+          ...e,
+          id: uid("event"),
+          createdBy: e.createdBy ?? (me || null),
+          createdAt: now,
+          updatedAt: now,
+        };
+        dispatch({ type: "addCalendarEvent", event });
+        const ok = await run(
+          "schedule meeting",
+          supabase.from("calendar_events").insert({
+            id: event.id,
+            title: event.title,
+            description: event.description,
+            start_time: event.startTime,
+            end_time: event.endTime,
+            date: event.date,
+            project_id: event.projectId,
+            created_by: event.createdBy,
+            attendee_ids: event.attendeeIds,
+            location: event.location,
+            meeting_url: event.meetingUrl,
+          }),
+        );
+        if (ok) {
+          log(`scheduled meeting “${event.title}”`, event.projectId);
+          for (const attId of event.attendeeIds) {
+            if (attId !== me) {
+              void supabase.from("notifications").insert({
+                id: uid("n"),
+                recipient_id: attId,
+                kind: "mention",
+                text: `You were invited to meeting “${event.title}” on ${event.date}`,
+                project_id: event.projectId,
+              });
+            }
+          }
+        }
+        return ok ? event : null;
+      },
+      updateCalendarEvent: async (id: string, patch: Partial<CalendarEvent>) => {
+        const enriched: Partial<CalendarEvent> = { ...patch, updatedAt: new Date().toISOString() };
+        dispatch({ type: "updateCalendarEvent", id, patch: enriched });
+        return run(
+          "update calendar event",
+          supabase
+            .from("calendar_events")
+            .update(calendarEventPatchToRow(enriched))
+            .eq("id", id)
+            .select("id")
+            .single(),
+        );
+      },
+      deleteCalendarEvent: async (id: string) => {
+        const prev = state.events.find((x) => x.id === id);
+        dispatch({ type: "deleteCalendarEvent", id });
+        const ok = await run(
+          "delete calendar event",
+          supabase.from("calendar_events").delete().eq("id", id).select("id").single(),
+        );
+        if (ok && prev) log(`cancelled meeting “${prev.title}”`, prev.projectId);
+        return ok;
+      },
     };
-  }, [dispatch, refresh, state.tasks, state.meId]);
+  }, [
+    dispatch,
+    refresh,
+    state.tasks,
+    state.docs,
+    state.events,
+    state.meId,
+    state.userId,
+    state.crmCompanies,
+    state.crmContacts,
+    state.crmDeals,
+    state.crmActivities,
+  ]);
 }

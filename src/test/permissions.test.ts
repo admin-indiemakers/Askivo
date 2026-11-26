@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   canAssignTo,
   canDeleteMember,
+  canEditCrmActivity,
+  canEditCrmDeal,
+  canEditCrmOwner,
   canEditTask,
   canManage,
   requiresConfirmation,
@@ -44,5 +47,24 @@ describe("workspace permissions", () => {
     expect(requiresConfirmation(1)).toBe(false);
     expect(requiresConfirmation(2)).toBe(true);
     expect(requiresConfirmation(1, true)).toBe(true);
+  });
+
+  it("enforces role-based permissions on CRM deals, owners, and activities", () => {
+    expect(canEditCrmDeal("member", "u-me", { assigneeId: "u-other", reporterId: "u-other" })).toBe(
+      false,
+    );
+    expect(canEditCrmDeal("member", "u-me", { assigneeId: "u-me", reporterId: "u-other" })).toBe(
+      true,
+    );
+    expect(canEditCrmDeal("admin", "u-me", { assigneeId: "u-other", reporterId: "u-other" })).toBe(
+      true,
+    );
+    expect(canEditCrmOwner("member", "u-me", { ownerId: "u-other", createdBy: "u-me" })).toBe(true);
+    expect(canEditCrmOwner("member", "u-me", { ownerId: "u-other", createdBy: "u-other" })).toBe(
+      false,
+    );
+    expect(canEditCrmActivity("member", "u-me", { ownerId: "u-other" })).toBe(false);
+    expect(canEditCrmActivity("member", "u-me", { ownerId: "u-me" })).toBe(true);
+    expect(canEditCrmActivity("manager", "u-me", { ownerId: "u-other" })).toBe(true);
   });
 });

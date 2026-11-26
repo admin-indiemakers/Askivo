@@ -3,35 +3,16 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useChat } from "@ai-sdk/react";
-import {
-  DefaultChatTransport,
-  getToolName,
-  isToolUIPart,
-  type UIMessage,
-  type TextUIPart,
-} from "ai";
+import { DefaultChatTransport, type UIMessage, type TextUIPart } from "ai";
 import {
   ArrowUp,
   ArrowUpRight,
-  BarChart3,
-  Bell,
-  Bot,
-  Brain,
-  Calendar,
   Check,
-  ChevronDown,
-  ChevronsUpDown,
-  Clock,
   Copy,
   FileText,
-  FolderKanban,
-  GanttChart,
-  Hexagon,
   History,
   Languages,
-  LayoutGrid,
-  ListChecks,
-  LogOut,
+  Loader2,
   Menu,
   MessageSquare,
   Mic,
@@ -41,17 +22,7 @@ import {
   Paperclip,
   PhoneCall,
   Plus,
-  RotateCcw,
-  Search,
-  Settings,
-  Sparkles,
-  Star,
-  ThumbsDown,
-  ThumbsUp,
   Trash2,
-  Users,
-  Volume2,
-  VolumeX,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -73,20 +44,17 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Shimmer } from "@/components/ai-elements/shimmer";
-import {
-  Tool,
-  ToolContent,
-  ToolHeader,
-  ToolInput,
-  ToolOutput,
-} from "@/components/ai-elements/tool";
-import { MessageResponse } from "@/components/ai-elements/message";
 import { supabase } from "@/integrations/supabase/client";
 import { useStore } from "@/lib/store";
 import { memberById } from "@/lib/selectors";
-import { ROLE_LABEL } from "@/lib/permissions";
 import { createThread, deleteThread, getThreadMessages, listThreads } from "@/lib/ai.functions";
-import { BulkChangesCard, PlanCard, ProjectsMini, SavedTaskCard, TaskRows } from "./ai-cards";
+import {
+  AiUnifiedLoading,
+  AiUnifiedResponse,
+  groupAssistantMessages,
+} from "./ai-unified-response";
+import { UserMessageBubble } from "./user-message-bubble";
+import { extractText } from "unpdf";
 import { SarvamVoiceModal } from "./sarvam-voice-modal";
 import {
   getUserAiConfig,
@@ -95,7 +63,7 @@ import {
   useUserAiConfig,
 } from "@/lib/ai/user-ai-config";
 import { SUPPORTED_VOICE_LANGUAGES, useSpeechToText, useTextToSpeech } from "@/lib/ai/voice";
-import { MemberAvatar, colorClass } from "./bits";
+import { MemberAvatar } from "./bits";
 import { cn } from "@/lib/utils";
 
 const SUGGESTIONS = [
@@ -119,17 +87,6 @@ const SUGGESTIONS = [
       "Help me plan and break down the top priorities into assigned tasks for our current milestone.",
   },
 ];
-
-const TOOL_LABEL: Record<string, string> = {
-  get_team_workload: "Checked team workload",
-  list_projects: "Read projects",
-  search_tasks: "Searched tasks",
-  get_recent_activity: "Read activity",
-  create_task: "Created task",
-  update_task: "Updated task",
-  propose_bulk_changes: "Proposed changes",
-  propose_project_plan: "Drafted plan",
-};
 
 interface AiWorkspaceViewProps {
   routeThreadId?: string;
@@ -296,7 +253,7 @@ function WorkspaceHeader({
           )}
         </button>
 
-        <span className="text-xs font-medium text-[#777777]">Nexus AI Workspace</span>
+        <span className="text-xs font-medium text-[#777777]">Askivo AI Workspace</span>
       </div>
 
       <div className="flex items-center gap-1.5 sm:gap-2">
@@ -636,6 +593,48 @@ function WorkspaceChatSession({
   ctxRef.current = ctx;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isExtractingDoc, setIsExtractingDoc] = useState(false);
+  const [attachedDocs, setAttachedDocs] = useState<
+    Array<{ name: string; size: number; text: string }>
+  >([]);
+
+  const handleDocumentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsExtractingDoc(true);
+    const toastId = toast.loading(`Parsing "${file.name}"...`);
+    try {
+      let extractedText = "";
+      if (file.name.toLowerCase().endsWith(".pdf")) {
+        const arrayBuffer = await file.arrayBuffer();
+        const res = await extractText(new Uint8Array(arrayBuffer), { mergePages: true });
+        extractedText =
+          typeof res.text === "string"
+            ? res.text
+            : Array.isArray(res.text)
+              ? (res.text as string[]).join("\n")
+              : "";
+      } else {
+        extractedText = await file.text();
+      }
+
+      const trimmed = extractedText.trim();
+      if (!trimmed) {
+        toast.error(`Could not extract readable text from "${file.name}".`, { id: toastId });
+        return;
+      }
+
+      setAttachedDocs((prev) => [...prev, { name: file.name, size: file.size, text: trimmed }]);
+      toast.success(`Attached "${file.name}"! Click send or type instructions.`, { id: toastId });
+      textareaRef.current?.focus();
+    } catch (err: unknown) {
+      toast.error(`Error reading "${file.name}": ${(err as Error)?.message || "Failed to parse file"}`, { id: toastId });
+    } finally {
+      setIsExtractingDoc(false);
+      if (e.target) e.target.value = "";
+    }
+  };
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [feedbackMap, setFeedbackMap] = useState<Record<string, "up" | "down">>({});
@@ -666,6 +665,7 @@ function WorkspaceChatSession({
   activeThreadIdRef.current = threadId;
 
   const [errorDismissed, setErrorDismissed] = useState(false);
+  const navigate = useNavigate();
 
   // Auto-dismiss lingering previous errors whenever user updates their AI config
   useEffect(() => {
@@ -745,7 +745,7 @@ function WorkspaceChatSession({
     id: chatSessionId,
     messages: initialMessages,
     transport,
-    onError: (e) => toast.error(e.message || "Nexus AI couldn’t answer."),
+    onError: (e) => toast.error(e.message || "Askivo AI couldn’t answer."),
     onFinish: ({ message }) => {
       void refresh();
       void qc.invalidateQueries({ queryKey: ["ai-threads"] });
@@ -770,14 +770,32 @@ function WorkspaceChatSession({
   const busy = status === "submitted" || status === "streaming";
 
   const handleSend = async (textToSend: string) => {
-    const text = textToSend.trim();
+    let text = textToSend.trim();
+    if (attachedDocs.length > 0) {
+      const docPayloads = attachedDocs
+        .map(
+          (d) =>
+            `[Attached Document: ${d.name}]\n--- Document Content ---\n${d.text}\n--- End Document ---`,
+        )
+        .join("\n\n");
+      text = text
+        ? `${text}\n\n${docPayloads}`
+        : `Please analyze the attached document(s) and set up our workspace onboarding for all members, projects, and duties:\n\n${docPayloads}`;
+      setAttachedDocs([]);
+    }
+
     if (!text || busy) return;
     setErrorDismissed(false);
 
     const userCfg = getUserAiConfig();
     if (!userCfg?.apiKey?.trim()) {
-      toast.error("Nexus AI is not configured. Please configure your API key first.");
-      openAiConfigDialog();
+      toast.error("Askivo AI is not configured. Please go to Settings to configure AI.", {
+        action: {
+          label: "Go to Settings",
+          onClick: () => navigate({ to: "/settings", search: { tab: "ai" } }),
+        },
+      });
+      navigate({ to: "/settings", search: { tab: "ai" } });
       return;
     }
 
@@ -818,29 +836,8 @@ function WorkspaceChatSession({
     }
   };
 
-  // Group consecutive assistant messages belonging to the same turn into a single unified response card
-  const groupedMessages = useMemo(() => {
-    const res: Array<{
-      id: string;
-      role: "user" | "assistant";
-      parts: UIMessage["parts"];
-    }> = [];
-
-    for (const m of messages) {
-      if (m.role !== "user" && m.role !== "assistant") continue;
-      const prev = res[res.length - 1];
-      if (prev && prev.role === "assistant" && m.role === "assistant") {
-        prev.parts = [...prev.parts, ...m.parts];
-      } else {
-        res.push({
-          id: m.id,
-          role: m.role,
-          parts: [...m.parts],
-        });
-      }
-    }
-    return res;
-  }, [messages]);
+  // Group consecutive assistant messages belonging to the same turn into a single unified response
+  const groupedMessages = useMemo(() => groupAssistantMessages(messages), [messages]);
 
   const lastMessage = groupedMessages[groupedMessages.length - 1];
   const lastIsAssistant = lastMessage?.role === "assistant";
@@ -851,6 +848,15 @@ function WorkspaceChatSession({
 
   return (
     <div className="flex-1 flex flex-col h-full bg-white overflow-hidden">
+      {/* Hidden file input for uploading documents & PDFs into AI prompt - always mounted in DOM */}
+      <input
+        type="file"
+        ref={fileInputRef}
+        onChange={handleDocumentUpload}
+        accept=".pdf,.txt,.md,.csv,.json"
+        className="hidden"
+      />
+
       {!hasMessages ? (
         /* ==================================================================
            INITIAL EMPTY STATE (MATCHING COWORK BY SARVAM REFERENCE)
@@ -863,6 +869,36 @@ function WorkspaceChatSession({
 
           {/* Wide rounded prompt composer */}
           <div className="w-full rounded-3xl border border-[#EAEAEA] bg-white shadow-[0_2px_14px_rgba(0,0,0,0.03)] hover:border-[#D0D0D0] focus-within:border-[#111111] focus-within:shadow-[0_4px_24px_rgba(0,0,0,0.06)] transition-all p-3.5 sm:p-4.5">
+            {/* Attached Document Chips */}
+            {attachedDocs.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 mb-2.5 pb-2 border-b border-[#F0F0F0]">
+                {attachedDocs.map((doc, idx) => (
+                  <div
+                    key={idx}
+                    className="inline-flex items-center gap-2 rounded-lg border border-[#E5E5E5] bg-[#F9F9FA] px-2.5 py-1 text-xs text-[#111111] shadow-2xs"
+                  >
+                    <div className="flex size-5 items-center justify-center rounded bg-red-100 text-red-700 shrink-0">
+                      <FileText className="size-3" />
+                    </div>
+                    <div className="flex flex-col min-w-0 max-w-[200px] sm:max-w-[260px]">
+                      <span className="truncate font-medium text-[11px] leading-tight">{doc.name}</span>
+                      <span className="text-[9px] text-[#888888] leading-tight">
+                        {(doc.size / 1024).toFixed(0)} KB • Ready for AI
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAttachedDocs((prev) => prev.filter((_, i) => i !== idx))}
+                      className="ml-1 p-0.5 text-[#888888] hover:text-[#111111] hover:bg-[#EAEAEA] rounded-full transition-colors cursor-pointer"
+                      title="Remove document"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
             {/* Prompt input textarea */}
             <textarea
               ref={textareaRef}
@@ -874,26 +910,27 @@ function WorkspaceChatSession({
               className="w-full bg-transparent resize-none border-0 p-0 text-base text-[#111111] placeholder:text-[#999999] focus:outline-none focus:ring-0 min-h-[58px] max-h-40 leading-relaxed"
             />
 
-            {/* Bottom controls bar: limit circle & workspace drawer at bottom-left, mic & circular send at bottom-right */}
+            {/* Bottom controls bar: limit circle at bottom-left, mic & circular send at bottom-right */}
             <div className="flex items-center justify-between pt-2.5 border-t border-[#F5F5F5] mt-1">
               <div className="flex items-center gap-2">
                 <AiLimitCircle />
-                <Select value={ctx} onValueChange={setCtx}>
-                  <SelectTrigger className="h-6 rounded-md bg-[#F4F4F5] hover:bg-[#EBEBEF] text-[#444444] hover:text-[#111111] text-[11px] font-medium px-2.5 py-0 border-0 gap-1 shadow-none transition-colors cursor-pointer">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="bg-white border-[#EAEAEA] text-xs shadow-md">
-                    <SelectItem value="workspace">Entire workspace</SelectItem>
-                    {state.projects.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>
-                        {p.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
               </div>
 
               <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isExtractingDoc}
+                  className="p-2 text-[#777777] hover:text-[#111111] hover:bg-[#F0F0F0] rounded-full transition-colors cursor-pointer"
+                  title="Upload PDF or Document for AI Onboarding"
+                >
+                  {isExtractingDoc ? (
+                    <Loader2 className="size-4 animate-spin text-primary" />
+                  ) : (
+                    <Paperclip className="size-4 stroke-[1.8]" />
+                  )}
+                </button>
+
                 {/* Spoken language selector */}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -952,10 +989,10 @@ function WorkspaceChatSession({
                 <button
                   type="button"
                   onClick={() => handleSend(input)}
-                  disabled={!input.trim() || busy}
+                  disabled={(!input.trim() && attachedDocs.length === 0) || busy}
                   className={cn(
                     "size-8 rounded-full flex items-center justify-center transition-all cursor-pointer",
-                    input.trim()
+                    input.trim() || attachedDocs.length > 0
                       ? "bg-[#111111] text-white hover:bg-black scale-100 shadow-xs"
                       : "bg-[#F0F0F0] text-[#AAAAAA] cursor-not-allowed",
                   )}
@@ -969,7 +1006,7 @@ function WorkspaceChatSession({
 
           {/* Subtle AI accuracy disclaimer below composer */}
           <p className="text-center text-xs text-[#777777] mt-3 select-none">
-            Nexus AI can make mistakes. Please verify important workspace actions.
+            Askivo AI can make mistakes. Please verify important workspace actions.
           </p>
 
           {/* Three equally sized suggestion cards in one horizontal row */}
@@ -1000,8 +1037,8 @@ function WorkspaceChatSession({
            ================================================================== */
         <div className="flex-1 flex flex-col h-full overflow-hidden">
           {/* Scrollable messages container */}
-          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 scroll-smooth">
-            <div className="max-w-3xl mx-auto space-y-7">
+          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 scroll-smooth">
+            <div className="max-w-3xl mx-auto space-y-5">
               {groupedMessages.map((m, idx) => {
                 const isLast = idx === groupedMessages.length - 1;
 
@@ -1017,15 +1054,10 @@ function WorkspaceChatSession({
                       className="group/user flex items-start justify-end gap-2.5 w-full"
                     >
                       <div className="relative flex flex-col items-end max-w-[85%] sm:max-w-[78%]">
-                        <div className="rounded-2xl rounded-tr-xs bg-[#111111] text-white px-4.5 py-3 text-sm leading-relaxed shadow-xs font-normal selection:bg-white/20">
-                          {m.parts.map((p, i) =>
-                            p.type === "text" ? (
-                              <span key={i} className="whitespace-pre-wrap">
-                                {p.text}
-                              </span>
-                            ) : null,
-                          )}
-                        </div>
+                        <UserMessageBubble
+                          text={userText}
+                          className="rounded-2xl rounded-tr-xs bg-[#111111] text-white px-4.5 py-3 text-sm leading-relaxed shadow-xs font-normal selection:bg-white/20"
+                        />
                         <div className="opacity-0 group-hover/user:opacity-100 transition-opacity mt-1 flex items-center gap-1.5 text-[11px] text-[#888888] px-1">
                           <button
                             type="button"
@@ -1056,257 +1088,38 @@ function WorkspaceChatSession({
                   );
                 }
 
-                const fullText = m.parts
-                  .filter((p): p is TextUIPart => p.type === "text" && Boolean(p.text))
-                  .map((p) => p.text || "")
-                  .join("\n\n");
-
                 return (
-                  <div
+                  <AiUnifiedResponse
                     key={m.id}
-                    className="group/assistant w-full space-y-2.5 animate-in fade-in duration-200"
-                  >
-                    {/* Assistant Header: Always single per prompt turn */}
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2.5">
-                        <div className="size-7 rounded-xl bg-gradient-to-br from-[#1E293B] to-[#0F172A] text-white flex items-center justify-center shadow-xs ring-1 ring-black/5">
-                          <Sparkles
-                            className={cn(
-                              "size-3.5 text-emerald-400",
-                              isLast && busy && "animate-spin",
-                            )}
-                            style={isLast && busy ? { animationDuration: "3s" } : undefined}
-                          />
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-semibold text-[#111111] tracking-tight">
-                            Nexus AI
-                          </span>
-                          <span className="text-[10px] text-[#666666] font-medium bg-[#F4F4F5] px-2 py-0.5 rounded-full border border-[#EAEAEA]">
-                            Workspace Assistant
-                          </span>
-                          {isLast && busy && (
-                            <span className="flex items-center gap-1.5 text-[11px] text-emerald-600 font-medium ml-1">
-                              <span className="size-1.5 rounded-full bg-emerald-500 animate-ping" />
-                              Thinking…
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Content Body: All parts unified in single response card */}
-                    <div className="pl-9 space-y-3">
-                      {m.parts.map((p, i) => {
-                        if (p.type === "text") {
-                          return (
-                            <div
-                              key={i}
-                              className="text-sm text-[#1A1A1A] leading-relaxed [&_p]:mb-3 [&_p:last-child]:mb-0 [&_ul]:my-2.5 [&_ul]:pl-5 [&_ul]:list-disc [&_ol]:my-2.5 [&_ol]:pl-5 [&_ol]:list-decimal [&_li]:my-1 [&_strong]:font-semibold [&_strong]:text-[#111111] [&_code]:rounded-md [&_code]:bg-[#F3F4F6] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:text-xs [&_code]:font-mono [&_pre]:my-3.5 [&_pre]:rounded-xl [&_pre]:bg-[#18181B] [&_pre]:p-4 [&_pre]:text-white [&_table]:my-3.5 [&_table]:w-full [&_table]:border-collapse [&_th]:border [&_th]:border-[#E5E7EB] [&_th]:bg-[#F9FAFB] [&_th]:px-3.5 [&_th]:py-2 [&_th]:text-left [&_th]:text-xs [&_th]:font-semibold [&_td]:border [&_td]:border-[#E5E7EB] [&_td]:px-3.5 [&_td]:py-2 [&_td]:text-xs [&_blockquote]:border-l-2 [&_blockquote]:border-emerald-500 [&_blockquote]:pl-3.5 [&_blockquote]:italic [&_blockquote]:text-[#666666]"
-                            >
-                              <MessageResponse>{p.text}</MessageResponse>
-                            </div>
-                          );
-                        }
-                        if (p.type === "reasoning" && p.text.trim()) {
-                          return <ThinkingBlock key={i} text={p.text} />;
-                        }
-                        if (isToolUIPart(p)) {
-                          return <ToolPart key={i} part={p} />;
-                        }
-                        return null;
-                      })}
-
-                      {/* Inline Analyzing indicator within the active response card */}
-                      {isLast && busy && (
-                        <div className="rounded-xl border border-[#EAEAEA] bg-[#FAFAFA] px-3.5 py-2 text-xs text-[#666666] flex items-center gap-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.02)] animate-in fade-in duration-200">
-                          <div className="flex space-x-1">
-                            <div
-                              className="size-1.5 rounded-full bg-emerald-500 animate-bounce"
-                              style={{ animationDelay: "0ms" }}
-                            />
-                            <div
-                              className="size-1.5 rounded-full bg-emerald-500 animate-bounce"
-                              style={{ animationDelay: "150ms" }}
-                            />
-                            <div
-                              className="size-1.5 rounded-full bg-emerald-500 animate-bounce"
-                              style={{ animationDelay: "300ms" }}
-                            />
-                          </div>
-                          <span className="text-[12px] text-[#555555]">
-                            Analyzing workspace data & drafting response…
-                          </span>
-                        </div>
-                      )}
-
-                      {/* Interactive Modern Action Toolbar: Only shown once response finishes generating */}
-                      {(!busy || !isLast) && (
-                        <div className="pt-2 flex items-center justify-between border-t border-[#F5F5F5] mt-2">
-                          <div className="flex items-center gap-1">
-                            {/* Copy Button */}
-                            {fullText && (
-                              <button
-                                type="button"
-                                onClick={() => handleCopy(fullText, m.id)}
-                                className="flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs text-[#666666] hover:bg-[#F4F4F5] hover:text-[#111111] transition-colors cursor-pointer"
-                                title="Copy response"
-                              >
-                                {copiedId === m.id ? (
-                                  <>
-                                    <Check className="size-3.5 text-emerald-600" />
-                                    <span className="text-[11px] font-medium text-emerald-600">
-                                      Copied
-                                    </span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Copy className="size-3.5" />
-                                    <span className="text-[11px]">Copy</span>
-                                  </>
-                                )}
-                              </button>
-                            )}
-
-                            {/* Listen Button */}
-                            {fullText && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (currentSpeakingId === m.id) {
-                                    stopSpeech();
-                                  } else {
-                                    speak(fullText, m.id, selectedLanguage);
-                                  }
-                                }}
-                                className={cn(
-                                  "flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs transition-colors cursor-pointer",
-                                  currentSpeakingId === m.id
-                                    ? "bg-emerald-50 text-emerald-700 font-medium"
-                                    : "text-[#666666] hover:bg-[#F4F4F5] hover:text-[#111111]",
-                                )}
-                                title={
-                                  currentSpeakingId === m.id
-                                    ? "Stop speaking"
-                                    : "Listen to response"
-                                }
-                              >
-                                {currentSpeakingId === m.id ? (
-                                  <>
-                                    <Volume2 className="size-3.5 animate-pulse text-emerald-600" />
-                                    <span className="text-[11px]">Speaking…</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Volume2 className="size-3.5" />
-                                    <span className="text-[11px]">Listen</span>
-                                  </>
-                                )}
-                              </button>
-                            )}
-
-                            {/* Thumbs Up Button */}
-                            <button
-                              type="button"
-                              onClick={() => handleFeedback(m.id, "up")}
-                              className={cn(
-                                "p-1.5 rounded-lg transition-colors cursor-pointer",
-                                feedbackMap[m.id] === "up"
-                                  ? "bg-emerald-50 text-emerald-600"
-                                  : "text-[#888888] hover:bg-[#F4F4F5] hover:text-[#111111]",
-                              )}
-                              title="Helpful"
-                            >
-                              <ThumbsUp
-                                className={cn(
-                                  "size-3.5",
-                                  feedbackMap[m.id] === "up" && "fill-emerald-600",
-                                )}
-                              />
-                            </button>
-
-                            {/* Thumbs Down Button */}
-                            <button
-                              type="button"
-                              onClick={() => handleFeedback(m.id, "down")}
-                              className={cn(
-                                "p-1.5 rounded-lg transition-colors cursor-pointer",
-                                feedbackMap[m.id] === "down"
-                                  ? "bg-amber-50 text-amber-600"
-                                  : "text-[#888888] hover:bg-[#F4F4F5] hover:text-[#111111]",
-                              )}
-                              title="Not helpful"
-                            >
-                              <ThumbsDown
-                                className={cn(
-                                  "size-3.5",
-                                  feedbackMap[m.id] === "down" && "fill-amber-600",
-                                )}
-                              />
-                            </button>
-
-                            {/* Regenerate Button on last message */}
-                            {isLast && !busy && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setErrorDismissed(false);
-                                  void regenerate();
-                                }}
-                                className="flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs text-[#666666] hover:bg-[#F4F4F5] hover:text-[#111111] transition-colors cursor-pointer ml-1"
-                                title="Regenerate answer"
-                              >
-                                <RotateCcw className="size-3" />
-                                <span className="text-[11px]">Retry</span>
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
+                    messageId={m.id}
+                    parts={m.parts}
+                    isStreaming={isLast && busy}
+                    copiedId={copiedId}
+                    onCopy={handleCopy}
+                    currentSpeakingId={currentSpeakingId}
+                    onToggleSpeak={(text, id) => {
+                      if (currentSpeakingId === id) {
+                        stopSpeech();
+                      } else {
+                        speak(text, id, selectedLanguage);
+                      }
+                    }}
+                    feedback={feedbackMap[m.id]}
+                    onFeedback={handleFeedback}
+                    onRetry={
+                      isLast && !busy
+                        ? () => {
+                            setErrorDismissed(false);
+                            void regenerate();
+                          }
+                        : undefined
+                    }
+                  />
                 );
               })}
 
-              {/* Only show standalone thinking indicator before any assistant parts have arrived */}
-              {busy && !lastIsAssistant && (
-                <div className="flex items-start gap-2.5 pl-0 py-2 animate-in fade-in duration-300">
-                  <div className="size-7 rounded-xl bg-gradient-to-br from-[#1E293B] to-[#0F172A] text-white flex items-center justify-center shadow-xs">
-                    <Sparkles
-                      className="size-3.5 text-emerald-400 animate-spin"
-                      style={{ animationDuration: "3s" }}
-                    />
-                  </div>
-                  <div className="space-y-1.5 pt-0.5">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-semibold text-[#111111]">Nexus AI</span>
-                      <span className="flex items-center gap-1.5 text-[11px] text-emerald-600 font-medium">
-                        <span className="size-1.5 rounded-full bg-emerald-500 animate-ping" />
-                        Thinking…
-                      </span>
-                    </div>
-                    <div className="rounded-xl border border-[#EAEAEA] bg-[#FAFAFA] px-3.5 py-2 text-xs text-[#666666] flex items-center gap-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
-                      <div className="flex space-x-1">
-                        <div
-                          className="size-1.5 rounded-full bg-emerald-500 animate-bounce"
-                          style={{ animationDelay: "0ms" }}
-                        />
-                        <div
-                          className="size-1.5 rounded-full bg-emerald-500 animate-bounce"
-                          style={{ animationDelay: "150ms" }}
-                        />
-                        <div
-                          className="size-1.5 rounded-full bg-emerald-500 animate-bounce"
-                          style={{ animationDelay: "300ms" }}
-                        />
-                      </div>
-                      <span className="text-[12px] text-[#555555]">
-                        Analyzing workspace data & drafting response…
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              )}
+              {/* Clean unified loading state before any assistant parts have arrived */}
+              {busy && !lastIsAssistant && <AiUnifiedLoading />}
 
               {error && !busy && !errorDismissed && (
                 <div className="p-3.5 rounded-xl border border-red-200 bg-red-50/70 text-xs text-red-600 max-w-3xl mx-auto shadow-2xs flex items-start justify-between gap-3 animate-in fade-in">
@@ -1330,6 +1143,36 @@ function WorkspaceChatSession({
           <div className="px-4 pb-2 pt-0 bg-transparent shrink-0">
             <div className="max-w-3xl mx-auto">
               <div className="w-full rounded-xl sm:rounded-2xl border border-[#E5E5E5] bg-transparent hover:border-[#CCCCCC] focus-within:border-[#111111] transition-all px-3.5 py-2">
+                {/* Attached Document Chips */}
+                {attachedDocs.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 mb-2 pb-2 border-b border-[#EAEAEA]">
+                    {attachedDocs.map((doc, idx) => (
+                      <div
+                        key={idx}
+                        className="inline-flex items-center gap-2 rounded-lg border border-[#E5E5E5] bg-white px-2 py-1 text-xs text-[#111111] shadow-2xs"
+                      >
+                        <div className="flex size-4.5 items-center justify-center rounded bg-red-100 text-red-700 shrink-0">
+                          <FileText className="size-3" />
+                        </div>
+                        <div className="flex flex-col min-w-0 max-w-[180px] sm:max-w-[240px]">
+                          <span className="truncate font-medium text-[11px] leading-tight">{doc.name}</span>
+                          <span className="text-[9px] text-[#888888] leading-tight">
+                            {(doc.size / 1024).toFixed(0)} KB • Ready for AI
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setAttachedDocs((prev) => prev.filter((_, i) => i !== idx))}
+                          className="ml-0.5 p-0.5 text-[#888888] hover:text-[#111111] hover:bg-[#EAEAEA] rounded-full transition-colors cursor-pointer"
+                          title="Remove document"
+                        >
+                          <X className="size-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 <textarea
                   ref={textareaRef}
                   value={input}
@@ -1361,6 +1204,20 @@ function WorkspaceChatSession({
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={isExtractingDoc}
+                      className="p-1 rounded-full transition-all cursor-pointer text-[#777777] hover:text-[#111111] hover:bg-[#F0F0F0]/70"
+                      title="Upload PDF or document for AI Onboarding"
+                    >
+                      {isExtractingDoc ? (
+                        <Loader2 className="size-3.5 animate-spin text-primary" />
+                      ) : (
+                        <Paperclip className="size-3.5 stroke-[1.8]" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={toggleListening}
                       className={cn(
                         "p-1 rounded-full transition-all cursor-pointer",
@@ -1376,10 +1233,10 @@ function WorkspaceChatSession({
                     <button
                       type="button"
                       onClick={() => handleSend(input)}
-                      disabled={!input.trim() || busy}
+                      disabled={(!input.trim() && attachedDocs.length === 0) || busy}
                       className={cn(
                         "size-6.5 rounded-full flex items-center justify-center transition-all cursor-pointer",
-                        input.trim()
+                        input.trim() || attachedDocs.length > 0
                           ? "bg-[#111111] text-white hover:bg-black scale-100 shadow-2xs"
                           : "bg-[#F0F0F0] text-[#AAAAAA] cursor-not-allowed",
                       )}
@@ -1392,117 +1249,12 @@ function WorkspaceChatSession({
               </div>
 
               <p className="text-center text-[10px] text-[#888888] mt-1.5 select-none">
-                Nexus AI can make mistakes. Please verify important workspace actions.
+                Askivo AI can make mistakes. Please verify important workspace actions.
               </p>
             </div>
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-// ============================================================================
-// Reasoning / Thinking Process Component
-// ============================================================================
-function ThinkingBlock({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
-  if (!text || !text.trim()) return null;
-
-  return (
-    <div className="my-2.5 rounded-xl border border-[#EAEAEA] bg-[#FBFBFB] overflow-hidden text-xs transition-all shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        className="flex w-full items-center justify-between px-3.5 py-2 text-left hover:bg-[#F3F4F6] transition-colors cursor-pointer select-none"
-      >
-        <div className="flex items-center gap-2">
-          <Brain className="size-3.5 text-purple-600 animate-pulse" />
-          <span className="font-semibold text-xs text-[#222222]">Reasoning Process</span>
-          <span className="text-[10px] text-[#777777] font-mono bg-white px-2 py-0.5 rounded-full border border-[#EAEAEA]">
-            {open ? "Hide" : "View steps"}
-          </span>
-        </div>
-        <ChevronDown
-          className={cn(
-            "size-3.5 text-[#888888] transition-transform duration-200",
-            open && "rotate-180 text-[#222222]",
-          )}
-        />
-      </button>
-      {open && (
-        <div className="border-t border-[#EAEAEA] bg-white p-3.5 text-xs text-[#555555] leading-relaxed whitespace-pre-wrap font-mono max-h-72 overflow-y-auto">
-          {text}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ============================================================================
-// Tool Rendering (Task Cards, Plans, Bulk Changes)
-// ============================================================================
-interface ToolOut {
-  saved?: boolean;
-  task?: unknown;
-  error?: string;
-  proposalId?: string;
-  changes?: unknown;
-  plan?: unknown;
-  tasks?: { id: string }[];
-}
-type AnyToolPart = Extract<UIMessage["parts"][number], { toolCallId: string }>;
-
-function ToolPart({ part }: { part: AnyToolPart }) {
-  const name = getToolName(part);
-  const out =
-    part.state === "output-available" &&
-    part.output &&
-    typeof part.output === "object" &&
-    !Array.isArray(part.output)
-      ? (part.output as ToolOut)
-      : null;
-
-  let card: React.ReactNode = null;
-  if (out) {
-    if ((name === "create_task" || name === "update_task") && out.saved) {
-      card = <SavedTaskCard task={out.task as never} />;
-    } else if ((name === "create_task" || name === "update_task") && out.error) {
-      card = (
-        <p className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">
-          Not saved: {String(out.error)}
-        </p>
-      );
-    } else if (name === "propose_bulk_changes" && out.proposalId) {
-      card = <BulkChangesCard proposalId={String(out.proposalId)} changes={out.changes as never} />;
-    } else if (name === "propose_project_plan" && out.proposalId) {
-      card = <PlanCard proposalId={String(out.proposalId)} plan={out.plan as never} />;
-    } else if (name === "search_tasks" && Array.isArray(out.tasks)) {
-      card = <TaskRows ids={(out.tasks as { id: string }[]).map((t) => t.id)} />;
-    }
-  }
-  if (name === "list_projects" && part.state === "output-available" && Array.isArray(part.output)) {
-    card = <ProjectsMini items={part.output as never} />;
-  }
-
-  return (
-    <div className="space-y-2 my-2">
-      <Tool defaultOpen={false} className="border-[#EAEAEA] bg-white rounded-xl shadow-2xs">
-        <ToolHeader
-          type={part.type as never}
-          state={part.state}
-          title={TOOL_LABEL[name] ?? name}
-          toolName={name as never}
-        />
-        <ToolContent>
-          <ToolInput input={part.input} />
-          <ToolOutput
-            output={part.state === "output-available" ? part.output : undefined}
-            errorText={part.state === "output-error" ? part.errorText : undefined}
-          />
-        </ToolContent>
-      </Tool>
-      {card}
     </div>
   );
 }

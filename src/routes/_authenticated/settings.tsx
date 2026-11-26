@@ -18,14 +18,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { listAiActions } from "@/lib/ai.functions";
+import { listAiActions, removeHardcodedData } from "@/lib/ai.functions";
 import { ROLE_LABEL } from "@/lib/permissions";
 import type { Role } from "@/lib/db-map";
 import { memberById } from "@/lib/selectors";
 import { pageHead } from "@/lib/head";
 import { MemberAvatar, PageHeader, Panel } from "@/components/nexus/bits";
+import { AiConfigPanel } from "@/components/nexus/ai-config-dialog";
 
 export const Route = createFileRoute("/_authenticated/settings")({
+  validateSearch: (s: Record<string, unknown>) => ({
+    tab: typeof s["tab"] === "string" ? s["tab"] : undefined,
+  }),
   head: pageHead("Settings", "Profile, workspace, notifications, appearance and AI preferences."),
   component: SettingsPage,
 });
@@ -53,13 +57,21 @@ function Toggle({
 }
 
 function SettingsPage() {
+  const { tab } = Route.useSearch();
   const { state, refresh } = useStore();
   const me = state.members.find((m) => m.id === state.meId);
   const isAdmin = state.myRole === "admin";
+  const [activeTab, setActiveTab] = useState(tab || "profile");
   const [dark, setDark] = useState(false);
   const [name, setName] = useState(me?.name ?? "");
   const [title, setTitle] = useState(me?.role ?? "");
   const [avail, setAvail] = useState(me?.availability ?? "available");
+  const [cleaning, setCleaning] = useState(false);
+  const triggerRemoveHardcoded = useServerFn(removeHardcodedData);
+
+  useEffect(() => {
+    if (tab) setActiveTab(tab);
+  }, [tab]);
   useEffect(() => {
     setDark(localStorage.getItem("nexus-theme") === "dark");
   }, []);
@@ -103,16 +115,37 @@ function SettingsPage() {
     }
   };
 
+  const handleRemoveHardcoded = async () => {
+    if (!isAdmin) return;
+    setCleaning(true);
+    try {
+      const res = await triggerRemoveHardcoded();
+      if (!res.ok) {
+        toast.error(`Cleanup failed: ${res.error}`);
+      } else {
+        toast.success(
+          `Hardcoded demo data removed: ${res.result.deletedProjects} projects, ${res.result.deletedMembers} members, ${res.result.deletedTasks} tasks removed. Real projects preserved!`,
+        );
+        await refresh();
+      }
+    } catch (e) {
+      toast.error(`Cleanup failed: ${(e as Error).message}`);
+    } finally {
+      setCleaning(false);
+    }
+  };
+
   return (
     <div className="max-w-3xl">
       <PageHeader title="Settings" />
-      <Tabs defaultValue="profile">
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="mb-4 flex-wrap">
-          {["profile", "team", "notifications", "appearance", "ai"].map((t) => (
-            <TabsTrigger key={t} value={t} className="capitalize">
-              {t === "ai" ? "AI & audit" : t}
-            </TabsTrigger>
-          ))}
+          <TabsTrigger value="profile">Profile</TabsTrigger>
+          <TabsTrigger value="team">Team</TabsTrigger>
+          <TabsTrigger value="ai">AI Configuration</TabsTrigger>
+          <TabsTrigger value="audit">AI Audit Trail</TabsTrigger>
+          <TabsTrigger value="notifications">Notifications</TabsTrigger>
+          <TabsTrigger value="appearance">Appearance</TabsTrigger>
         </TabsList>
         <TabsContent value="profile">
           <Panel title="Profile">
@@ -204,6 +237,26 @@ function SettingsPage() {
               );
             })}
           </Panel>
+
+          {isAdmin && (
+            <div className="mt-4 rounded-xl border border-rose-200/80 bg-rose-50/50 p-4 dark:border-rose-900/50 dark:bg-rose-950/20">
+              <h4 className="text-sm font-semibold text-rose-900 dark:text-rose-200">
+                Data Cleanup: Remove Demo Data
+              </h4>
+              <p className="mt-1 text-xs text-rose-700 dark:text-rose-300">
+                Remove hardcoded/demo projects (Website Redesign, AI Platform, Mobile App, Backend API), demo members (Sarah Chen, Michael Brooks, Alex Morgan, Priya Patel, Diego Alvarez, Emma Watson), and their demo tasks. Real projects (DeeYam, TermJobs, NextGen, IndeTutor, AR Dot, Lourve) and candidate profiles are strictly preserved.
+              </p>
+              <Button
+                size="sm"
+                variant="destructive"
+                className="mt-3 cursor-pointer"
+                onClick={() => void handleRemoveHardcoded()}
+                disabled={cleaning}
+              >
+                {cleaning ? "Cleaning demo data..." : "Remove Demo / Hardcoded Data"}
+              </Button>
+            </div>
+          )}
         </TabsContent>
         <TabsContent value="notifications">
           <Panel title="Notify me about">
@@ -226,6 +279,13 @@ function SettingsPage() {
           </Panel>
         </TabsContent>
         <TabsContent value="ai">
+          <Panel title="Askivo AI Configuration">
+            <div className="p-4 sm:p-5">
+              <AiConfigPanel embedded />
+            </div>
+          </Panel>
+        </TabsContent>
+        <TabsContent value="audit">
           <AuditLog isAdmin={isAdmin} />
         </TabsContent>
       </Tabs>
@@ -246,10 +306,10 @@ function AuditLog({ isAdmin }: { isAdmin: boolean }) {
   };
   return (
     <Panel
-      title={isAdmin ? "Nexus AI audit trail (everyone)" : "Nexus AI audit trail (your actions)"}
+      title={isAdmin ? "Askivo AI audit trail (everyone)" : "Askivo AI audit trail (your actions)"}
     >
       <p className="border-b px-4 py-2 text-xs text-muted-foreground">
-        Every change Nexus AI made, attempted or proposed. Single changes save directly; bulk
+        Every change Askivo AI made, attempted or proposed. Single changes save directly; bulk
         changes and new projects wait for confirmation.
       </p>
       {q.isLoading && <p className="px-4 py-3 text-sm text-muted-foreground">Loading…</p>}

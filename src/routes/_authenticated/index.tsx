@@ -118,21 +118,25 @@ function Overview() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-1">
         <div>
-          <p className="text-xs font-medium text-muted-foreground">
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-[#F5F2EA] dark:bg-muted/60 px-3 py-1 text-xs font-medium text-[#777777] dark:text-muted-foreground">
+            <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
             {format(new Date(), "EEEE, MMMM d")}
-          </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">
+          </div>
+          <h1 className="mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-[#111111] dark:text-foreground">
             {greeting()}, {me?.name.split(" ")[0]} 👋
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
             Here’s what’s happening across your workspace today.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Select value={scope} onValueChange={setScope}>
-            <SelectTrigger className="h-9 w-44" aria-label="Project scope">
+            <SelectTrigger
+              className="h-9 w-44 rounded-full border-[#DDD7CB] dark:border-border bg-white dark:bg-card text-xs font-medium shadow-2xs hover:bg-[#F9F7F4] cursor-pointer"
+              aria-label="Project scope"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -147,103 +151,114 @@ function Overview() {
           <Button
             variant="outline"
             size="sm"
-            className="h-9"
+            className="h-9 rounded-full border-[#DDD7CB] dark:border-border bg-white dark:bg-card hover:bg-[#F9F7F4] text-xs font-medium shadow-2xs gap-1.5 cursor-pointer"
             onClick={() => {
               navigator.clipboard?.writeText(window.location.origin);
               toast.success("Invite link copied to clipboard");
             }}
           >
-            <UserPlus className="size-4" />
+            <UserPlus className="size-3.5 text-muted-foreground" />
             Invite
           </Button>
           <Button
             variant="outline"
             size="sm"
-            className="h-9"
+            className="h-9 rounded-full border-[#DDD7CB] dark:border-border bg-white dark:bg-card hover:bg-[#F9F7F4] text-xs font-medium shadow-2xs gap-1.5 cursor-pointer text-[#111111] dark:text-foreground"
             onClick={() => ui.askAI("What should I focus on today?")}
           >
-            <Bot className="size-4 text-primary" />
+            <Bot className="size-3.5 text-primary" />
             Ask AI
           </Button>
-          <Button size="sm" className="h-9" onClick={() => ui.setCreateProjectOpen(true)}>
-            <Plus className="size-4" />
+          <Button
+            size="sm"
+            className="h-9 rounded-full bg-[#111111] hover:bg-[#222222] text-white shadow-2xs text-xs font-semibold gap-1.5 px-4 cursor-pointer"
+            onClick={() => ui.setCreateProjectOpen(true)}
+          >
+            <Plus className="size-3.5 stroke-[2.5]" />
             Create project
           </Button>
         </div>
       </div>
 
-      {/* Unified 4-in-1 KPI Metrics Card */}
-      <div className="rounded-2xl border border-[#E8E3D8] bg-white shadow-card overflow-hidden">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
-          {kpis.map((c, i) => (
-            <div
-              key={c.label}
-              className={cn(
-                "p-5 flex flex-col justify-between",
-                // Mobile divider
-                i > 0 && "border-t border-[#E8E3D8] sm:border-t-0",
-                // Tablet 2x2 dividers
-                i % 2 === 1 && "sm:border-l sm:border-[#E8E3D8]",
-                i >= 2 && "sm:border-t sm:border-[#E8E3D8]",
-                // Desktop 4x1 divider lines
-                i > 0 && "lg:border-l lg:border-t-0 lg:border-[#E8E3D8]",
-                i === 0 && "lg:border-l-0",
-              )}
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-muted-foreground">{c.label}</span>
-                <span
-                  className={cn(
-                    "flex size-7 items-center justify-center rounded-lg shadow-2xs",
-                    c.tone,
-                  )}
-                >
-                  <c.icon className="size-3.5" />
-                </span>
-              </div>
-              <div className="mt-3">
-                <p className="text-2xl font-semibold tabular-nums tracking-tight">{c.value}</p>
-                {c.bar !== undefined ? <Bar value={c.bar} tone="chart-3" className="mt-2" /> : null}
-                <p className="mt-1.5 flex items-center gap-1 text-xs text-muted-foreground">
-                  {c.label === "Completed" && <TrendingUp className="size-3 text-success" />}
-                  {c.sub}
-                </p>
-              </div>
+      {/* 4 Modern KPI Metrics Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {kpis.map((c) => (
+          <div
+            key={c.label}
+            className="group relative flex flex-col justify-between rounded-2xl border border-[#DDD7CB] dark:border-border bg-white dark:bg-card p-5 shadow-[0_2px_12px_rgba(0,0,0,0.03)] hover:shadow-[0_6px_24px_rgba(0,0,0,0.06)] hover:-translate-y-0.5 transition-all duration-200 overflow-hidden"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold tracking-wider uppercase text-muted-foreground">
+                {c.label}
+              </span>
+              <span
+                className={cn(
+                  "flex size-8 items-center justify-center rounded-xl transition-transform group-hover:scale-105",
+                  c.tone,
+                )}
+              >
+                <c.icon className="size-4" />
+              </span>
             </div>
-          ))}
-        </div>
+            <div className="mt-4">
+              <p className="text-3xl font-extrabold tabular-nums tracking-tight text-[#111111] dark:text-foreground">
+                {c.value}
+              </p>
+              {c.bar !== undefined ? (
+                <div className="mt-2.5">
+                  <div className="h-1.5 w-full rounded-full bg-[#EFECE5] dark:bg-muted overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-emerald-500 transition-all duration-500"
+                      style={{ width: `${c.bar}%` }}
+                    />
+                  </div>
+                </div>
+              ) : null}
+              <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground font-medium">
+                {c.label === "Completed" && <TrendingUp className="size-3.5 text-emerald-600 dark:text-emerald-400" />}
+                {c.sub}
+              </p>
+            </div>
+          </div>
+        ))}
       </div>
 
       <Panel
         title="Your Projects"
         action={
           <div className="flex items-center gap-2">
-            <div className="hidden gap-0.5 rounded-lg bg-[#EFECE5] p-0.5 sm:flex">
+            <div className="hidden gap-1 rounded-xl bg-[#F0EDE6] dark:bg-muted/70 p-1 sm:flex">
               {(["all", "in_progress", "planning", "completed", "at_risk"] as const).map((f) => (
                 <button
                   key={f}
                   onClick={() => setFilter(f)}
                   className={cn(
-                    "rounded-md px-2 py-1 text-xs capitalize text-muted-foreground",
-                    filter === f && "bg-[#FAF8F5] font-medium text-foreground shadow-2xs",
+                    "rounded-lg px-2.5 py-1 text-xs font-medium capitalize text-muted-foreground transition-all cursor-pointer",
+                    filter === f && "bg-white dark:bg-card font-semibold text-foreground shadow-2xs",
                   )}
                 >
                   {f.replace("_", " ")}
                 </button>
               ))}
             </div>
-            <div className="flex gap-0.5 rounded-lg bg-[#EFECE5] p-0.5">
+            <div className="flex gap-0.5 rounded-xl bg-[#F0EDE6] dark:bg-muted/70 p-1">
               <button
                 aria-label="Grid view"
                 onClick={() => handleSetView("grid")}
-                className={cn("rounded-md p-1", view === "grid" && "bg-[#FAF8F5] shadow-2xs")}
+                className={cn(
+                  "rounded-lg p-1.5 text-muted-foreground transition-all cursor-pointer",
+                  view === "grid" && "bg-white dark:bg-card text-foreground shadow-2xs",
+                )}
               >
                 <LayoutGrid className="size-3.5" />
               </button>
               <button
                 aria-label="List view"
                 onClick={() => handleSetView("list")}
-                className={cn("rounded-md p-1", view === "list" && "bg-[#FAF8F5] shadow-2xs")}
+                className={cn(
+                  "rounded-lg p-1.5 text-muted-foreground transition-all cursor-pointer",
+                  view === "list" && "bg-white dark:bg-card text-foreground shadow-2xs",
+                )}
               >
                 <List className="size-3.5" />
               </button>
@@ -263,7 +278,7 @@ function Overview() {
           </div>
         ) : (
           <div>
-            <div className="hidden md:grid md:grid-cols-[2fr_1fr_140px_100px_110px] items-center gap-4 border-b border-[#E8E3D8] bg-[#F2EFE9] px-4 py-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            <div className="hidden md:grid md:grid-cols-[2fr_1fr_140px_100px_110px] items-center gap-4 border-b border-[#E8E3D8] dark:border-border bg-[#F5F2EC] dark:bg-muted/40 px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
               <span>Project</span>
               <span>Team</span>
               <span>Progress</span>
@@ -342,7 +357,7 @@ function Overview() {
                     )}
                     <div className="min-w-0 text-xs">
                       <p>
-                        <span className="font-medium">{m?.name.split(" ")[0] ?? "Nexus AI"}</span>{" "}
+                        <span className="font-medium">{m?.name.split(" ")[0] ?? "Askivo AI"}</span>{" "}
                         <span className="text-muted-foreground">{a.text}</span>
                       </p>
                       <p className="mt-0.5 text-[11px] text-muted-foreground">

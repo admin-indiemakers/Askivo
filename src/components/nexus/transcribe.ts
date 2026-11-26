@@ -1,9 +1,11 @@
 import { createParser } from "eventsource-parser";
 import { supabase } from "@/integrations/supabase/client";
+import { getUserAiConfig } from "@/lib/ai/user-ai-config";
 
 /** Sends a recorded clip to the server and returns the full transcript. */
 export async function transcribeClip(blob: Blob, signal: AbortSignal): Promise<string> {
   const { data } = await supabase.auth.getSession();
+  const userCfg = getUserAiConfig();
   const form = new FormData();
   const type = blob.type.startsWith("audio/")
     ? (blob.type.split(";")[0] ?? "audio/webm")
@@ -12,11 +14,17 @@ export async function transcribeClip(blob: Blob, signal: AbortSignal): Promise<s
     "file",
     new File([blob], type.includes("mp4") ? "speech.mp4" : "speech.webm", { type }),
   );
+  const headers: Record<string, string> = {};
+  if (data.session) headers["Authorization"] = `Bearer ${data.session.access_token}`;
+  if (userCfg?.apiKey) {
+    headers["x-user-ai-key"] = userCfg.apiKey;
+    headers["x-user-ai-provider"] = userCfg.provider;
+  }
   const res = await fetch("/api/stt", {
     method: "POST",
     signal,
     body: form,
-    headers: data.session ? { Authorization: `Bearer ${data.session.access_token}` } : {},
+    headers,
   });
   if (!res.ok || !res.body) throw new Error(`Couldn't hear that (${res.status})`);
   let text = "",

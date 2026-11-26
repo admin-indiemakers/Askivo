@@ -86,7 +86,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "NEXUS — AI project management" },
+      { title: "Askivo — AI Project Management" },
       {
         name: "description",
         content: "Plan projects, track tasks and talk to an AI assistant in one workspace.",

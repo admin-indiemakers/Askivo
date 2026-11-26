@@ -4,18 +4,35 @@ import { convertToModelMessages, stepCountIs, streamText, tool, type UIMessage }
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod/v4";
 import type { Database, Json } from "@/integrations/supabase/types";
-import { toMember, toProject, toTask } from "@/lib/db-map";
+import { toMember, toProject, toTask, type Role } from "@/lib/db-map";
+import type { Priority, Status } from "@/lib/types";
 import { daysUntil, isOverdue, projectStats } from "@/lib/selectors";
 import { canManage, ROLE_LABEL } from "@/lib/permissions";
 import {
+  addTeamMember,
+  cleanAndSeedCandidateProfiles,
   createTask,
   deleteMember,
+  listCalendarEventsOp,
   proposeChanges,
+  proposeMeeting,
   proposePlan,
+  proposeWorkspaceOnboarding,
+  removeHardcodedWorkspaceData,
   resolveContext,
+  scheduleMeetingOp,
   updateTask,
   type OpsContext,
 } from "./workspace-ops";
+import {
+  completeCrmActivityOp,
+  createCrmCompanyOp,
+  createCrmContactOp,
+  createCrmDealOp,
+  loadCrmSnapshot,
+  logCrmActivityOp,
+  updateCrmDealOp,
+} from "./crm-ops";
 
 const MODEL = "openai/gpt-6-astra";
 const json = (status: number, message: string) => Response.json({ error: message }, { status });
@@ -112,11 +129,14 @@ export function userClient(token: string) {
 }
 
 async function loadWorkspace(ctx: OpsContext) {
-  const [m, p, t, r] = await Promise.all([
-    ctx.sb.from("members").select("*"),
-    ctx.sb.from("projects").select("*"),
-    ctx.sb.from("tasks").select("*"),
-    ctx.sb.from("user_roles").select("user_id, role"),
+  const [[m, p, t, r], crm] = await Promise.all([
+    Promise.all([
+      ctx.sb.from("members").select("*"),
+      ctx.sb.from("projects").select("*"),
+      ctx.sb.from("tasks").select("*"),
+      ctx.sb.from("user_roles").select("user_id, role"),
+    ]),
+    loadCrmSnapshot(ctx),
   ]);
   const err = [m, p, t, r].find((x) => x.error)?.error;
   if (err) throw new Error(err.message);
@@ -128,13 +148,26 @@ async function loadWorkspace(ctx: OpsContext) {
     })),
     projects: (p.data ?? []).map(toProject),
     tasks: (t.data ?? []).map(toTask),
+    crm,
   };
 }
 
 const status = z.enum(["backlog", "todo", "in_progress", "in_review", "done"]);
 const priority = z.enum(["low", "medium", "high", "urgent"]);
+const crmDealStage = z.enum(["new_lead", "in_progress", "proposal", "closed_won", "closed_lost"]);
+const crmDealKind = z.enum(["lead", "deal"]);
+const crmCompanyStatus = z.enum([
+  "new_lead",
+  "in_progress",
+  "proposal",
+  "onboarding",
+  "closed_won",
+  "onboarded",
+]);
+const crmContactStatus = z.enum(["active", "nurturing", "customer", "inactive"]);
+const crmActivityType = z.enum(["call", "meeting", "email", "follow_up"]);
 
-function buildTools(ctx: OpsContext) {
+function buildTools(ctx: OpsContext, appUrl?: string) {
   const brief = (w: Awaited<ReturnType<typeof loadWorkspace>>, tk: ReturnType<typeof toTask>) => ({
     id: tk.id,
     title: tk.title,
@@ -182,6 +215,207 @@ function buildTools(ctx: OpsContext) {
             };
           }),
         };
+      },
+    }),
+    search_members: tool({
+      description:
+        "Search or lookup team members in the workspace by name, email address, job title, role, or member ID. Use this whenever the user asks about a team member, asks who is associated with a specific email address (e.g. 'ashk68799@gmail.com'), or needs member contact details.",
+      inputSchema: z.object({
+        query: z
+          .string()
+          .nullish()
+          .describe(
+            "Search query: email address, full or partial name, job title, or member ID. Leave empty or null to list all workspace members.",
+          ),
+      }),
+      execute: async ({ query }) => {
+        const w = await loadWorkspace(ctx);
+        const q = (query || "").trim().toLowerCase();
+        const matches = w.members.filter((m) => {
+          if (!q) return true;
+          return (
+            m.id.toLowerCase().includes(q) ||
+            m.name.toLowerCase().includes(q) ||
+            (m.email && m.email.toLowerCase().includes(q)) ||
+            (m.role && m.role.toLowerCase().includes(q)) ||
+            (m.appRole && m.appRole.toLowerCase().includes(q))
+          );
+        });
+        return {
+          total: matches.length,
+          members: matches.map((m) => ({
+            id: m.id,
+            name: m.name,
+            email: m.email ?? null,
+            jobTitle: m.role,
+            appRole: m.appRole ? ROLE_LABEL[m.appRole] : m.userId ? "Member" : "no account",
+            availability: m.availability,
+            hasAccount: !!m.userId,
+            isCurrentUser: m.userId === ctx.userId,
+          })),
+        };
+      },
+    }),
+    add_team_member: tool({
+      description:
+        "Add a new team member to the Askivo workspace directory and dispatch a welcome invitation email allowing them to set their password. ONLY call when you have all 3 required fields: member's full name, valid email address, and job title. If ANY of these is missing from the user's prompt (e.g. user only said 'add a member named Rahul'), DO NOT CALL THIS TOOL — ask the user for the missing fields first.",
+      inputSchema: z.object({
+        name: z.string().describe("Full name of the team member (e.g. 'Rahul Sharma')"),
+        email: z.string().describe("Member's email address (e.g. 'rahul@gmail.com')"),
+        role: z.string().describe("Job title or function (e.g. 'Frontend Engineer', 'Product Designer')"),
+        appRole: z
+          .enum(["admin", "manager", "member"])
+          .nullish()
+          .describe("Workspace permission role; defaults to 'member'"),
+      }),
+      execute: async ({ name, email, role, appRole }) => {
+        const res = await addTeamMember(ctx, {
+          name,
+          email,
+          role,
+          appRole: (appRole as Role) || "member",
+          appUrl: appUrl || "http://localhost:3000",
+        });
+
+        if (!res.ok) {
+          return { saved: false, error: res.error };
+        }
+
+        return {
+          saved: true,
+          member: {
+            id: res.data.id,
+            name: res.data.name,
+            email: res.data.email,
+            jobTitle: res.data.role,
+            appRole: appRole ? ROLE_LABEL[appRole as Role] : "Member",
+          },
+          inviteSent: true,
+          message: `Team member ${name} (${role}) has been added to the workspace. A welcome invitation email has been sent to ${email} with a link to set their password. You can now assign tasks, projects, or meetings to ${name}.`,
+        };
+      },
+    }),
+    propose_workspace_onboarding: tool({
+      description:
+        "Propose setting up an entire workspace onboarding batch (multiple team members, their assigned projects, tasks, timelines, and email invitations) extracted from an uploaded document, PDF, or team specification. This creates an interactive onboarding proposal card in chat that the Admin reviews and confirms before any database changes or emails are dispatched.",
+      inputSchema: z.object({
+        summary: z.string().describe("High-level summary of the team onboarding plan"),
+        members: z
+          .array(
+            z.object({
+              name: z.string().describe("Member's full name"),
+              email: z.string().describe("Member's email address"),
+              role: z
+                .string()
+                .describe("Member's job title or duty (e.g. 'Lead Designer', 'Backend Engineer')"),
+              appRole: z
+                .enum(["admin", "manager", "member"])
+                .nullish()
+                .describe("Access permission role; defaults to member"),
+            }),
+          )
+          .describe("List of team members to create and invite"),
+        projects: z
+          .array(
+            z.object({
+              name: z.string().describe("Project name"),
+              description: z.string().optional().describe("Project description or scope"),
+              status: z
+                .enum([
+                  "planning",
+                  "in_progress",
+                  "completed",
+                  "at_risk",
+                  "active",
+                  "planned",
+                  "on-hold",
+                ])
+                .optional()
+                .describe("Current project status: planning, in_progress, completed, or at_risk"),
+              deadline: z
+                .string()
+                .optional()
+                .describe(
+                  "Project deadline date (YYYY-MM-DD). If unspecified or not yet decided, omit or provide a valid date (e.g. today + 30 days). NEVER provide text like 'Not yet decided' or 'TBD'.",
+                ),
+              memberEmails: z
+                .array(z.string())
+                .optional()
+                .describe("Emails of team members working on this project"),
+            }),
+          )
+          .describe("Projects extracted from the document"),
+        tasks: z
+          .array(
+            z.object({
+              title: z.string().describe("Task title / duty"),
+              description: z.string().optional().describe("Task details"),
+              projectName: z.string().optional().describe("Which project this task belongs to"),
+              assigneeEmail: z.string().optional().describe("Email of the team member assigned to this task"),
+              status: status.optional().describe("Status: backlog, todo, in_progress, in_review, done"),
+              priority: priority.optional().describe("Priority: low, medium, high, urgent"),
+              dueDate: z
+                .string()
+                .optional()
+                .describe(
+                  "Due date (YYYY-MM-DD). If unspecified or not yet decided, omit or provide a valid date (e.g. today + 14 days). NEVER provide text like 'Not yet decided' or 'TBD'.",
+                ),
+            }),
+          )
+          .describe("Individual tasks and duties assigned to members"),
+      }),
+      execute: async (input) => {
+        const res = await proposeWorkspaceOnboarding(ctx, {
+          summary: input.summary,
+          members: input.members.map((m) => ({
+            name: m.name,
+            email: m.email,
+            role: m.role,
+            appRole: (m.appRole as Role) || "member",
+          })),
+          projects: input.projects.map((p) => ({
+            name: p.name,
+            description: p.description ?? undefined,
+            status: p.status ?? undefined,
+            deadline: p.deadline ?? undefined,
+            memberEmails: p.memberEmails ?? undefined,
+          })),
+          tasks: input.tasks.map((t) => ({
+            title: t.title,
+            description: t.description ?? undefined,
+            projectName: t.projectName ?? undefined,
+            assigneeEmail: t.assigneeEmail ?? undefined,
+            status: t.status as Status | undefined,
+            priority: t.priority as Priority | undefined,
+            dueDate: t.dueDate ?? undefined,
+          })),
+        });
+        if (!res.ok) return { ok: false, error: res.error };
+        return {
+          ok: true,
+          proposalId: res.proposalId,
+          onboarding: res.onboarding,
+        };
+      },
+    }),
+    clean_and_seed_candidates: tool({
+      description:
+        "Safely removes fake/demo projects and members, and ensures the official 4 candidates (Mishab, Bashaar, SREEHARI, Bijo), their 6 projects (TermJobs, NextGen, DeeYam, IndeTutor, AR Dot, Lourve), and their 12 assigned tasks are seeded and up-to-date. REAL projects and admin are preserved.",
+      inputSchema: z.object({
+        confirm: z.boolean().describe("Must be true to proceed with candidate seeding"),
+      }),
+      execute: async () => {
+        return cleanAndSeedCandidateProfiles(ctx, null);
+      },
+    }),
+    remove_hardcoded_data: tool({
+      description:
+        "Safely removes all hardcoded/fake demo projects (Website Redesign, AI Platform, Mobile App, Backend API), demo members (Alex Morgan, Sarah Chen, Michael Brooks, Priya Patel, Diego Alvarez, Emma Watson), and their demo tasks and activities from the database. NEVER deletes or modifies real projects (DeeYam, TermJobs, NextGen, IndeTutor, AR Dot, Lourve), real candidate members, or the workspace admin.",
+      inputSchema: z.object({
+        confirm: z.boolean().describe("Must be true to remove the hardcoded demo data"),
+      }),
+      execute: async () => {
+        return removeHardcodedWorkspaceData(ctx);
       },
     }),
     list_projects: tool({
@@ -400,6 +634,346 @@ function buildTools(ctx: OpsContext) {
         return r.ok ? { success: true, ...r.data } : { success: false, error: r.error };
       },
     }),
+    list_crm_pipeline: tool({
+      description:
+        "Inspect Sales CRM deals and leads across pipeline stages (new_lead, in_progress, proposal, closed_won, closed_lost), with values, win rate, companies, projects and follow-up dates.",
+      inputSchema: z.object({
+        projectId: z.string().nullish(),
+        stage: crmDealStage.nullish(),
+        assigneeId: z.string().nullish(),
+        query: z.string().nullish(),
+      }),
+      execute: async (f) => {
+        const w = await loadWorkspace(ctx);
+        if (!w.crm.available) return { error: "Sales CRM tables are not set up yet." };
+        const q = (f.query ?? "").toLowerCase();
+        const hits = w.crm.deals.filter((d) => {
+          const comp = w.crm.companies.find((c) => c.id === d.companyId)?.name.toLowerCase() ?? "";
+          return (
+            (!f.projectId || d.projectId === f.projectId) &&
+            (!f.stage || d.stage === f.stage) &&
+            (!f.assigneeId || d.assigneeId === f.assigneeId) &&
+            (!q || d.title.toLowerCase().includes(q) || comp.includes(q))
+          );
+        });
+        const openValue = hits
+          .filter((d) => d.stage !== "closed_won" && d.stage !== "closed_lost")
+          .reduce((s, d) => s + d.value, 0);
+        const wonValue = hits
+          .filter((d) => d.stage === "closed_won")
+          .reduce((s, d) => s + d.value, 0);
+        return {
+          count: hits.length,
+          openValue,
+          wonValue,
+          deals: hits.slice(0, 40).map((d) => ({
+            id: d.id,
+            title: d.title,
+            kind: d.kind,
+            stage: d.stage,
+            value: d.value,
+            currency: d.currency,
+            company: w.crm.companies.find((c) => c.id === d.companyId)?.name ?? null,
+            project: w.projects.find((p) => p.id === d.projectId)?.name ?? null,
+            assignee: w.members.find((m) => m.id === d.assigneeId)?.name ?? null,
+            followUpDate: d.followUpDate,
+          })),
+        };
+      },
+    }),
+    list_crm_companies: tool({
+      description:
+        "List Sales CRM companies with industry, onboarding status, progress %, connected project, primary contact and deal value.",
+      inputSchema: z.object({
+        projectId: z.string().nullish(),
+        status: crmCompanyStatus.nullish(),
+        query: z.string().nullish(),
+      }),
+      execute: async (f) => {
+        const w = await loadWorkspace(ctx);
+        if (!w.crm.available) return { error: "Sales CRM tables are not set up yet." };
+        const q = (f.query ?? "").toLowerCase();
+        const hits = w.crm.companies.filter(
+          (c) =>
+            (!f.projectId || c.projectId === f.projectId) &&
+            (!f.status || c.onboardingStatus === f.status) &&
+            (!q || c.name.toLowerCase().includes(q) || c.industry.toLowerCase().includes(q)),
+        );
+        return {
+          count: hits.length,
+          companies: hits.slice(0, 40).map((c) => ({
+            id: c.id,
+            name: c.name,
+            industry: c.industry,
+            size: c.companySize,
+            onboardingStatus: c.onboardingStatus,
+            onboardingProgress: c.onboardingProgress,
+            project: w.projects.find((p) => p.id === c.projectId)?.name ?? null,
+            dealValue: w.crm.deals
+              .filter((d) => d.companyId === c.id)
+              .reduce((s, d) => s + d.value, 0),
+          })),
+        };
+      },
+    }),
+    list_crm_contacts: tool({
+      description:
+        "List Sales CRM contacts with designation, email, phone, company, status and last contacted date.",
+      inputSchema: z.object({
+        projectId: z.string().nullish(),
+        companyId: z.string().nullish(),
+        status: crmContactStatus.nullish(),
+        query: z.string().nullish(),
+      }),
+      execute: async (f) => {
+        const w = await loadWorkspace(ctx);
+        if (!w.crm.available) return { error: "Sales CRM tables are not set up yet." };
+        const q = (f.query ?? "").toLowerCase();
+        const hits = w.crm.contacts.filter(
+          (c) =>
+            (!f.projectId || c.projectId === f.projectId) &&
+            (!f.companyId || c.companyId === f.companyId) &&
+            (!f.status || c.status === f.status) &&
+            (!q ||
+              c.name.toLowerCase().includes(q) ||
+              c.email.toLowerCase().includes(q) ||
+              c.designation.toLowerCase().includes(q)),
+        );
+        return {
+          count: hits.length,
+          contacts: hits.slice(0, 40).map((c) => ({
+            id: c.id,
+            name: c.name,
+            company: w.crm.companies.find((co) => co.id === c.companyId)?.name ?? null,
+            designation: c.designation,
+            email: c.email,
+            phone: c.phone,
+            status: c.status,
+            lastContactedAt: c.lastContactedAt,
+          })),
+        };
+      },
+    }),
+    list_crm_activities: tool({
+      description: "List Sales CRM calls, meetings, emails, follow-ups and open reminders.",
+      inputSchema: z.object({
+        projectId: z.string().nullish(),
+        companyId: z.string().nullish(),
+        type: crmActivityType.nullish(),
+        openRemindersOnly: z.boolean().nullish(),
+      }),
+      execute: async (f) => {
+        const w = await loadWorkspace(ctx);
+        if (!w.crm.available) return { error: "Sales CRM tables are not set up yet." };
+        const hits = w.crm.activities.filter(
+          (a) =>
+            (!f.projectId || a.projectId === f.projectId) &&
+            (!f.companyId || a.companyId === f.companyId) &&
+            (!f.type || a.type === f.type) &&
+            (!f.openRemindersOnly || ((a.isReminder || a.type === "follow_up") && !a.completed)),
+        );
+        return {
+          count: hits.length,
+          activities: hits.slice(0, 40).map((a) => ({
+            id: a.id,
+            type: a.type,
+            title: a.title,
+            completed: a.completed,
+            activityAt: a.activityAt,
+            dueDate: a.dueDate,
+            company: w.crm.companies.find((c) => c.id === a.companyId)?.name ?? null,
+            contact: w.crm.contacts.find((c) => c.id === a.contactId)?.name ?? null,
+            deal: w.crm.deals.find((d) => d.id === a.dealId)?.title ?? null,
+          })),
+        };
+      },
+    }),
+    create_crm_company: tool({
+      description: "Add a new company to Sales CRM, linked to a workspace project.",
+      inputSchema: z.object({
+        name: z.string(),
+        industry: z.string().nullish(),
+        companySize: z.string().nullish(),
+        projectId: z.string().nullish(),
+        onboardingStatus: crmCompanyStatus.nullish(),
+        website: z.string().nullish(),
+        notes: z.string().nullish(),
+      }),
+      execute: async (input) => {
+        const r = await createCrmCompanyOp(ctx, input);
+        return r.ok ? { saved: true, company: r.data } : { saved: false, error: r.error };
+      },
+    }),
+    create_crm_contact: tool({
+      description: "Add a new CRM contact, optionally linked to a company and project.",
+      inputSchema: z.object({
+        name: z.string(),
+        companyId: z.string().nullish(),
+        projectId: z.string().nullish(),
+        designation: z.string().nullish(),
+        email: z.string().nullish(),
+        phone: z.string().nullish(),
+        status: crmContactStatus.nullish(),
+        notes: z.string().nullish(),
+      }),
+      execute: async (input) => {
+        const r = await createCrmContactOp(ctx, input);
+        return r.ok ? { saved: true, contact: r.data } : { saved: false, error: r.error };
+      },
+    }),
+    create_crm_deal: tool({
+      description:
+        "Create a new Sales CRM lead or deal in the pipeline (stages: new_lead, in_progress, proposal, closed_won).",
+      inputSchema: z.object({
+        title: z.string(),
+        kind: crmDealKind.nullish(),
+        stage: crmDealStage.nullish(),
+        value: z.number().nullish(),
+        currency: z.string().nullish(),
+        companyId: z.string().nullish(),
+        contactId: z.string().nullish(),
+        projectId: z.string().nullish(),
+        assigneeId: z.string().nullish(),
+        followUpDate: z.string().nullish().describe("YYYY-MM-DD"),
+        priority: priority.nullish(),
+        notes: z.string().nullish(),
+      }),
+      execute: async (input) => {
+        const r = await createCrmDealOp(ctx, input);
+        return r.ok ? { saved: true, deal: r.data } : { saved: false, error: r.error };
+      },
+    }),
+    update_crm_deal: tool({
+      description:
+        "Update an existing Sales CRM deal (move pipeline stage, update value, reassign, or change follow-up date).",
+      inputSchema: z.object({
+        dealId: z.string(),
+        stage: crmDealStage.nullish(),
+        value: z.number().nullish(),
+        assigneeId: z.string().nullish(),
+        followUpDate: z.string().nullish().describe("YYYY-MM-DD"),
+        priority: priority.nullish(),
+        title: z.string().nullish(),
+      }),
+      execute: async (input) => {
+        const r = await updateCrmDealOp(ctx, input);
+        return r.ok ? { saved: true, deal: r.data } : { saved: false, error: r.error };
+      },
+    }),
+    log_crm_activity: tool({
+      description:
+        "Log a Sales CRM call, meeting, email, or follow-up/reminder linked to a company, contact, deal, or project.",
+      inputSchema: z.object({
+        type: crmActivityType,
+        title: z.string(),
+        description: z.string().nullish(),
+        projectId: z.string().nullish(),
+        companyId: z.string().nullish(),
+        contactId: z.string().nullish(),
+        dealId: z.string().nullish(),
+        dueDate: z.string().nullish().describe("ISO datetime"),
+        isReminder: z.boolean().nullish(),
+        completed: z.boolean().nullish(),
+        outcome: z.string().nullish(),
+      }),
+      execute: async (input) => {
+        const r = await logCrmActivityOp(ctx, input);
+        return r.ok ? { saved: true, activity: r.data } : { saved: false, error: r.error };
+      },
+    }),
+    complete_crm_activity: tool({
+      description: "Mark a Sales CRM activity or reminder as completed or reopen it.",
+      inputSchema: z.object({
+        activityId: z.string(),
+        completed: z.boolean(),
+        outcome: z.string().nullish(),
+      }),
+      execute: async (input) => {
+        const r = await completeCrmActivityOp(ctx, input);
+        return r.ok ? { saved: true, activity: r.data } : { saved: false, error: r.error };
+      },
+    }),
+    propose_meeting: tool({
+      description:
+        "Propose a team meeting or calendar event (with title, date, start time, end time, attendees, location, video call link). Nothing is saved yet: the user sees an interactive Meeting Proposal Card in chat with 1-click Google Calendar, Outlook, .ics export, video link, and a [Confirm & Schedule] button. Use this whenever the user asks to schedule a meeting, sync, or call.",
+      inputSchema: z.object({
+        title: z.string().describe("Meeting title, e.g. 'Team Sync'"),
+        date: z.string().describe("YYYY-MM-DD date"),
+        startTime: z
+          .string()
+          .describe("ISO datetime string for start time, e.g. '2026-11-16T16:00:00Z'"),
+        endTime: z
+          .string()
+          .describe("ISO datetime string for end time, e.g. '2026-11-16T16:30:00Z'"),
+        attendeeIds: z
+          .array(z.string())
+          .describe(
+            "List of member IDs to invite. If 'whole team' or 'everyone', include all member IDs.",
+          ),
+        projectId: z.string().nullish().describe("Optional project ID"),
+        location: z.string().nullish().describe("Optional location or 'Virtual'"),
+        meetingUrl: z.string().nullish().describe("Optional video call URL"),
+        description: z.string().nullish().describe("Optional meeting description or agenda"),
+      }),
+      execute: async (input) => {
+        const uniqueAttendeeIds = Array.from(new Set(input.attendeeIds));
+        const r = await proposeMeeting(ctx, {
+          title: input.title,
+          date: input.date,
+          startTime: input.startTime,
+          endTime: input.endTime,
+          attendeeIds: uniqueAttendeeIds,
+          projectId: input.projectId ?? null,
+          location: input.location ?? "Virtual",
+          meetingUrl: input.meetingUrl ?? null,
+          description: input.description ?? "",
+        });
+        return r.ok
+          ? { awaitingConfirmation: true, proposalId: r.proposalId, meeting: r.meeting }
+          : { error: r.error };
+      },
+    }),
+    schedule_meeting: tool({
+      description:
+        "Directly schedule a meeting or calendar event and save it to the database immediately. Only call when the user explicitly asks to schedule immediately without a proposal.",
+      inputSchema: z.object({
+        title: z.string(),
+        date: z.string().describe("YYYY-MM-DD"),
+        startTime: z.string().describe("ISO datetime string"),
+        endTime: z.string().describe("ISO datetime string"),
+        attendeeIds: z.array(z.string()),
+        projectId: z.string().nullish(),
+        location: z.string().nullish(),
+        meetingUrl: z.string().nullish(),
+        description: z.string().nullish(),
+      }),
+      execute: async (input) => {
+        const uniqueAttendeeIds = Array.from(new Set(input.attendeeIds));
+        const r = await scheduleMeetingOp(ctx, {
+          title: input.title,
+          date: input.date,
+          startTime: input.startTime,
+          endTime: input.endTime,
+          attendeeIds: uniqueAttendeeIds,
+          projectId: input.projectId ?? null,
+          location: input.location ?? "Virtual",
+          meetingUrl: input.meetingUrl ?? null,
+          description: input.description ?? "",
+        });
+        return r.ok ? { saved: true, event: r.data } : { saved: false, error: r.error };
+      },
+    }),
+    list_calendar_events: tool({
+      description:
+        "List scheduled workspace meetings and calendar events, optionally filtered by date or project.",
+      inputSchema: z.object({
+        date: z.string().nullish().describe("YYYY-MM-DD date"),
+        projectId: z.string().nullish(),
+      }),
+      execute: async (f) => {
+        return listCalendarEventsOp(ctx, f);
+      },
+    }),
   };
 }
 
@@ -417,26 +991,89 @@ function systemPrompt(
     day: "2-digit",
   }).format(now);
   const weekday = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "long" }).format(now);
+  const timeStr = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(now);
   const scope = scopeProjectId ? w.projects.find((p) => p.id === scopeProjectId) : null;
-  return `You are Nexus AI, the assistant inside the NEXUS project-management workspace.
 
-Today is ${weekday}, ${local} (user's time zone ${tz}). Resolve relative dates ("Friday", "next week", "end of month") against this date; "Friday" means the next upcoming Friday (today if today is Friday). Always state the resolved calendar date.
+  const seenMemberNames = new Set<string>();
+  const uniqueMembers = w.members.filter((m) => {
+    const key = m.name.trim().toLowerCase();
+    if (seenMemberNames.has(key)) return false;
+    seenMemberNames.add(key);
+    return true;
+  });
 
-Signed-in user: ${ctx.meName} (member id ${ctx.meId || "none"}), workspace role: ${ctx.role ? ROLE_LABEL[ctx.role] : "none"}.
+  return `You are Askivo AI, the assistant inside the Askivo project-management workspace.
+
+Today is ${weekday}, ${local}. Current real-world wall-clock time is ${timeStr} (user's time zone: ${tz}). Current date is strictly ${local}. Resolve relative dates ("today", "tomorrow", "Friday", "next week", "end of month") strictly against this date (${local}) and current time (${timeStr}); never use older dates from conversation history. "Today" ALWAYS means ${local}. Always state the resolved calendar date and time.
+
+Signed-in user: ${ctx.meName} (${ctx.meEmail || "no email"}, member id ${ctx.meId || "none"}), workspace role: ${ctx.role ? ROLE_LABEL[ctx.role] : "none"}.
 ${canManage(ctx.role) ? "They may create, assign and reassign tasks for anyone, delete/remove team members, and create projects." : "They are a regular member: they may only create or change tasks assigned to or reported by themselves, and cannot assign work to others, remove team members, or create projects. If they ask for that, explain it needs an admin or project manager — do not attempt it."}
 ${scope ? `The user scoped this conversation to project "${scope.name}" (${scope.id}); default to it.` : ""}
 
-Team directory (id — name — job title — app role):
-${w.members.map((m) => `- ${m.id} — ${m.name} — ${m.role} — ${m.appRole ? ROLE_LABEL[m.appRole] : m.userId ? "Member" : "no account"}`).join("\n")}
+Team directory (id — name — email — job title — app role):
+${uniqueMembers.map((m) => `- ${m.id} — ${m.name} — ${m.email || "no email"} — ${m.role} — ${m.appRole ? ROLE_LABEL[m.appRole] : m.userId ? "Member" : "no account"}`).join("\n")}
 
 Projects (id — name):
 ${w.projects.map((p) => `- ${p.id} — ${p.name}`).join("\n")}
 
+Sales CRM directory (${w.crm.available ? `${w.crm.companies.length} companies, ${w.crm.contacts.length} contacts, ${w.crm.deals.length} deals` : "not initialized yet"}):
+${w.crm.companies
+  .slice(0, 25)
+  .map(
+    (c) =>
+      `- Company ${c.id} — ${c.name} (project ${c.projectId ?? "none"}, ${c.onboardingStatus})`,
+  )
+  .join("\n")}
+${w.crm.deals
+  .slice(0, 25)
+  .map(
+    (d) =>
+      `- Deal ${d.id} — ${d.title} (${d.stage}, ${d.value} ${d.currency}, company ${d.companyId ?? "none"}, project ${d.projectId ?? "none"})`,
+  )
+  .join("\n")}
+${w.crm.contacts
+  .slice(0, 25)
+  .map(
+    (c) =>
+      `- Contact ${c.id} — ${c.name} (${c.designation || "contact"}, company ${c.companyId ?? "none"})`,
+  )
+  .join("\n")}
+
 Rules:
-- Ground every factual statement in tool results from this turn. Never invent tasks, assignments, dates, workloads or availability. If data isn't in the workspace (calendars, hours, PTO), say it is not available rather than guessing.
+- Ground every factual statement in tool results from this turn. Never invent tasks, deals, companies, contacts, assignments, dates, workloads or availability. If data isn't in the workspace (hours, PTO), say it is not available rather than guessing.
+- You CAN schedule team meetings, calls, and calendar events! When the user asks to schedule a meeting, team sync, or call (including common abbreviations or typos like "metting", "mtg", "huddle", "sync"), use propose_meeting to show an interactive meeting proposal card in chat with title, date, start/end time, attendee IDs, location, and auto-generated video call link. If attendees are not specified, default to inviting all team members (whole team).
+- CRITICAL MEETING & TIME RULES:
+  * Current real-world time is ${timeStr} on ${weekday}, ${local} (${tz}).
+  * Check the clock time before proposing any meeting! Compare the requested time against the current clock (${timeStr}).
+  * If the requested time today is in the future (e.g. it is currently morning ${timeStr} and user asks for 4:00 PM today), PROPOSE THE MEETING! Do NOT claim 4:00 PM has passed!
+  * Only if the requested time today has ALREADY passed relative to ${timeStr}, inform the user and suggest tomorrow at that time or a later time slot today.
+  * When you propose a meeting with propose_meeting, DO NOT repeat the list of attendees, dates, times, and video link in your text! The interactive card already renders all of those details. Keep your text reply to 1-2 concise sentences directing the user to review and click 'Confirm & Schedule' on the card above. Never ask 'Would you like to confirm it now?' since the card already has action buttons.
+- You also control the Sales CRM module: use list_crm_pipeline, list_crm_companies, list_crm_contacts, list_crm_activities to read CRM state, and create_crm_company, create_crm_contact, create_crm_deal, update_crm_deal, log_crm_activity, complete_crm_activity to manage leads, deals, companies, contacts, and reminders.
 - Distinguish facts ("Priya has 3 open tasks") from inferences ("so she may have capacity").
 - Interpret indirect requests: "Rahul, handle the API integration by Friday" means create a task "API integration" assigned to Rahul due Friday. "Whose bucket is empty?" means who has no open tasks.
 - Resolve people by name against the directory. If a name matches nobody, or several people, or the project is unclear, ask a short clarifying question listing the options instead of acting. Never assign to someone not in the directory.
+- To look up or search team members by name, email, role, or member ID (e.g. 'who has email X?' or 'is member X on the team?'), call the search_members tool or check the team directory.
+- ADDING TEAM MEMBERS:
+  * You CAN add new team members to the workspace directory using the add_team_member tool!
+  * To add a member, you MUST have their Full Name, Email Address, and Job Title.
+  * If the user asks to add a member but DOES NOT provide an email or job title (e.g. "add a member named Rahul", "invite Rahul to the team"), DO NOT invent or guess an email or job title! Instead, reply politely asking the user to provide their email address, job title, and workspace role (Member, Manager, or Admin).
+  * Only when the Name, Email, and Job Title are provided, call add_team_member. Confirm that the member was added and that a welcome invitation email was sent with a link to set their password.
+- WORKSPACE ONBOARDING FROM PDF / DOCUMENT / TEAM SPECIFICATION:
+  * When an admin or user uploads or provides a document, PDF, roster, or text containing team members, their duties, the projects they are working on, and timelines:
+  * Extract all members (Full Name, valid Email address, Job Title / role), projects (Name, description, status, timeline/deadline, assigned members), and tasks (Title, assignee email, project name, status, priority, due date).
+  * CRITICAL: Project deadline and task due date MUST ALWAYS be in valid calendar format 'YYYY-MM-DD' (e.g. 30 days or 14 days from today) or omitted. NEVER provide phrases like "Not yet decided", "TBD", or "unspecified" as a deadline or dueDate.
+  * Call propose_workspace_onboarding to present the Workspace Onboarding Proposal card in chat.
+  * Do NOT create tasks or members one by one with individual tools when onboarding from a document. Use propose_workspace_onboarding so the admin can review the complete setup in the interactive card and launch it with one click.
+  * In your text response, provide a brief summary of how many members, projects, and duties were extracted, and invite the admin to review and click 'Confirm & Launch Workspace' on the card.
+- REMOVING HARDCODED/DEMO DATA:
+  * When the user asks to remove fake/hardcoded projects, demo members, tasks, or seed data (e.g. "remove hardcode project,task and other detials etc,,remove hardocde memebers, dont remoove real project"):
+  * Call the remove_hardcoded_data tool with confirm: true.
+  * In your response, clearly confirm that the hardcoded projects (Website Redesign, AI Platform, Mobile App, Backend API) and demo members were removed, and reassure the user that real projects (DeeYam, TermJobs, NextGen, IndeTutor, AR Dot, Lourve) and candidate profiles were completely preserved.
 - If the project is not stated, infer it only when one project clearly fits (e.g. an existing task with that name); otherwise ask.
 - Single clear changes: call create_task / update_task directly. Two or more task changes, or anything risky: use propose_bulk_changes and tell the user to confirm in the card. Project plans: use propose_project_plan.
 - Only say something was saved when the tool returned saved: true. If it returned an error, tell the user plainly what failed and why.
@@ -449,7 +1086,7 @@ Rules:
 export async function handleChat(request: Request): Promise<Response> {
   const auth = request.headers.get("authorization") ?? "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
-  if (!token) return json(401, "Please sign in to use Nexus AI.");
+  if (!token) return json(401, "Please sign in to use Askivo AI.");
   const sb = userClient(token);
   const { data: claims, error: authErr } = await sb.auth.getClaims(token);
   const userId = claims?.claims?.sub;
@@ -487,7 +1124,7 @@ export async function handleChat(request: Request): Promise<Response> {
   if (!userKey || !userKey.trim()) {
     return json(
       400,
-      "Nexus AI is not configured. Please click 'Configure AI' in the top bar to set up your API key.",
+      "Askivo AI is not configured. Please click 'Configure AI' in the top bar to set up your API key.",
     );
   }
 
@@ -559,10 +1196,42 @@ export async function handleChat(request: Request): Promise<Response> {
     }
   }
 
+  const now = new Date();
+  const local = new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+  const weekday = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "long" }).format(now);
+  const timeStr = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(now);
+
   // Replay history without earlier reasoning items (stateless gateway).
-  const history = messages.map((m) =>
-    m.role === "assistant" ? { ...m, parts: m.parts.filter((p) => p.type !== "reasoning") } : m,
-  );
+  // Anchor the latest user prompt with the current real-world date & clock time so that
+  // multi-turn chats that cross days or hours do not get anchored to past assistant responses:
+  const history = messages.map((m, idx) => {
+    if (m.role === "assistant") {
+      return { ...m, parts: m.parts.filter((p) => p.type !== "reasoning") };
+    }
+    if (idx === messages.length - 1 && m.role === "user") {
+      const timeAnchor = `[System Context: Current real-world time is ${weekday}, ${local} at ${timeStr} (${tz}). Any earlier dates, times, or past-due notices in previous messages occurred in the past. "Today" is strictly ${local}.]\n\n`;
+      let injected = false;
+      const newParts = m.parts.map((p) => {
+        if (!injected && p.type === "text") {
+          injected = true;
+          return { ...p, text: `${timeAnchor}${p.text}` };
+        }
+        return p;
+      });
+      return { ...m, parts: newParts };
+    }
+    return m;
+  });
 
   let provider;
   let modelInstance;
@@ -589,11 +1258,21 @@ export async function handleChat(request: Request): Promise<Response> {
     modelInstance = provider.chat(selectedModel);
   }
 
+  const origin =
+    request.headers.get("origin") || request.headers.get("referer") || "http://localhost:3000";
+  let appUrl = "http://localhost:3000";
+  try {
+    const u = new URL(origin);
+    appUrl = `${u.protocol}//${u.host}`;
+  } catch {
+    /* fallback */
+  }
+
   const result = streamText({
     model: modelInstance,
     system: systemPrompt(ctx, w, tz, body.projectId ?? null),
     messages: await convertToModelMessages(history),
-    tools: buildTools(ctx),
+    tools: buildTools(ctx, appUrl),
     stopWhen: stepCountIs(50),
     abortSignal: request.signal,
     maxRetries: 2,
@@ -642,7 +1321,7 @@ export async function handleChat(request: Request): Promise<Response> {
         if (isOpenRouter) {
           return "Your OpenRouter account requires credits for this model. Switch to 'OpenRouter Free Router' in AI configuration for 100% free usage.";
         }
-        return "Nexus AI is out of credits. A workspace owner can add more in Settings → Plans & credits.";
+        return "Askivo AI is out of credits. A workspace owner can add more in Settings → Plans & credits.";
       }
 
       if (isAuthError) {
@@ -703,8 +1382,8 @@ export async function handleChat(request: Request): Promise<Response> {
       }
 
       return err?.message
-        ? `Nexus AI error: ${err.message}`
-        : "Nexus AI hit an error answering that. Please try again.";
+        ? `Askivo AI error: ${err.message}`
+        : "Askivo AI hit an error answering that. Please try again.";
     },
     onFinish: async ({ responseMessage }) => {
       const { error } = await sb.from("ai_messages").upsert(

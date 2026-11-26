@@ -15,9 +15,11 @@ import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/
 import { Route as AuthenticatedBeaconRouteImport } from './routes/_authenticated/beacon'
 import { Route as AuthenticatedCalendarRouteImport } from './routes/_authenticated/calendar'
 import { Route as AuthenticatedDocumentsRouteImport } from './routes/_authenticated/documents'
+import { Route as AuthenticatedNotesRouteImport } from './routes/_authenticated/notes'
 import { Route as AuthenticatedNotificationsRouteImport } from './routes/_authenticated/notifications'
 import { Route as AuthenticatedProjectsRouteImport } from './routes/_authenticated/projects'
 import { Route as AuthenticatedReportsRouteImport } from './routes/_authenticated/reports'
+import { Route as AuthenticatedSalesRouteImport } from './routes/_authenticated/sales'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedTasksRouteImport } from './routes/_authenticated/tasks'
 import { Route as AuthenticatedTeamRouteImport } from './routes/_authenticated/team'
@@ -29,6 +31,11 @@ import { Route as AuthenticatedAiIndexRouteImport } from './routes/_authenticate
 import { Route as AuthenticatedAiThreadIdRouteImport } from './routes/_authenticated/ai.$threadId'
 import { Route as AuthenticatedProjectsIndexRouteImport } from './routes/_authenticated/projects.index'
 import { Route as AuthenticatedProjectsProjectIdRouteImport } from './routes/_authenticated/projects.$projectId'
+import { Route as AuthenticatedSalesIndexRouteImport } from './routes/_authenticated/sales.index'
+import { Route as AuthenticatedSalesActivitiesRouteImport } from './routes/_authenticated/sales.activities'
+import { Route as AuthenticatedSalesCompaniesRouteImport } from './routes/_authenticated/sales.companies'
+import { Route as AuthenticatedSalesContactsRouteImport } from './routes/_authenticated/sales.contacts'
+import { Route as AuthenticatedSalesPipelineRouteImport } from './routes/_authenticated/sales.pipeline'
 
 const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
   id: '/_authenticated',
@@ -59,6 +66,11 @@ const AuthenticatedDocumentsRoute = AuthenticatedDocumentsRouteImport.update({
   path: '/documents',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedNotesRoute = AuthenticatedNotesRouteImport.update({
+  id: '/notes',
+  path: '/notes',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedNotificationsRoute =
   AuthenticatedNotificationsRouteImport.update({
     id: '/notifications',
@@ -73,6 +85,11 @@ const AuthenticatedProjectsRoute = AuthenticatedProjectsRouteImport.update({
 const AuthenticatedReportsRoute = AuthenticatedReportsRouteImport.update({
   id: '/reports',
   path: '/reports',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedSalesRoute = AuthenticatedSalesRouteImport.update({
+  id: '/sales',
+  path: '/sales',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedSettingsRoute = AuthenticatedSettingsRouteImport.update({
@@ -132,6 +149,35 @@ const AuthenticatedProjectsProjectIdRoute =
     path: '/$projectId',
     getParentRoute: () => AuthenticatedProjectsRoute,
   } as any)
+const AuthenticatedSalesIndexRoute = AuthenticatedSalesIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthenticatedSalesRoute,
+} as any)
+const AuthenticatedSalesActivitiesRoute =
+  AuthenticatedSalesActivitiesRouteImport.update({
+    id: '/activities',
+    path: '/activities',
+    getParentRoute: () => AuthenticatedSalesRoute,
+  } as any)
+const AuthenticatedSalesCompaniesRoute =
+  AuthenticatedSalesCompaniesRouteImport.update({
+    id: '/companies',
+    path: '/companies',
+    getParentRoute: () => AuthenticatedSalesRoute,
+  } as any)
+const AuthenticatedSalesContactsRoute =
+  AuthenticatedSalesContactsRouteImport.update({
+    id: '/contacts',
+    path: '/contacts',
+    getParentRoute: () => AuthenticatedSalesRoute,
+  } as any)
+const AuthenticatedSalesPipelineRoute =
+  AuthenticatedSalesPipelineRouteImport.update({
+    id: '/pipeline',
+    path: '/pipeline',
+    getParentRoute: () => AuthenticatedSalesRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedIndexRoute
@@ -139,9 +185,11 @@ export interface FileRoutesByFullPath {
   '/beacon': typeof AuthenticatedBeaconRoute
   '/calendar': typeof AuthenticatedCalendarRoute
   '/documents': typeof AuthenticatedDocumentsRoute
+  '/notes': typeof AuthenticatedNotesRoute
   '/notifications': typeof AuthenticatedNotificationsRoute
   '/projects': typeof AuthenticatedProjectsRouteWithChildren
   '/reports': typeof AuthenticatedReportsRoute
+  '/sales': typeof AuthenticatedSalesRouteWithChildren
   '/settings': typeof AuthenticatedSettingsRoute
   '/tasks': typeof AuthenticatedTasksRoute
   '/team': typeof AuthenticatedTeamRoute
@@ -151,14 +199,20 @@ export interface FileRoutesByFullPath {
   '/api/tts': typeof ApiTtsRoute
   '/ai/$threadId': typeof AuthenticatedAiThreadIdRoute
   '/projects/$projectId': typeof AuthenticatedProjectsProjectIdRoute
+  '/sales/activities': typeof AuthenticatedSalesActivitiesRoute
+  '/sales/companies': typeof AuthenticatedSalesCompaniesRoute
+  '/sales/contacts': typeof AuthenticatedSalesContactsRoute
+  '/sales/pipeline': typeof AuthenticatedSalesPipelineRoute
   '/ai/': typeof AuthenticatedAiIndexRoute
   '/projects/': typeof AuthenticatedProjectsIndexRoute
+  '/sales/': typeof AuthenticatedSalesIndexRoute
 }
 export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
   '/beacon': typeof AuthenticatedBeaconRoute
   '/calendar': typeof AuthenticatedCalendarRoute
   '/documents': typeof AuthenticatedDocumentsRoute
+  '/notes': typeof AuthenticatedNotesRoute
   '/notifications': typeof AuthenticatedNotificationsRoute
   '/reports': typeof AuthenticatedReportsRoute
   '/settings': typeof AuthenticatedSettingsRoute
@@ -171,8 +225,13 @@ export interface FileRoutesByTo {
   '/': typeof AuthenticatedIndexRoute
   '/ai/$threadId': typeof AuthenticatedAiThreadIdRoute
   '/projects/$projectId': typeof AuthenticatedProjectsProjectIdRoute
+  '/sales/activities': typeof AuthenticatedSalesActivitiesRoute
+  '/sales/companies': typeof AuthenticatedSalesCompaniesRoute
+  '/sales/contacts': typeof AuthenticatedSalesContactsRoute
+  '/sales/pipeline': typeof AuthenticatedSalesPipelineRoute
   '/ai': typeof AuthenticatedAiIndexRoute
   '/projects': typeof AuthenticatedProjectsIndexRoute
+  '/sales': typeof AuthenticatedSalesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -181,9 +240,11 @@ export interface FileRoutesById {
   '/_authenticated/beacon': typeof AuthenticatedBeaconRoute
   '/_authenticated/calendar': typeof AuthenticatedCalendarRoute
   '/_authenticated/documents': typeof AuthenticatedDocumentsRoute
+  '/_authenticated/notes': typeof AuthenticatedNotesRoute
   '/_authenticated/notifications': typeof AuthenticatedNotificationsRoute
   '/_authenticated/projects': typeof AuthenticatedProjectsRouteWithChildren
   '/_authenticated/reports': typeof AuthenticatedReportsRoute
+  '/_authenticated/sales': typeof AuthenticatedSalesRouteWithChildren
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/tasks': typeof AuthenticatedTasksRoute
   '/_authenticated/team': typeof AuthenticatedTeamRoute
@@ -194,8 +255,13 @@ export interface FileRoutesById {
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/ai/$threadId': typeof AuthenticatedAiThreadIdRoute
   '/_authenticated/projects/$projectId': typeof AuthenticatedProjectsProjectIdRoute
+  '/_authenticated/sales/activities': typeof AuthenticatedSalesActivitiesRoute
+  '/_authenticated/sales/companies': typeof AuthenticatedSalesCompaniesRoute
+  '/_authenticated/sales/contacts': typeof AuthenticatedSalesContactsRoute
+  '/_authenticated/sales/pipeline': typeof AuthenticatedSalesPipelineRoute
   '/_authenticated/ai/': typeof AuthenticatedAiIndexRoute
   '/_authenticated/projects/': typeof AuthenticatedProjectsIndexRoute
+  '/_authenticated/sales/': typeof AuthenticatedSalesIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -205,9 +271,11 @@ export interface FileRouteTypes {
     | '/beacon'
     | '/calendar'
     | '/documents'
+    | '/notes'
     | '/notifications'
     | '/projects'
     | '/reports'
+    | '/sales'
     | '/settings'
     | '/tasks'
     | '/team'
@@ -217,14 +285,20 @@ export interface FileRouteTypes {
     | '/api/tts'
     | '/ai/$threadId'
     | '/projects/$projectId'
+    | '/sales/activities'
+    | '/sales/companies'
+    | '/sales/contacts'
+    | '/sales/pipeline'
     | '/ai/'
     | '/projects/'
+    | '/sales/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/auth'
     | '/beacon'
     | '/calendar'
     | '/documents'
+    | '/notes'
     | '/notifications'
     | '/reports'
     | '/settings'
@@ -237,8 +311,13 @@ export interface FileRouteTypes {
     | '/'
     | '/ai/$threadId'
     | '/projects/$projectId'
+    | '/sales/activities'
+    | '/sales/companies'
+    | '/sales/contacts'
+    | '/sales/pipeline'
     | '/ai'
     | '/projects'
+    | '/sales'
   id:
     | '__root__'
     | '/_authenticated'
@@ -246,9 +325,11 @@ export interface FileRouteTypes {
     | '/_authenticated/beacon'
     | '/_authenticated/calendar'
     | '/_authenticated/documents'
+    | '/_authenticated/notes'
     | '/_authenticated/notifications'
     | '/_authenticated/projects'
     | '/_authenticated/reports'
+    | '/_authenticated/sales'
     | '/_authenticated/settings'
     | '/_authenticated/tasks'
     | '/_authenticated/team'
@@ -259,8 +340,13 @@ export interface FileRouteTypes {
     | '/_authenticated/'
     | '/_authenticated/ai/$threadId'
     | '/_authenticated/projects/$projectId'
+    | '/_authenticated/sales/activities'
+    | '/_authenticated/sales/companies'
+    | '/_authenticated/sales/contacts'
+    | '/_authenticated/sales/pipeline'
     | '/_authenticated/ai/'
     | '/_authenticated/projects/'
+    | '/_authenticated/sales/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -315,6 +401,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedDocumentsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/notes': {
+      id: '/_authenticated/notes'
+      path: '/notes'
+      fullPath: '/notes'
+      preLoaderRoute: typeof AuthenticatedNotesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/notifications': {
       id: '/_authenticated/notifications'
       path: '/notifications'
@@ -334,6 +427,13 @@ declare module '@tanstack/react-router' {
       path: '/reports'
       fullPath: '/reports'
       preLoaderRoute: typeof AuthenticatedReportsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/sales': {
+      id: '/_authenticated/sales'
+      path: '/sales'
+      fullPath: '/sales'
+      preLoaderRoute: typeof AuthenticatedSalesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/settings': {
@@ -413,6 +513,41 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedProjectsProjectIdRouteImport
       parentRoute: typeof AuthenticatedProjectsRoute
     }
+    '/_authenticated/sales/': {
+      id: '/_authenticated/sales/'
+      path: '/'
+      fullPath: '/sales/'
+      preLoaderRoute: typeof AuthenticatedSalesIndexRouteImport
+      parentRoute: typeof AuthenticatedSalesRoute
+    }
+    '/_authenticated/sales/activities': {
+      id: '/_authenticated/sales/activities'
+      path: '/activities'
+      fullPath: '/sales/activities'
+      preLoaderRoute: typeof AuthenticatedSalesActivitiesRouteImport
+      parentRoute: typeof AuthenticatedSalesRoute
+    }
+    '/_authenticated/sales/companies': {
+      id: '/_authenticated/sales/companies'
+      path: '/companies'
+      fullPath: '/sales/companies'
+      preLoaderRoute: typeof AuthenticatedSalesCompaniesRouteImport
+      parentRoute: typeof AuthenticatedSalesRoute
+    }
+    '/_authenticated/sales/contacts': {
+      id: '/_authenticated/sales/contacts'
+      path: '/contacts'
+      fullPath: '/sales/contacts'
+      preLoaderRoute: typeof AuthenticatedSalesContactsRouteImport
+      parentRoute: typeof AuthenticatedSalesRoute
+    }
+    '/_authenticated/sales/pipeline': {
+      id: '/_authenticated/sales/pipeline'
+      path: '/pipeline'
+      fullPath: '/sales/pipeline'
+      preLoaderRoute: typeof AuthenticatedSalesPipelineRouteImport
+      parentRoute: typeof AuthenticatedSalesRoute
+    }
   }
 }
 
@@ -431,13 +566,34 @@ const AuthenticatedProjectsRouteWithChildren =
     AuthenticatedProjectsRouteChildren,
   )
 
+interface AuthenticatedSalesRouteChildren {
+  AuthenticatedSalesActivitiesRoute: typeof AuthenticatedSalesActivitiesRoute
+  AuthenticatedSalesCompaniesRoute: typeof AuthenticatedSalesCompaniesRoute
+  AuthenticatedSalesContactsRoute: typeof AuthenticatedSalesContactsRoute
+  AuthenticatedSalesPipelineRoute: typeof AuthenticatedSalesPipelineRoute
+  AuthenticatedSalesIndexRoute: typeof AuthenticatedSalesIndexRoute
+}
+
+const AuthenticatedSalesRouteChildren: AuthenticatedSalesRouteChildren = {
+  AuthenticatedSalesActivitiesRoute: AuthenticatedSalesActivitiesRoute,
+  AuthenticatedSalesCompaniesRoute: AuthenticatedSalesCompaniesRoute,
+  AuthenticatedSalesContactsRoute: AuthenticatedSalesContactsRoute,
+  AuthenticatedSalesPipelineRoute: AuthenticatedSalesPipelineRoute,
+  AuthenticatedSalesIndexRoute: AuthenticatedSalesIndexRoute,
+}
+
+const AuthenticatedSalesRouteWithChildren =
+  AuthenticatedSalesRoute._addFileChildren(AuthenticatedSalesRouteChildren)
+
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedBeaconRoute: typeof AuthenticatedBeaconRoute
   AuthenticatedCalendarRoute: typeof AuthenticatedCalendarRoute
   AuthenticatedDocumentsRoute: typeof AuthenticatedDocumentsRoute
+  AuthenticatedNotesRoute: typeof AuthenticatedNotesRoute
   AuthenticatedNotificationsRoute: typeof AuthenticatedNotificationsRoute
   AuthenticatedProjectsRoute: typeof AuthenticatedProjectsRouteWithChildren
   AuthenticatedReportsRoute: typeof AuthenticatedReportsRoute
+  AuthenticatedSalesRoute: typeof AuthenticatedSalesRouteWithChildren
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedTasksRoute: typeof AuthenticatedTasksRoute
   AuthenticatedTeamRoute: typeof AuthenticatedTeamRoute
@@ -451,9 +607,11 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedBeaconRoute: AuthenticatedBeaconRoute,
   AuthenticatedCalendarRoute: AuthenticatedCalendarRoute,
   AuthenticatedDocumentsRoute: AuthenticatedDocumentsRoute,
+  AuthenticatedNotesRoute: AuthenticatedNotesRoute,
   AuthenticatedNotificationsRoute: AuthenticatedNotificationsRoute,
   AuthenticatedProjectsRoute: AuthenticatedProjectsRouteWithChildren,
   AuthenticatedReportsRoute: AuthenticatedReportsRoute,
+  AuthenticatedSalesRoute: AuthenticatedSalesRouteWithChildren,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedTasksRoute: AuthenticatedTasksRoute,
   AuthenticatedTeamRoute: AuthenticatedTeamRoute,

@@ -19,15 +19,155 @@ export const SUPPORTED_VOICE_LANGUAGES: VoiceLanguage[] = [
   { code: "bn-IN", name: "Bengali (বাংলা)", sarvamCode: "bn-IN" },
 ];
 
-/** Cleans markdown syntax, tool calls, and URLs for spoken audio */
+/** Regex to strip all emojis and pictographs so speech synthesizers don't say "waving hand", "smile", etc. */
+const EMOJI_REGEX = /[\p{Extended_Pictographic}\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu;
+
+/**
+ * Prepares a concise, conversational spoken summary from markdown text.
+ * Strips code blocks, emojis, and replaces verbose tables with a natural spoken prompt.
+ */
 export function cleanTextForSpeech(raw: string): string {
-  return raw
-    .replace(/```[\s\S]*?```/g, "Code block omitted.") // remove code blocks
+  if (!raw) return "";
+
+  let text = raw;
+
+  // 1. Remove code blocks
+  text = text.replace(/```[\s\S]*?```/g, "");
+
+  // 2. Detect and replace markdown tables with a natural conversational sentence
+  const hasTable =
+    /\|[^\n]+\|\n\s*\|?\s*[-:]+[-| :]*\|\n/g.test(text) ||
+    /\|.*\|.*\|/g.test(text) ||
+    text.includes("|---");
+  if (hasTable) {
+    text = text.replace(
+      /(?:^|\n)\s*\|[^\n]+\|\s*(?:\n\s*\|[^\n]+\|\s*)+/g,
+      "\nI have provided the table above, so you can check it out.\n",
+    );
+  }
+
+  // 3. Remove inline code, links, markdown symbols, and strip emojis
+  text = text
     .replace(/`([^`]+)`/g, "$1") // inline code
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1") // links
-    .replace(/[#*_~>]/g, "") // markdown formatting symbols
-    .replace(/\n+/g, " ") // newlines
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1") // link text
+    .replace(/[#*_~>|]/g, "") // markdown formatting symbols
+    .replace(EMOJI_REGEX, "") // strip all emojis (prevents "waving hand", "sparkles", etc.)
     .trim();
+
+  // 4. Clean up lists and bullet lines
+  const lines = text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const bulletLines: string[] = [];
+  const normalLines: string[] = [];
+
+  for (const line of lines) {
+    if (/^[-•*]\s+/.test(line) || /^\d+\.\s+/.test(line)) {
+      bulletLines.push(line.replace(/^[-•*]\s+/, "").replace(/^\d+\.\s+/, ""));
+    } else {
+      normalLines.push(line);
+    }
+  }
+
+  // If there are many bullet points, keep only the first 2-3 to keep spoken summary small and punchy
+  let spokenContent = "";
+  if (bulletLines.length > 3) {
+    const briefBullets = bulletLines.slice(0, 2).join(", ");
+    spokenContent =
+      normalLines.join(". ") +
+      (normalLines.length > 0 ? ". " : "") +
+      `Here are the key points: ${briefBullets}. You can review the rest above.`;
+  } else if (bulletLines.length > 0) {
+    spokenContent =
+      normalLines.join(". ") +
+      (normalLines.length > 0 ? ". " : "") +
+      bulletLines.join(". ");
+  } else {
+    spokenContent = normalLines.join(". ");
+  }
+
+  // 5. Final polish: replace multiple spaces/dots, keep pacing smooth
+  let clean = spokenContent
+    .replace(/\s+/g, " ")
+    .replace(/\.{2,}/g, ".")
+    .replace(/\s*([,.;?!])\s*/g, "$1 ")
+    .trim();
+
+  // If the text is still excessively long (> 280 chars), take the first 2 clear sentences
+  if (clean.length > 280) {
+    const sentences = clean.match(/[^.!?]+[.!?]+/g);
+    if (sentences && sentences.length >= 2) {
+      clean = sentences.slice(0, 2).join(" ").trim() + " You can check the rest in the chat.";
+    }
+  }
+
+  return clean;
+}
+
+/** Priority list of natural, realistic female voice name patterns */
+const PREFERRED_FEMALE_VOICES = [
+  "aria online (natural)",
+  "jenny online (natural)",
+  "neerja online (natural)",
+  "ava online (natural)",
+  "emma online (natural)",
+  "ana online (natural)",
+  "google uk english female",
+  "google us english",
+  "samantha",
+  "victoria",
+  "karen",
+  "moira",
+  "tessa",
+  "serena",
+  "microsoft zira",
+  "microsoft heera",
+  "microsoft veena",
+  "zira",
+  "heera",
+  "veena",
+  "female",
+  "woman",
+];
+
+const MALE_VOICE_HINTS = ["david", "mark", "george", "ravi", "guy", "male", "boy", "man", "richard", "james"];
+
+export function pickFemaleVoice(voices: SpeechSynthesisVoice[], lang?: string): SpeechSynthesisVoice | null {
+  if (!voices || voices.length === 0) return null;
+
+  const langPrefix = lang ? lang.slice(0, 2).toLowerCase() : "";
+
+  // 1. Search for preferred natural female voices matching target language
+  if (langPrefix) {
+    const langVoices = voices.filter((v) => v.lang.toLowerCase().startsWith(langPrefix));
+    for (const hint of PREFERRED_FEMALE_VOICES) {
+      const match = langVoices.find((v) => v.name.toLowerCase().includes(hint));
+      if (match) return match;
+    }
+  }
+
+  // 2. Next, search all English voices for preferred natural female voices
+  const enVoices = voices.filter((v) => v.lang.toLowerCase().startsWith("en"));
+  for (const hint of PREFERRED_FEMALE_VOICES) {
+    const match = enVoices.find((v) => v.name.toLowerCase().includes(hint));
+    if (match) return match;
+  }
+
+  // 3. Search any available voice across all languages for female hints
+  for (const hint of PREFERRED_FEMALE_VOICES) {
+    const match = voices.find((v) => v.name.toLowerCase().includes(hint));
+    if (match) return match;
+  }
+
+  // 4. Exclude known male voices among English voices
+  const nonMale = enVoices.filter((v) => {
+    const name = v.name.toLowerCase();
+    return !MALE_VOICE_HINTS.some((m) => name.includes(m));
+  });
+  if (nonMale.length > 0) return nonMale[0];
+
+  return enVoices[0] ?? voices[0] ?? null;
 }
 
 interface SpeechRecognitionEvent extends Event {
@@ -255,14 +395,18 @@ export function useTextToSpeech() {
       if (!clean) return;
 
       const utterance = new SpeechSynthesisUtterance(clean);
-      utterance.lang = lang;
+      utterance.lang = lang || "en-US";
+      // Natural, fluent pacing (1.0 rate) and bright energetic pitch (1.05)
       utterance.rate = 1.0;
-      utterance.pitch = 1.0;
+      utterance.pitch = 1.05;
+      utterance.volume = 1.0;
 
-      // Select natural voice matching language if available
+      // Select natural, realistic female voice
       const voices = window.speechSynthesis.getVoices();
-      const matched = voices.find((v) => v.lang.startsWith(lang.slice(0, 2)) || v.lang === lang);
-      if (matched) utterance.voice = matched;
+      const femaleVoice = pickFemaleVoice(voices, lang);
+      if (femaleVoice) {
+        utterance.voice = femaleVoice;
+      }
 
       utterance.onstart = () => {
         setIsSpeaking(true);
@@ -285,10 +429,15 @@ export function useTextToSpeech() {
   );
 
   useEffect(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const preload = () => {
+      window.speechSynthesis.getVoices();
+    };
+    preload();
+    window.speechSynthesis.addEventListener("voiceschanged", preload);
     return () => {
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
+      window.speechSynthesis.removeEventListener("voiceschanged", preload);
+      window.speechSynthesis.cancel();
     };
   }, []);
 

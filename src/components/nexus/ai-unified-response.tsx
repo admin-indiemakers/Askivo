@@ -1,0 +1,1037 @@
+import { useMemo } from "react";
+import { getToolName, isToolUIPart, type TextUIPart, type UIMessage } from "ai";
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  Copy,
+  RotateCcw,
+  Sparkles,
+  ThumbsDown,
+  ThumbsUp,
+  Volume2,
+} from "lucide-react";
+import type { Components } from "streamdown";
+import { MessageResponse } from "@/components/ai-elements/message";
+import type { PlanInput, WorkspaceOnboardingInput } from "@/lib/ai/workspace-ops";
+import type { CalendarEvent } from "@/lib/types";
+import askivoMark from "@/assets/askivo-mark.png";
+import {
+  AddedMemberSummary,
+  BulkChangesCard,
+  CrmDealsMini,
+  MeetingProposalCard,
+  PlanCard,
+  ProjectsMini,
+  SavedCrmActivityCard,
+  SavedCrmCompanyCard,
+  SavedCrmContactCard,
+  SavedCrmDealCard,
+  SavedMeetingCard,
+  SavedTaskCard,
+  TaskRows,
+  WorkspaceOnboardingCard,
+} from "./ai-cards";
+import { cn } from "@/lib/utils";
+
+// ============================================================================
+// Shared Message Grouping Helper
+// ============================================================================
+export interface GroupedChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  parts: UIMessage["parts"];
+}
+
+export function groupAssistantMessages(messages: UIMessage[]): GroupedChatMessage[] {
+  const grouped: GroupedChatMessage[] = [];
+  for (const m of messages) {
+    if (m.role !== "user" && m.role !== "assistant") continue;
+    const prev = grouped[grouped.length - 1];
+    if (prev && prev.role === "assistant" && m.role === "assistant") {
+      prev.parts = [...prev.parts, ...m.parts];
+    } else {
+      grouped.push({
+        id: m.id,
+        role: m.role,
+        parts: [...m.parts],
+      });
+    }
+  }
+  return grouped;
+}
+
+// ============================================================================
+// Tool Output Extraction & Frontend Presentation Normalizer (UI-Only)
+// ============================================================================
+interface RawToolOut {
+  saved?: boolean;
+  ok?: boolean;
+  error?: string;
+  message?: string;
+  member?: {
+    id?: string;
+    name: string;
+    email: string;
+    jobTitle?: string;
+    role?: string;
+    appRole?: string;
+  };
+  inviteSent?: boolean;
+  task?: {
+    id: string;
+    title: string;
+    assigneeId: string | null;
+    dueDate: string;
+    projectId: string;
+  };
+  deal?: {
+    id: string;
+    title: string;
+    stage: string;
+    value: number;
+    currency?: string;
+    companyId?: string | null;
+    projectId?: string | null;
+  };
+  company?: {
+    id: string;
+    name: string;
+    industry: string;
+    onboardingStatus: string;
+  };
+  contact?: {
+    id: string;
+    name: string;
+    designation?: string;
+    email?: string;
+  };
+  activity?: {
+    id: string;
+    title: string;
+    type: string;
+    completed?: boolean;
+  };
+  proposalId?: string;
+  changes?: {
+    taskId: string;
+    title: string;
+    status: string | null;
+    assigneeId: string | null;
+    unassign: boolean | null;
+    dueDate: string | null;
+    priority: string | null;
+  }[];
+  plan?: PlanInput;
+  meeting?: {
+    title: string;
+    description?: string | null;
+    date: string;
+    startTime: string;
+    endTime: string;
+    attendeeIds: string[];
+    projectId?: string | null;
+    location?: string | null;
+    meetingUrl?: string | null;
+  };
+  event?: CalendarEvent;
+  onboarding?: WorkspaceOnboardingInput;
+  tasks?: { id: string }[];
+  deals?: {
+    id: string;
+    title: string;
+    stage: string;
+    value: number;
+    currency?: string;
+    company?: string | null;
+  }[];
+  result?: {
+    createdMembers?: number;
+    createdProjects?: number;
+    createdTasks?: number;
+    emailsSent?: number;
+  };
+}
+
+export type ProposalItem =
+  | { kind: "bulk_changes"; proposalId: string; changes: NonNullable<RawToolOut["changes"]> }
+  | { kind: "project_plan"; proposalId: string; plan: PlanInput }
+  | { kind: "meeting"; proposalId: string; meeting: NonNullable<RawToolOut["meeting"]> }
+  | { kind: "workspace_onboarding"; proposalId: string; onboarding: WorkspaceOnboardingInput };
+
+export interface UnifiedResponseData {
+  displayText: string;
+  copyText: string;
+  suppressTextForStructuredMember: boolean;
+  addedMembers: Array<{
+    member: NonNullable<RawToolOut["member"]>;
+    inviteSent: boolean;
+  }>;
+  savedTasks: Array<NonNullable<RawToolOut["task"]>>;
+  savedMeetings: CalendarEvent[];
+  savedCrmDeals: Array<NonNullable<RawToolOut["deal"]>>;
+  savedCrmCompanies: Array<NonNullable<RawToolOut["company"]>>;
+  savedCrmContacts: Array<NonNullable<RawToolOut["contact"]>>;
+  savedCrmActivities: Array<NonNullable<RawToolOut["activity"]>>;
+  seededSummary: RawToolOut["result"] | null;
+  proposals: ProposalItem[];
+  errors: string[];
+  fallbackProjects: Array<{
+    id: string;
+    name: string;
+    progressPct: number;
+    health: string;
+    overdue: number;
+  }>;
+  fallbackTaskIds: string[];
+  fallbackDeals: NonNullable<RawToolOut["deals"]>;
+  statusBadge: { label: string; tone: "success" | "pending" | "error" } | null;
+  hasInFlightTools: boolean;
+}
+
+const KNOWN_TOOL_NAME_RE =
+  /\b(get_team_workload|search_members|add_team_member|propose_workspace_onboarding|clean_and_seed_candidates|remove_hardcoded_data|list_projects|search_tasks|get_recent_activity|create_task|update_task|propose_bulk_changes|propose_project_plan|list_crm_pipeline|list_crm_companies|list_crm_contacts|list_crm_activities|create_crm_company|create_crm_contact|create_crm_deal|update_crm_deal|log_crm_activity|complete_crm_activity|propose_meeting|schedule_meeting|list_calendar_events)\b/gi;
+
+export function humanizeError(raw: string): string {
+  let clean = raw
+    .replace(/^(tool\s+error|failed\s+to\s+execute\s+tool|error)\s*:\s*/i, "")
+    .replace(KNOWN_TOOL_NAME_RE, "workspace action")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!clean) return "Something went wrong while completing that request.";
+  clean = clean.charAt(0).toUpperCase() + clean.slice(1);
+  return clean;
+}
+
+export function normalizeMarkdownText(raw: string): string {
+  let text = raw.replace(/\r\n/g, "\n");
+
+  // 1. Break before Week / Phase / Milestone / Sprint headers that introduce a section:
+  // e.g. "Week 2 — Provider Acquisition (Days 8–14) 8. Day 8: Send first 15..."
+  text = text.replace(
+    /(?:^|\n)\s*(#{0,6}\s*)?((?:Week|Phase|Milestone|Sprint)\s+\d+\s*(?:[—–-]|[(])[^\n]+?)(?=\s*\n|\s+\d+\.|$)/gi,
+    (_match, _hashes, title: string) => `\n\n### ${title.trim()}\n\n`,
+  );
+
+  // 2. Break before inline numbered items (1-3 digits) that got merged onto one line:
+  // e.g. "...15 messages sent 9. Day 9: Send next 15 messages" -> "...15 messages sent\n9. Day 9: Send next 15 messages"
+  text = text.replace(
+    /([^\n])\s+(\b\d{1,3}\.\s+(?=[A-Z0-9"“'‘(]|(?:Day|Week|Phase|Step|Task|Milestone|Deliverable)\b))/g,
+    "$1\n$2",
+  );
+
+  // 3. Break before inline bullet items (e.g. "item 1 • item 2" -> "item 1\n- item 2")
+  text = text.replace(/([^\n])\s+[•●]\s+/g, "$1\n- ");
+
+  // 4. Ensure any non-heading, non-list line before a numbered list item has an empty blank line
+  // CommonMark requires a blank line before a list if it starts with a number > 1 (e.g. "8. Day 8:")
+  text = text.replace(/([^\n\d.\-*#])\n(\d{1,3}\.\s+)/g, "$1\n\n$2");
+
+  // 5. Keep numbered list items tight (avoid loose double-spaced lists between consecutive numbered items)
+  text = text.replace(/(\d{1,3}\.\s+[^\n]+)\n\n+(?=\d{1,3}\.\s+)/g, "$1\n");
+
+  // 6. Clean up duplicate markdown headings (e.g. ### ###)
+  text = text.replace(/###\s*###+/g, "###");
+
+  // 7. Strip leading and trailing divider lines & trim excess newlines
+  text = text
+    .replace(/^(?:\s*---+|\s*===+)\s*\n+/g, "")
+    .replace(/\n+(?:\s*---+|\s*===+)\s*$/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+  return text;
+}
+
+function isPreToolFiller(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  // Keep anything containing a table or substantial multi-line content
+  if (trimmed.includes("|---") || trimmed.includes("| ---")) return false;
+  const nonEmptyLines = trimmed.split("\n").filter((l) => l.trim().length > 0);
+  if (nonEmptyLines.length >= 3 || trimmed.length > 260) return false;
+  return true;
+}
+
+function isPureMemberConfirmationEcho(
+  text: string,
+  member: NonNullable<RawToolOut["member"]>,
+): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  if (trimmed.includes("|---") || trimmed.includes("| ---")) return false;
+  // Preserve prose if the assistant asked a follow-up question for missing input or clarification
+  if (trimmed.includes("?") && trimmed.length > 180) return false;
+  if (trimmed.length > 750) return false;
+
+  const lower = trimmed.toLowerCase();
+  const mentionsMember =
+    (member.email && lower.includes(member.email.toLowerCase())) ||
+    (member.name && lower.includes(member.name.toLowerCase()));
+  const mentionsAdded =
+    /\b(added|invited|invitation|created|onboarded|workspace)\b/i.test(trimmed);
+
+  return Boolean(mentionsMember && mentionsAdded);
+}
+
+export function extractUnifiedResponseData(parts: UIMessage["parts"]): UnifiedResponseData {
+  let lastToolIndex = -1;
+  let hasInFlightTools = false;
+
+  parts.forEach((p, idx) => {
+    if (isToolUIPart(p)) {
+      lastToolIndex = idx;
+      if (p.state !== "output-available" && p.state !== "output-error") {
+        hasInFlightTools = true;
+      }
+    }
+  });
+
+  const hasPostToolText = parts.some(
+    (p, idx) => idx > lastToolIndex && p.type === "text" && Boolean(p.text?.trim()),
+  );
+
+  // Collect clean displayable text parts (skipping short intermediate pre-tool narration)
+  const keptTextSegments: string[] = [];
+  parts.forEach((p, idx) => {
+    if (p.type !== "text") return;
+    const text = (p as TextUIPart).text?.trim() ?? "";
+    if (!text) return;
+    if (idx < lastToolIndex && hasPostToolText && isPreToolFiller(text)) {
+      return;
+    }
+    keptTextSegments.push(text);
+  });
+
+  const displayText = normalizeMarkdownText(keptTextSegments.join("\n\n"));
+
+  // Track succeeded tools so resolved intermediate retry errors are suppressed
+  const succeededTools = new Set<string>();
+  const addedMembers: UnifiedResponseData["addedMembers"] = [];
+  const savedTasks: UnifiedResponseData["savedTasks"] = [];
+  const savedMeetings: CalendarEvent[] = [];
+  const savedCrmDeals: UnifiedResponseData["savedCrmDeals"] = [];
+  const savedCrmCompanies: UnifiedResponseData["savedCrmCompanies"] = [];
+  const savedCrmContacts: UnifiedResponseData["savedCrmContacts"] = [];
+  const savedCrmActivities: UnifiedResponseData["savedCrmActivities"] = [];
+  let seededSummary: RawToolOut["result"] | null = null;
+  const proposals: ProposalItem[] = [];
+  const seenProposalIds = new Set<string>();
+  const rawErrors: Array<{ toolName: string; message: string }> = [];
+
+  let fallbackProjects: UnifiedResponseData["fallbackProjects"] = [];
+  let fallbackTaskIds: string[] = [];
+  let fallbackDeals: NonNullable<RawToolOut["deals"]> = [];
+
+  for (const part of parts) {
+    if (!isToolUIPart(part)) continue;
+    const name = getToolName(part);
+
+    if (part.state === "output-error") {
+      rawErrors.push({
+        toolName: name,
+        message: humanizeError(part.errorText || "Action could not be completed."),
+      });
+      continue;
+    }
+
+    if (part.state !== "output-available") continue;
+
+    // Handle array outputs (e.g., list_projects)
+    if (name === "list_projects" && Array.isArray(part.output)) {
+      succeededTools.add(name);
+      fallbackProjects = part.output as UnifiedResponseData["fallbackProjects"];
+      continue;
+    }
+
+    const out =
+      part.output && typeof part.output === "object" && !Array.isArray(part.output)
+        ? (part.output as RawToolOut)
+        : null;
+
+    if (!out) {
+      succeededTools.add(name);
+      continue;
+    }
+
+    if ((out.saved === false || out.ok === false) && out.error) {
+      rawErrors.push({
+        toolName: name,
+        message: humanizeError(String(out.error)),
+      });
+      continue;
+    }
+
+    succeededTools.add(name);
+
+    if (name === "add_team_member" && out.saved && out.member) {
+      addedMembers.push({
+        member: out.member,
+        inviteSent: out.inviteSent !== false,
+      });
+    } else if ((name === "create_task" || name === "update_task") && out.saved && out.task) {
+      savedTasks.push(out.task);
+    } else if (name === "schedule_meeting" && out.saved && out.event) {
+      savedMeetings.push(out.event);
+    } else if (
+      (name === "create_crm_deal" || name === "update_crm_deal") &&
+      out.saved &&
+      out.deal
+    ) {
+      savedCrmDeals.push(out.deal);
+    } else if (name === "create_crm_company" && out.saved && out.company) {
+      savedCrmCompanies.push(out.company);
+    } else if (name === "create_crm_contact" && out.saved && out.contact) {
+      savedCrmContacts.push(out.contact);
+    } else if (
+      (name === "log_crm_activity" || name === "complete_crm_activity") &&
+      out.saved &&
+      out.activity
+    ) {
+      savedCrmActivities.push(out.activity);
+    } else if (
+      (name === "clean_and_seed_candidates" || name === "remove_hardcoded_data") &&
+      out.ok &&
+      out.result
+    ) {
+      seededSummary = out.result;
+    } else if (name === "propose_bulk_changes" && out.proposalId && out.changes) {
+      const pid = String(out.proposalId);
+      if (!seenProposalIds.has(pid)) {
+        seenProposalIds.add(pid);
+        proposals.push({ kind: "bulk_changes", proposalId: pid, changes: out.changes });
+      }
+    } else if (name === "propose_project_plan" && out.proposalId && out.plan) {
+      const pid = String(out.proposalId);
+      if (!seenProposalIds.has(pid)) {
+        seenProposalIds.add(pid);
+        proposals.push({ kind: "project_plan", proposalId: pid, plan: out.plan });
+      }
+    } else if (name === "propose_meeting" && out.proposalId && out.meeting) {
+      const pid = String(out.proposalId);
+      if (!seenProposalIds.has(pid)) {
+        seenProposalIds.add(pid);
+        proposals.push({ kind: "meeting", proposalId: pid, meeting: out.meeting });
+      }
+    } else if (name === "propose_workspace_onboarding" && out.proposalId && out.onboarding) {
+      const pid = String(out.proposalId);
+      if (!seenProposalIds.has(pid)) {
+        seenProposalIds.add(pid);
+        proposals.push({
+          kind: "workspace_onboarding",
+          proposalId: pid,
+          onboarding: out.onboarding,
+        });
+      }
+    } else if (name === "search_tasks" && Array.isArray(out.tasks)) {
+      fallbackTaskIds = out.tasks.map((t) => t.id);
+    } else if (name === "list_crm_pipeline" && Array.isArray(out.deals)) {
+      fallbackDeals = out.deals;
+    }
+  }
+
+  // Deduplicate unresolved errors (suppressing intermediate errors resolved by a later retry of the same tool)
+  const seenErrors = new Set<string>();
+  const errors: string[] = [];
+  for (const err of rawErrors) {
+    if (succeededTools.has(err.toolName)) continue;
+    const key = err.message.toLowerCase();
+    if (!seenErrors.has(key)) {
+      seenErrors.add(key);
+      errors.push(err.message);
+    }
+  }
+
+  const savedCrmCount =
+    savedCrmDeals.length +
+    savedCrmCompanies.length +
+    savedCrmContacts.length +
+    savedCrmActivities.length;
+  const hasActionOutcomes =
+    addedMembers.length > 0 ||
+    savedTasks.length > 0 ||
+    savedMeetings.length > 0 ||
+    savedCrmCount > 0 ||
+    Boolean(seededSummary);
+
+  const suppressTextForStructuredMember =
+    addedMembers.length === 1 &&
+    savedTasks.length === 0 &&
+    savedMeetings.length === 0 &&
+    savedCrmCount === 0 &&
+    proposals.length === 0 &&
+    errors.length === 0 &&
+    !seededSummary &&
+    isPureMemberConfirmationEcho(displayText, addedMembers[0]!.member);
+
+  // Build clean text for Copy & Listen actions
+  let copyText = displayText;
+  if (!copyText || suppressTextForStructuredMember) {
+    const summaryLines: string[] = [];
+    for (const item of addedMembers) {
+      summaryLines.push(
+        [
+          "Status: Successfully added.",
+          `Name: ${item.member.name}.`,
+          `Email: ${item.member.email}.`,
+          `Role: ${item.member.jobTitle || item.member.role || "Team Member"}.`,
+          `Workspace access: ${item.member.appRole || "Member"}.`,
+          item.inviteSent ? "Next step: Invitation email sent." : null,
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      );
+    }
+    if (savedTasks.length > 0) {
+      summaryLines.push(
+        savedTasks.map((t) => `Saved task: ${t.title} (due ${t.dueDate})`).join("\n"),
+      );
+    }
+    if (savedMeetings.length > 0) {
+      summaryLines.push(
+        savedMeetings.map((ev) => `Scheduled meeting: ${ev.title} on ${ev.date}`).join("\n"),
+      );
+    }
+    if (errors.length > 0) {
+      summaryLines.push(errors.join("\n"));
+    }
+    if (summaryLines.length > 0) {
+      copyText = summaryLines.join("\n\n");
+    }
+  }
+
+  // Only show read-only fallback lists if the assistant returned no text, no actions, no proposals, and no errors
+  const shouldShowFallbackRead =
+    !displayText && !hasActionOutcomes && proposals.length === 0 && errors.length === 0;
+
+  let statusBadge: UnifiedResponseData["statusBadge"] = null;
+  if (errors.length > 0 && !hasActionOutcomes && proposals.length === 0) {
+    statusBadge = { label: "Issue", tone: "error" };
+  } else if (proposals.length > 0) {
+    statusBadge = { label: "Review & confirm", tone: "pending" };
+  } else if (hasActionOutcomes) {
+    statusBadge = { label: "Completed", tone: "success" };
+  }
+
+  return {
+    displayText,
+    copyText,
+    suppressTextForStructuredMember,
+    addedMembers,
+    savedTasks,
+    savedMeetings,
+    savedCrmDeals,
+    savedCrmCompanies,
+    savedCrmContacts,
+    savedCrmActivities,
+    seededSummary,
+    proposals,
+    errors,
+    fallbackProjects: shouldShowFallbackRead ? fallbackProjects : [],
+    fallbackTaskIds: shouldShowFallbackRead ? fallbackTaskIds : [],
+    fallbackDeals: shouldShowFallbackRead ? fallbackDeals : [],
+    statusBadge,
+    hasInFlightTools,
+  };
+}
+
+// ============================================================================
+// Compact, Nexus-Styled Markdown Renderers (Replaces Streamdown Dark Table Box)
+// ============================================================================
+const UNIFIED_MARKDOWN_COMPONENTS: Components = {
+  table: ({ children }) => (
+    <div className="my-2.5 w-full overflow-x-auto rounded-xl border border-[#EAE6DF] bg-white">
+      <table className="w-full border-collapse text-left text-xs">{children}</table>
+    </div>
+  ),
+  thead: ({ children }) => (
+    <thead className="border-b border-[#EAE6DF] bg-[#FAF8F4]">{children}</thead>
+  ),
+  tbody: ({ children }) => <tbody className="divide-y divide-[#F2EFE9]">{children}</tbody>,
+  tr: ({ children }) => (
+    <tr className="transition-colors hover:bg-[#FAF8F5]/70">{children}</tr>
+  ),
+  th: ({ children }) => (
+    <th className="whitespace-nowrap px-3 py-2 text-[11px] font-semibold text-[#5C5852]">
+      {children}
+    </th>
+  ),
+  td: ({ children }) => (
+    <td className="px-3 py-1.5 align-top text-xs leading-snug text-[#222222]">{children}</td>
+  ),
+  h1: ({ children }) => (
+    <h2 className="mt-4 mb-2 first:mt-0 text-[15px] font-semibold tracking-tight text-[#111111]">
+      {children}
+    </h2>
+  ),
+  h2: ({ children }) => (
+    <h3 className="mt-3.5 mb-1.5 first:mt-0 text-[14px] font-semibold tracking-tight text-[#111111]">
+      {children}
+    </h3>
+  ),
+  h3: ({ children }) => (
+    <div className="mt-4 mb-2 first:mt-1 flex items-center gap-2.5">
+      <h4 className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAE6DF] bg-[#FAF8F5] px-2.5 py-1 text-[12.5px] font-semibold text-[#1F2937] shadow-xs">
+        <span className="size-1.5 rounded-full bg-emerald-500" />
+        <span>{children}</span>
+      </h4>
+      <div className="h-px flex-1 bg-[#F0ECE1]" />
+    </div>
+  ),
+  h4: ({ children }) => (
+    <h5 className="mt-2.5 mb-1 first:mt-0 text-[13px] font-semibold text-[#1F2937]">
+      {children}
+    </h5>
+  ),
+  p: ({ children }) => (
+    <p className="mb-2 last:mb-0 text-[13.5px] leading-[1.6] text-[#262626]">{children}</p>
+  ),
+  ul: ({ children }) => (
+    <ul className="my-2.5 list-disc space-y-1.5 pl-5 text-[13px] leading-relaxed text-[#262626] marker:text-[#A8A29E]">
+      {children}
+    </ul>
+  ),
+  ol: ({ children, start }) => (
+    <ol
+      start={start}
+      className="my-2.5 list-decimal space-y-1.5 pl-5 text-[13px] leading-relaxed text-[#262626] marker:font-medium marker:text-[#78716C]"
+    >
+      {children}
+    </ol>
+  ),
+  li: ({ children }) => (
+    <li className="pl-1 text-[13px] leading-relaxed text-[#262626] [&>p]:inline [&>p]:mb-0">
+      {children}
+    </li>
+  ),
+  em: ({ children }) => (
+    <em className="italic text-[#4B5563] font-normal">{children}</em>
+  ),
+  blockquote: ({ children }) => (
+    <blockquote className="my-2.5 rounded-r-lg border-l-2 border-emerald-500 bg-emerald-50/45 py-1.5 pl-3 pr-2.5 text-[13px] leading-relaxed text-[#1F2937] [&>p]:mb-0">
+      {children}
+    </blockquote>
+  ),
+  hr: () => <hr className="my-3 border-[#EFECE5]" />,
+  a: ({ href, children }) => (
+    <a
+      href={href}
+      target={href?.startsWith("mailto:") ? undefined : "_blank"}
+      rel={href?.startsWith("mailto:") ? undefined : "noreferrer"}
+      className="break-words font-medium text-emerald-700 underline decoration-emerald-500/40 underline-offset-2 hover:text-emerald-800 hover:decoration-emerald-600"
+    >
+      {children}
+    </a>
+  ),
+  strong: ({ children }) => <strong className="font-semibold text-[#111111]">{children}</strong>,
+};
+
+const UNIFIED_CONTROLS = { table: false } as const;
+
+// ============================================================================
+// Unified Single Assistant Response Component
+// ============================================================================
+export interface AiUnifiedResponseProps {
+  messageId: string;
+  parts: UIMessage["parts"];
+  isStreaming?: boolean | undefined;
+  compact?: boolean | undefined;
+  copiedId?: string | null | undefined;
+  onCopy?: ((text: string, id: string) => void) | undefined;
+  currentSpeakingId?: string | null | undefined;
+  onToggleSpeak?: ((text: string, id: string) => void) | undefined;
+  feedback?: "up" | "down" | undefined;
+  onFeedback?: ((id: string, type: "up" | "down") => void) | undefined;
+  onRetry?: (() => void) | undefined;
+}
+
+export function AiUnifiedResponse({
+  messageId,
+  parts,
+  isStreaming = false,
+  compact = false,
+  copiedId,
+  onCopy,
+  currentSpeakingId,
+  onToggleSpeak,
+  feedback,
+  onFeedback,
+  onRetry,
+}: AiUnifiedResponseProps) {
+  const data = useMemo(() => extractUnifiedResponseData(parts), [parts]);
+
+  const hasSavedItems =
+    data.addedMembers.length > 0 ||
+    data.savedTasks.length > 0 ||
+    data.savedMeetings.length > 0 ||
+    data.savedCrmDeals.length > 0 ||
+    data.savedCrmCompanies.length > 0 ||
+    data.savedCrmContacts.length > 0 ||
+    data.savedCrmActivities.length > 0 ||
+    Boolean(data.seededSummary);
+
+  const hasProposals = data.proposals.length > 0;
+  const hasErrors = data.errors.length > 0;
+  const hasFallbackRead =
+    data.fallbackProjects.length > 0 ||
+    data.fallbackTaskIds.length > 0 ||
+    data.fallbackDeals.length > 0;
+
+  const shouldRenderProse = Boolean(data.displayText) && !data.suppressTextForStructuredMember;
+  const hasVisibleContent =
+    shouldRenderProse || hasSavedItems || hasProposals || hasErrors || hasFallbackRead;
+
+  const showToolbar = !isStreaming && (Boolean(data.copyText) || Boolean(onFeedback) || Boolean(onRetry));
+  const isSpeakingThis = currentSpeakingId === messageId;
+
+  if (isStreaming && !hasVisibleContent) {
+    return <AskivoLoadingIndicator compact={compact} />;
+  }
+
+  return (
+    <div
+      data-testid="ai-unified-response"
+      className={cn(
+        "group/assistant w-full animate-in fade-in duration-200 pl-2 sm:pl-2.5",
+        compact ? "max-w-full" : "max-w-3xl",
+      )}
+    >
+      {/* One Unified Response Container */}
+      <div className="w-full transition-colors py-0.5">
+        {/* Minimal Integrated Header */}
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <img
+              src={askivoMark}
+              alt="Askivo AI"
+              className="size-5.5 shrink-0 object-contain rounded-md"
+            />
+            <span className="text-xs font-semibold tracking-tight text-[#111111] dark:text-foreground">
+              Askivo AI
+            </span>
+            {isStreaming ? (
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-teal-700 dark:text-teal-400">
+                <span className="size-1.5 rounded-full bg-teal-500 animate-pulse" />
+                Updating…
+              </span>
+            ) : (
+              data.statusBadge && (
+                <span
+                  className={cn(
+                    "inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium",
+                    data.statusBadge.tone === "success" &&
+                      "border-emerald-200/80 bg-emerald-50 text-emerald-700",
+                    data.statusBadge.tone === "pending" &&
+                      "border-amber-200/80 bg-amber-50 text-amber-800",
+                    data.statusBadge.tone === "error" &&
+                      "border-rose-200/80 bg-rose-50 text-rose-700",
+                  )}
+                >
+                  {data.statusBadge.label}
+                </span>
+              )
+            )}
+          </div>
+        </div>
+
+        {/* Unified Content Flow */}
+        <div className="space-y-3">
+          {/* Main Unified Prose / Compact Tables / Lists */}
+          {shouldRenderProse && (
+            <div className="min-w-0 text-[13.5px] text-[#262626] [&_code]:rounded [&_code]:bg-[#F4F2ED] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[12px] [&_code]:text-[#1F2937] [&_pre]:my-2.5 [&_pre]:overflow-x-auto [&_pre]:rounded-xl [&_pre]:bg-[#18181B] [&_pre]:p-3.5 [&_pre]:text-xs [&_pre]:text-white [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_pre_code]:text-inherit">
+              <MessageResponse
+                components={UNIFIED_MARKDOWN_COMPONENTS}
+                controls={UNIFIED_CONTROLS}
+                isAnimating={isStreaming}
+              >
+                {data.displayText}
+              </MessageResponse>
+            </div>
+          )}
+
+          {/* Structured Action Outcomes (Members Added, Saved Tasks, Scheduled Meetings, CRM) */}
+          {hasSavedItems && (
+            <div
+              className={cn(
+                "space-y-2",
+                shouldRenderProse && "border-t border-[#F2EFE9] pt-2.5",
+              )}
+            >
+              {data.addedMembers.map((item, idx) => (
+                <AddedMemberSummary
+                  key={item.member.id ?? `member-${idx}`}
+                  member={item.member}
+                  inviteSent={item.inviteSent}
+                />
+              ))}
+
+              {data.savedTasks.length > 0 && (
+                <div className="space-y-1.5">
+                  {data.savedTasks.map((task) => (
+                    <SavedTaskCard key={task.id} task={task} />
+                  ))}
+                </div>
+              )}
+
+              {data.savedMeetings.map((ev) => (
+                <SavedMeetingCard key={ev.id} event={ev} />
+              ))}
+
+              {data.savedCrmDeals.map((deal) => (
+                <SavedCrmDealCard key={deal.id} deal={deal} />
+              ))}
+
+              {data.savedCrmCompanies.map((company) => (
+                <SavedCrmCompanyCard key={company.id} company={company} />
+              ))}
+
+              {data.savedCrmContacts.map((contact) => (
+                <SavedCrmContactCard key={contact.id} contact={contact} />
+              ))}
+
+              {data.savedCrmActivities.map((activity) => (
+                <SavedCrmActivityCard key={activity.id} activity={activity} />
+              ))}
+
+              {data.seededSummary && (
+                <div className="flex items-center gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/60 px-3 py-2 text-xs text-emerald-900">
+                  <CheckCircle2 className="size-3.5 shrink-0 text-emerald-600" />
+                  <span>
+                    {"deletedProjects" in data.seededSummary ? (
+                      <>
+                        Hardcoded demo data removed: {data.seededSummary.deletedProjects ?? 0} demo projects ·{" "}
+                        {data.seededSummary.deletedMembers ?? 0} demo members ·{" "}
+                        {data.seededSummary.deletedTasks ?? 0} demo tasks
+                        {Array.isArray(data.seededSummary.preservedProjects) && data.seededSummary.preservedProjects.length > 0
+                          ? ` (Preserved real projects: ${data.seededSummary.preservedProjects.join(", ")})`
+                          : " (Real projects preserved)"}
+                      </>
+                    ) : (
+                      <>
+                        Workspace updated: {data.seededSummary.createdMembers ?? 0} members ·{" "}
+                        {data.seededSummary.createdProjects ?? 0} projects ·{" "}
+                        {data.seededSummary.createdTasks ?? 0} tasks
+                        {data.seededSummary.emailsSent
+                          ? ` · ${data.seededSummary.emailsSent} invitations sent`
+                          : ""}
+                      </>
+                    )}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Interactive Proposals (Meeting, Bulk Changes, Project Plan, Onboarding) */}
+          {hasProposals && (
+            <div
+              className={cn(
+                "space-y-2.5",
+                (shouldRenderProse || hasSavedItems) && "border-t border-[#F2EFE9] pt-2.5",
+              )}
+            >
+              {data.proposals.map((prop) => {
+                if (prop.kind === "meeting") {
+                  return (
+                    <MeetingProposalCard
+                      key={prop.proposalId}
+                      proposalId={prop.proposalId}
+                      meeting={prop.meeting}
+                    />
+                  );
+                }
+                if (prop.kind === "bulk_changes") {
+                  return (
+                    <BulkChangesCard
+                      key={prop.proposalId}
+                      proposalId={prop.proposalId}
+                      changes={prop.changes}
+                    />
+                  );
+                }
+                if (prop.kind === "project_plan") {
+                  return (
+                    <PlanCard
+                      key={prop.proposalId}
+                      proposalId={prop.proposalId}
+                      plan={prop.plan}
+                    />
+                  );
+                }
+                return (
+                  <WorkspaceOnboardingCard
+                    key={prop.proposalId}
+                    proposalId={prop.proposalId}
+                    onboarding={prop.onboarding}
+                  />
+                );
+              })}
+            </div>
+          )}
+
+          {/* User-Friendly Error Callouts (Only for unresolved failures, never raw tool logs) */}
+          {hasErrors && (
+            <div className="space-y-1.5">
+              {data.errors.map((errMsg, idx) => (
+                <div
+                  key={idx}
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-rose-200/80 bg-rose-50/70 px-3 py-2 text-xs text-rose-800"
+                >
+                  <AlertCircle className="mt-0.5 size-3.5 shrink-0 text-rose-600" />
+                  <span className="leading-relaxed">{errMsg}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Graceful Read-Only Fallback (only if model returned no text at all) */}
+          {hasFallbackRead && (
+            <div className="space-y-2">
+              {data.fallbackProjects.length > 0 && (
+                <ProjectsMini items={data.fallbackProjects} />
+              )}
+              {data.fallbackTaskIds.length > 0 && <TaskRows ids={data.fallbackTaskIds} />}
+              {data.fallbackDeals.length > 0 && <CrmDealsMini deals={data.fallbackDeals} />}
+            </div>
+          )}
+        </div>
+
+        {/* Preserved Subtle Response Action Bar */}
+        {showToolbar && (
+          <div className="mt-3 flex items-center gap-1 border-t border-[#F4F1EA] pt-2">
+            {data.copyText && onCopy && (
+              <button
+                type="button"
+                onClick={() => onCopy(data.copyText, messageId)}
+                className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-[#6B6760] transition-colors hover:bg-[#FAF8F5] hover:text-[#111111] cursor-pointer"
+                title="Copy response"
+              >
+                {copiedId === messageId ? (
+                  <>
+                    <Check className="size-3 text-emerald-600" />
+                    <span className="font-medium text-emerald-700">Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="size-3" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
+            )}
+
+            {data.copyText && onToggleSpeak && (
+              <button
+                type="button"
+                onClick={() => onToggleSpeak(data.copyText, messageId)}
+                className={cn(
+                  "flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] transition-colors cursor-pointer",
+                  isSpeakingThis
+                    ? "bg-emerald-50 font-medium text-emerald-700"
+                    : "text-[#6B6760] hover:bg-[#FAF8F5] hover:text-[#111111]",
+                )}
+                title={isSpeakingThis ? "Stop speaking" : "Listen to response"}
+              >
+                <Volume2 className={cn("size-3", isSpeakingThis && "animate-pulse text-emerald-600")} />
+                <span>{isSpeakingThis ? "Speaking…" : "Listen"}</span>
+              </button>
+            )}
+
+            {onFeedback && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onFeedback(messageId, "up")}
+                  className={cn(
+                    "rounded-lg p-1.5 transition-colors cursor-pointer",
+                    feedback === "up"
+                      ? "bg-emerald-50 text-emerald-600"
+                      : "text-[#8A857B] hover:bg-[#FAF8F5] hover:text-[#111111]",
+                  )}
+                  title="Helpful"
+                  aria-label="Helpful"
+                >
+                  <ThumbsUp className={cn("size-3", feedback === "up" && "fill-emerald-600")} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onFeedback(messageId, "down")}
+                  className={cn(
+                    "rounded-lg p-1.5 transition-colors cursor-pointer",
+                    feedback === "down"
+                      ? "bg-amber-50 text-amber-600"
+                      : "text-[#8A857B] hover:bg-[#FAF8F5] hover:text-[#111111]",
+                  )}
+                  title="Not helpful"
+                  aria-label="Not helpful"
+                >
+                  <ThumbsDown className={cn("size-3", feedback === "down" && "fill-amber-600")} />
+                </button>
+              </>
+            )}
+
+            {onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="ml-0.5 flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-[#6B6760] transition-colors hover:bg-[#FAF8F5] hover:text-[#111111] cursor-pointer"
+                title="Regenerate answer"
+              >
+                <RotateCcw className="size-3" />
+                <span>Retry</span>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// Unified Loading Placeholder (Shown before first assistant stream chunk)
+// ============================================================================
+export function AskivoLoadingIndicator({ compact = false }: { compact?: boolean }) {
+  return (
+    <div
+      data-testid="ai-unified-loading"
+      className={cn("w-full animate-in fade-in duration-200 pl-2 sm:pl-2.5", compact ? "max-w-full" : "max-w-3xl")}
+    >
+      <div className="w-full py-1">
+        {/* Header with Askivo Logo & Title */}
+        <div className="flex items-center gap-2">
+          <img
+            src={askivoMark}
+            alt="Askivo AI"
+            className="size-6 shrink-0 object-contain rounded-md"
+          />
+          <span className="text-sm font-bold tracking-tight text-[#111111] dark:text-foreground">
+            Askivo AI
+          </span>
+        </div>
+
+        {/* Status Line with 3 Soft Teal Animated Dots */}
+        <div className="mt-2.5 flex items-center gap-2 text-xs font-normal text-[#374151] dark:text-[#D1D5DB]">
+          <span>Analyzing your workspace...</span>
+          <span className="inline-flex items-center gap-1.5 ml-0.5">
+            <span className="size-1.5 rounded-full bg-[#14b8a6] animate-pulse" />
+            <span className="size-1.5 rounded-full bg-[#14b8a6] animate-pulse [animation-delay:200ms]" />
+            <span className="size-1.5 rounded-full bg-[#14b8a6] animate-pulse [animation-delay:400ms]" />
+          </span>
+        </div>
+
+        {/* Two Soft Rounded Skeleton Placeholders */}
+        <div className="mt-3 space-y-2">
+          <div className="h-3.5 w-full max-w-[340px] rounded-full bg-[#EFECE5] dark:bg-muted/70 animate-pulse" />
+          <div className="h-3.5 w-[65%] max-w-[220px] rounded-full bg-[#EFECE5] dark:bg-muted/70 animate-pulse [animation-delay:150ms]" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function AiUnifiedLoading({ compact = false }: { compact?: boolean }) {
+  return <AskivoLoadingIndicator compact={compact} />;
+}

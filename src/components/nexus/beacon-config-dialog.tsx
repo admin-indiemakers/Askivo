@@ -53,7 +53,7 @@ export function BeaconConfigDialog({
         <DialogHeader>
           <DialogTitle>{connectionId ? "Edit Beacon project" : "Add Beacon project"}</DialogTitle>
           <DialogDescription>
-            Connect a hosted Beacon project to Nexus. Only Nexus admins can change this connection.
+            Connect a hosted Beacon project to Askivo. Only Askivo admins can change this connection.
           </DialogDescription>
         </DialogHeader>
         {settings.isPending ? (
@@ -65,7 +65,7 @@ export function BeaconConfigDialog({
               {settings.error.message.includes("database setup") && (
                 <div className="space-y-2">
                   <p className="text-sm text-muted-foreground">
-                    Run this setup once in the Nexus Supabase project’s SQL Editor, then retry. Your
+                    Run this setup once in the Askivo Supabase project’s SQL Editor, then retry. Your
                     API key is not included.
                   </p>
                   <Button
@@ -74,7 +74,7 @@ export function BeaconConfigDialog({
                       try {
                         await navigator.clipboard.writeText(beaconSetupSql);
                         toast.success(
-                          "Setup SQL copied. Paste it into the Nexus Supabase SQL Editor and run it.",
+                          "Setup SQL copied. Paste it into the Askivo Supabase SQL Editor and run it.",
                         );
                       } catch {
                         toast.error(
@@ -87,7 +87,7 @@ export function BeaconConfigDialog({
                   </Button>
                   <Button variant="outline" asChild>
                     <a href={nexusSqlEditorUrl()} target="_blank" rel="noopener noreferrer">
-                      Open Nexus SQL Editor
+                      Open Askivo SQL Editor
                     </a>
                   </Button>
                 </div>
@@ -188,14 +188,14 @@ function BeaconConfigForm({
             }
           />
           <p className="text-xs text-muted-foreground">
-            The key is encrypted before saving and is never displayed again. Nexus only reads Beacon
+            The key is encrypted before saving and is never displayed again. Askivo only reads Beacon
             data.
           </p>
         </div>
         <div className="space-y-2">
           <p className="text-sm font-medium">Who can view this project?</p>
           <p className="text-xs text-muted-foreground">
-            Nexus admins always have access. Select additional teammates who are authorized to see
+            Askivo admins always have access. Select additional teammates who are authorized to see
             this Beacon project.
           </p>
           <div className="max-h-44 space-y-2 overflow-y-auto rounded-md border p-3">

@@ -2,11 +2,16 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
   applyBulkProposal,
+  applyMeetingProposal,
   applyPlanProposal,
+  applyWorkspaceOnboarding,
+  cleanAndSeedCandidateProfiles,
   rejectProposal,
+  removeHardcodedWorkspaceData,
   resolveContext,
   type PlanInput,
 } from "@/lib/ai/workspace-ops";
+import { sendMeetingInviteEmail } from "@/lib/email.server";
 
 export const listThreads = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -82,6 +87,52 @@ export const confirmProjectPlan = createServerFn({ method: "POST" })
     ),
   );
 
+export const confirmMeetingProposal = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: { proposalId: string }) => d)
+  .handler(async ({ context, data }) =>
+    applyMeetingProposal(
+      await resolveContext(context.supabase, context.userId, null),
+      data.proposalId,
+    ),
+  );
+
+export const confirmWorkspaceOnboarding = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    (d: {
+      proposalId: string;
+      appUrl?: string | undefined;
+      cleanPreviousData?: boolean | undefined;
+    }) => d,
+  )
+  .handler(async ({ context, data }) =>
+    applyWorkspaceOnboarding(
+      await resolveContext(context.supabase, context.userId, null),
+      data.proposalId,
+      data.appUrl,
+      Boolean(data.cleanPreviousData),
+    ),
+  );
+
+export const cleanAndSeedWorkspace = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: { appUrl?: string | undefined }) => d)
+  .handler(async ({ context, data }) =>
+    cleanAndSeedCandidateProfiles(
+      await resolveContext(context.supabase, context.userId, null),
+      data.appUrl,
+    ),
+  );
+
+export const removeHardcodedData = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) =>
+    removeHardcodedWorkspaceData(
+      await resolveContext(context.supabase, context.userId, null),
+    ),
+  );
+
 export const cancelProposal = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: { proposalId: string }) => d)
@@ -115,4 +166,46 @@ export const getProposalStatus = createServerFn({ method: "GET" })
       status: r.status,
       resultJson: JSON.stringify(r.result ?? null),
     }));
+  });
+
+export const sendCalendarEventEmail = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: { eventId: string }) => d)
+  .handler(async ({ context, data }) => {
+    const { data: event, error: evErr } = await context.supabase
+      .from("calendar_events")
+      .select("*")
+      .eq("id", data.eventId)
+      .maybeSingle();
+
+    if (evErr || !event) return { ok: false, error: "Event not found" };
+
+    const { data: me } = await context.supabase
+      .from("members")
+      .select("name")
+      .eq("user_id", context.userId)
+      .maybeSingle();
+
+    const attendeeIds = event.attendee_ids ?? [];
+    const { data: memberRows } = attendeeIds.length
+      ? await context.supabase.from("members").select("id, name, email").in("id", attendeeIds)
+      : { data: [] };
+
+    const emailAttendees = (memberRows ?? []).map((m) => ({
+      id: m.id,
+      name: m.name,
+      email: m.email,
+    }));
+
+    return sendMeetingInviteEmail({
+      title: event.title,
+      description: event.description,
+      startTime: event.start_time,
+      endTime: event.end_time,
+      date: event.date,
+      location: event.location,
+      meetingUrl: event.meeting_url,
+      organizerName: me?.name || "NEXUS User",
+      attendees: emailAttendees,
+    });
   });

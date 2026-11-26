@@ -3,7 +3,24 @@ import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { AlertTriangle, Check, CheckCircle2, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Calendar,
+  Check,
+  CheckCircle2,
+  Clock,
+  Download,
+  ExternalLink,
+  FolderKanban,
+  ListTodo,
+  Mail,
+  Rocket,
+  Sparkles,
+  UserCheck,
+  Users,
+  Video,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,16 +40,23 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useStore } from "@/lib/store";
-import { memberById, projectById } from "@/lib/selectors";
+import { crmCompanyById, formatCrmCurrency, memberById, projectById } from "@/lib/selectors";
 import { canManage } from "@/lib/permissions";
 import {
   cancelProposal,
   confirmBulkChanges,
+  confirmMeetingProposal,
   confirmProjectPlan,
+  confirmWorkspaceOnboarding,
   getProposalStatus,
 } from "@/lib/ai.functions";
-import type { PlanInput } from "@/lib/ai/workspace-ops";
-import type { Task } from "@/lib/types";
+import type { PlanInput, WorkspaceOnboardingInput } from "@/lib/ai/workspace-ops";
+import type { CalendarEvent, Task } from "@/lib/types";
+import {
+  downloadIcsFile,
+  generateGoogleCalendarUrl,
+  generateOutlookCalendarUrl,
+} from "@/lib/calendar-links";
 import { DueLabel, MemberAvatar, PriorityPill, colorClass } from "./bits";
 import { cn } from "@/lib/utils";
 
@@ -78,20 +102,89 @@ export function SavedTaskCard({
   };
 }) {
   const { state, ui } = useStore();
+  const projectName = projectById(state, task.projectId)?.name;
+  const assigneeName = memberById(state, task.assigneeId)?.name ?? "Unassigned";
   return (
     <button
+      type="button"
       onClick={() => ui.setOpenTaskId(task.id)}
-      className="flex w-full items-center gap-2 rounded-xl border border-[#EAEAEA] bg-transparent px-3.5 py-2 text-left text-xs hover:bg-[#FAFAFA] transition-colors cursor-pointer"
+      className="flex w-full items-center gap-2.5 rounded-xl border border-[#EAE6DF] bg-[#FAF8F5]/70 px-3 py-2 text-left text-xs hover:bg-[#FAF8F5] transition-colors cursor-pointer"
     >
-      <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
+      <CheckCircle2 className="size-3.5 shrink-0 text-emerald-600" />
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium text-[#111111]">{task.title}</span>
-        <span className="text-[11px] text-[#777777]">
-          Saved · {projectById(state, task.projectId)?.name} ·{" "}
-          {memberById(state, task.assigneeId)?.name ?? "Unassigned"} · due {task.dueDate}
+        <span className="text-[11px] text-[#6B6760]">
+          Saved{projectName ? ` · ${projectName}` : ""} · {assigneeName} · due {task.dueDate}
         </span>
       </span>
     </button>
+  );
+}
+
+export function AddedMemberSummary({
+  member,
+  inviteSent = true,
+}: {
+  member: {
+    id?: string;
+    name: string;
+    email: string;
+    jobTitle?: string;
+    role?: string;
+    appRole?: string;
+  };
+  inviteSent?: boolean;
+}) {
+  const jobTitle = member.jobTitle || member.role || "Team Member";
+  const accessRole = member.appRole || "Member";
+
+  return (
+    <div className="rounded-xl border border-[#EAE6DF] bg-[#FAF8F5]/75 p-3 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#EFECE5]">
+        <div className="flex items-center gap-1.5">
+          <CheckCircle2 className="size-3.5 text-emerald-600 shrink-0" />
+          <span className="font-semibold text-[#111111]">Team Member Added</span>
+        </div>
+        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
+          Successfully added
+        </span>
+      </div>
+
+      <dl className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5">
+        <div className="flex items-baseline gap-1.5 min-w-0">
+          <dt className="text-[#78746D] shrink-0">Name:</dt>
+          <dd className="font-medium text-[#111111] truncate">{member.name}</dd>
+        </div>
+        <div className="flex items-baseline gap-1.5 min-w-0">
+          <dt className="text-[#78746D] shrink-0">Email:</dt>
+          <dd className="min-w-0 truncate">
+            <a
+              href={`mailto:${member.email}`}
+              className="font-medium text-emerald-700 hover:underline truncate"
+            >
+              {member.email}
+            </a>
+          </dd>
+        </div>
+        <div className="flex items-baseline gap-1.5 min-w-0">
+          <dt className="text-[#78746D] shrink-0">Role:</dt>
+          <dd className="font-medium text-[#111111] truncate">{jobTitle}</dd>
+        </div>
+        <div className="flex items-baseline gap-1.5 min-w-0">
+          <dt className="text-[#78746D] shrink-0">Workspace access:</dt>
+          <dd className="font-medium text-[#111111] truncate">{accessRole}</dd>
+        </div>
+      </dl>
+
+      {inviteSent && (
+        <div className="mt-2.5 pt-2 border-t border-[#EFECE5] flex items-center gap-1.5 text-[11px] text-[#5C5852]">
+          <Mail className="size-3 text-emerald-600 shrink-0" />
+          <span>
+            <strong className="font-medium text-[#111111]">Next step:</strong> Invitation email sent.
+          </span>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -151,9 +244,11 @@ export function BulkChangesCard({
     status.data?.result as { results?: { taskId: string; ok: boolean; error?: string }[] } | null
   )?.results;
   return (
-    <div className="rounded-xl border bg-background">
-      <p className="border-b px-3 py-2 text-xs font-semibold">{changes.length} proposed changes</p>
-      <ul className="divide-y text-xs">
+    <div className="rounded-xl border border-[#EAE6DF] bg-[#FAF8F5]/60 overflow-hidden">
+      <p className="border-b border-[#EFECE5] bg-[#FAF8F5] px-3 py-2 text-xs font-semibold text-[#111111]">
+        {changes.length} proposed changes
+      </p>
+      <ul className="divide-y divide-[#EFECE5] bg-white/80 text-xs">
         {changes.map((c) => {
           const r = results?.find((x) => x.taskId === c.taskId);
           const bits = [
@@ -348,7 +443,7 @@ export function PlanCard({ proposalId, plan: initial }: { proposalId: string; pl
           </p>
         ) : st === "failed" ? (
           <p className="px-1 text-xs text-destructive">
-            Creating this plan failed. Ask Nexus AI to try again.
+            Creating this plan failed. Ask Askivo AI to try again.
           </p>
         ) : !manager ? (
           <p className="px-1 text-xs text-muted-foreground">
@@ -426,6 +521,818 @@ export function ProjectsMini({
           </span>
         </Link>
       ))}
+    </div>
+  );
+}
+
+export function SavedCrmDealCard({
+  deal,
+}: {
+  deal: {
+    id: string;
+    title: string;
+    stage: string;
+    value: number;
+    currency?: string;
+    companyId?: string | null;
+    projectId?: string | null;
+  };
+}) {
+  const { state } = useStore();
+  const comp = crmCompanyById(state, deal.companyId);
+  const proj = projectById(state, deal.projectId);
+  return (
+    <Link
+      to="/sales/pipeline"
+      className="flex w-full items-center gap-2 rounded-xl border border-[#EAEAEA] bg-transparent px-3.5 py-2 text-left text-xs transition-colors hover:bg-[#FAFAFA]"
+    >
+      <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-medium text-[#111111]">{deal.title}</span>
+        <span className="text-[11px] text-[#777777]">
+          CRM Deal · {deal.stage.replace("_", " ")} ·{" "}
+          {formatCrmCurrency(deal.value, deal.currency ?? "INR")}
+          {comp ? ` · ${comp.name}` : ""}
+          {proj ? ` · ${proj.name}` : ""}
+        </span>
+      </span>
+    </Link>
+  );
+}
+
+export function SavedCrmCompanyCard({
+  company,
+}: {
+  company: { id: string; name: string; industry: string; onboardingStatus: string };
+}) {
+  return (
+    <Link
+      to="/sales/companies"
+      className="flex w-full items-center gap-2 rounded-xl border border-[#EAEAEA] bg-transparent px-3.5 py-2 text-left text-xs transition-colors hover:bg-[#FAFAFA]"
+    >
+      <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-medium text-[#111111]">{company.name}</span>
+        <span className="text-[11px] text-[#777777]">
+          CRM Company · {company.industry} · {company.onboardingStatus.replace("_", " ")}
+        </span>
+      </span>
+    </Link>
+  );
+}
+
+export function SavedCrmContactCard({
+  contact,
+}: {
+  contact: { id: string; name: string; designation?: string; email?: string };
+}) {
+  return (
+    <Link
+      to="/sales/contacts"
+      className="flex w-full items-center gap-2 rounded-xl border border-[#EAEAEA] bg-transparent px-3.5 py-2 text-left text-xs transition-colors hover:bg-[#FAFAFA]"
+    >
+      <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-medium text-[#111111]">{contact.name}</span>
+        <span className="text-[11px] text-[#777777]">
+          CRM Contact{contact.designation ? ` · ${contact.designation}` : ""}
+          {contact.email ? ` · ${contact.email}` : ""}
+        </span>
+      </span>
+    </Link>
+  );
+}
+
+export function SavedCrmActivityCard({
+  activity,
+}: {
+  activity: { id: string; title: string; type: string; completed?: boolean };
+}) {
+  return (
+    <Link
+      to="/sales/activities"
+      className="flex w-full items-center gap-2 rounded-xl border border-[#EAEAEA] bg-transparent px-3.5 py-2 text-left text-xs transition-colors hover:bg-[#FAFAFA]"
+    >
+      <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-medium text-[#111111]">{activity.title}</span>
+        <span className="text-[11px] text-[#777777]">
+          CRM {activity.type.replace("_", " ")} · {activity.completed ? "Completed" : "Open"}
+        </span>
+      </span>
+    </Link>
+  );
+}
+
+export function CrmDealsMini({
+  deals,
+}: {
+  deals: {
+    id: string;
+    title: string;
+    stage: string;
+    value: number;
+    currency?: string;
+    company?: string | null;
+  }[];
+}) {
+  if (!deals.length) return null;
+  return (
+    <div className="grid gap-1.5">
+      {deals.slice(0, 6).map((d) => (
+        <Link
+          key={d.id}
+          to="/sales/pipeline"
+          className="flex items-center justify-between rounded-lg border px-3 py-1.5 text-xs hover:bg-muted/50"
+        >
+          <span className="min-w-0 truncate font-medium">
+            {d.company ? `${d.company} · ` : ""}
+            {d.title}
+          </span>
+          <span className="shrink-0 pl-2 tabular-nums text-muted-foreground">
+            {d.stage.replace("_", " ")} · {formatCrmCurrency(d.value, d.currency ?? "INR")}
+          </span>
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+export function MeetingProposalCard({
+  proposalId,
+  meeting,
+}: {
+  proposalId: string;
+  meeting: {
+    title: string;
+    description?: string | null;
+    date: string;
+    startTime: string;
+    endTime: string;
+    attendeeIds: string[];
+    projectId?: string | null;
+    location?: string | null;
+    meetingUrl?: string | null;
+  };
+}) {
+  const { state, refresh } = useStore();
+  const qc = useQueryClient();
+  const status = useProposal(proposalId);
+  const confirm = useServerFn(confirmMeetingProposal);
+  const cancel = useServerFn(cancelProposal);
+  const [busy, setBusy] = useState(false);
+  const st = status.data?.status ?? "pending";
+
+  const seenNames = new Set<string>();
+  const attendees = meeting.attendeeIds
+    .map((id) => memberById(state, id))
+    .filter((m): m is NonNullable<typeof m> => {
+      if (!m) return false;
+      const key = m.name.trim().toLowerCase();
+      if (seenNames.has(key)) return false;
+      seenNames.add(key);
+      return true;
+    });
+
+  const formatMeetingTime = (startIso: string, endIso: string) => {
+    try {
+      const s = new Date(startIso);
+      const e = new Date(endIso);
+      const startStr = s.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      const endStr = e.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      return `${startStr} – ${endStr}`;
+    } catch {
+      return meeting.date;
+    }
+  };
+
+  const linkInput = {
+    title: meeting.title,
+    description: meeting.description ?? "",
+    startTime: meeting.startTime,
+    endTime: meeting.endTime,
+    location: meeting.location ?? "Virtual",
+    meetingUrl: meeting.meetingUrl ?? "",
+  };
+
+  const handleConfirm = async () => {
+    setBusy(true);
+    try {
+      const r = await confirm({ data: { proposalId } });
+      if (!r.ok) {
+        toast.error(r.error);
+      } else {
+        toast.success(`Meeting “${meeting.title}” scheduled on calendar!`);
+        await refresh();
+      }
+      await qc.invalidateQueries({ queryKey: ["proposal", proposalId] });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCancel = async () => {
+    setBusy(true);
+    try {
+      await cancel({ data: { proposalId } });
+      await qc.invalidateQueries({ queryKey: ["proposal", proposalId] });
+      toast.info("Meeting proposal cancelled.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (st === "applied") {
+    return (
+      <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs text-emerald-950">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="size-4 text-emerald-600" />
+            <span className="font-semibold">Scheduled on Calendar</span>
+          </div>
+          <span className="font-mono text-[11px] text-emerald-700">{meeting.date}</span>
+        </div>
+        <p className="mt-1 font-medium text-emerald-900">{meeting.title}</p>
+        <p className="mt-0.5 text-emerald-700/90">
+          {formatMeetingTime(meeting.startTime, meeting.endTime)}
+        </p>
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          {meeting.meetingUrl && (
+            <a
+              href={meeting.meetingUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 rounded-md bg-emerald-700 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-emerald-800"
+            >
+              <Video className="size-3" />
+              Join Video Call
+            </a>
+          )}
+          <a
+            href={generateGoogleCalendarUrl(linkInput)}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-white px-2 py-1 text-[11px] text-emerald-900 hover:bg-emerald-100/50"
+          >
+            Google Calendar
+          </a>
+          <button
+            type="button"
+            onClick={() => downloadIcsFile(linkInput)}
+            className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-white px-2 py-1 text-[11px] text-emerald-900 hover:bg-emerald-100/50"
+          >
+            <Download className="size-3" />
+            .ics invite
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (st === "rejected") {
+    return (
+      <div className="rounded-xl border border-muted bg-muted/30 p-3 text-xs text-muted-foreground">
+        Meeting proposal cancelled: “{meeting.title}” on {meeting.date}.
+      </div>
+    );
+  }
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-[#EAE6DF] bg-white">
+      <div className="border-b border-[#EFECE5] bg-[#FAF8F5] px-3.5 py-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="flex size-5.5 items-center justify-center rounded-md bg-emerald-50 text-emerald-700">
+              <Calendar className="size-3" />
+            </span>
+            <span className="text-xs font-semibold text-[#111111]">Meeting Proposal</span>
+          </div>
+          <span className="rounded-full bg-amber-50 border border-amber-200/80 px-2 py-0.5 text-[10px] font-medium text-amber-800">
+            Awaiting Confirmation
+          </span>
+        </div>
+      </div>
+
+      <div className="p-3 space-y-2.5">
+        <div>
+          <h4 className="text-sm font-semibold text-[#111111]">{meeting.title}</h4>
+          {meeting.description && (
+            <p className="mt-0.5 text-xs text-muted-foreground">{meeting.description}</p>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 text-xs">
+          <div className="flex items-center gap-1.5 rounded-lg border border-[#EAE5D9] bg-[#FAF8F5] p-2">
+            <Calendar className="size-3.5 text-muted-foreground shrink-0" />
+            <div className="min-w-0">
+              <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Date</p>
+              <p className="font-medium truncate">{meeting.date}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 rounded-lg border border-[#EAE5D9] bg-[#FAF8F5] p-2">
+            <Clock className="size-3.5 text-muted-foreground shrink-0" />
+            <div className="min-w-0">
+              <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Time</p>
+              <p className="font-medium truncate">
+                {formatMeetingTime(meeting.startTime, meeting.endTime)}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div className="mb-1.5 flex items-center justify-between text-xs">
+            <span className="text-muted-foreground flex items-center gap-1">
+              <Users className="size-3" />
+              Attendees ({attendees.length})
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {attendees.map((m) => (
+              <span
+                key={m.id}
+                className="inline-flex items-center gap-1 rounded-full border border-[#E6E2D8] bg-[#FAF8F5] px-2 py-0.5 text-[11px]"
+              >
+                <MemberAvatar member={m} size="xs" />
+                <span className="truncate max-w-28">{m.name}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {meeting.meetingUrl && (
+          <div className="flex items-center justify-between rounded-lg border border-[#EAE5D9] bg-[#FAF8F5] p-2 text-xs">
+            <div className="flex items-center gap-1.5 truncate">
+              <Video className="size-3.5 text-emerald-600 shrink-0" />
+              <span className="truncate text-muted-foreground">{meeting.meetingUrl}</span>
+            </div>
+            <a
+              href={meeting.meetingUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="ml-2 shrink-0 text-[11px] font-medium text-emerald-700 hover:underline inline-flex items-center gap-0.5"
+            >
+              Test link <ExternalLink className="size-2.5" />
+            </a>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
+          <span className="text-muted-foreground mr-1">1-click sync:</span>
+          <a
+            href={generateGoogleCalendarUrl(linkInput)}
+            target="_blank"
+            rel="noreferrer"
+            className="rounded border border-[#E4DEC9] bg-white px-2 py-0.5 text-muted-foreground hover:text-foreground"
+          >
+            Google Calendar
+          </a>
+          <a
+            href={generateOutlookCalendarUrl(linkInput)}
+            target="_blank"
+            rel="noreferrer"
+            className="rounded border border-[#E4DEC9] bg-white px-2 py-0.5 text-muted-foreground hover:text-foreground"
+          >
+            Outlook
+          </a>
+          <button
+            type="button"
+            onClick={() => downloadIcsFile(linkInput)}
+            className="inline-flex items-center gap-0.5 rounded border border-[#E4DEC9] bg-white px-2 py-0.5 text-muted-foreground hover:text-foreground"
+          >
+            <Download className="size-2.5" />
+            .ics
+          </button>
+        </div>
+
+        <div className="flex items-center justify-end gap-2 border-t border-[#EAE5D9] pt-3">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() => void handleCancel()}
+            className="h-8 text-xs"
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={busy}
+            onClick={() => void handleConfirm()}
+            className="h-8 gap-1.5 bg-primary text-primary-foreground text-xs font-medium"
+          >
+            <Check className="size-3.5" />
+            {busy ? "Scheduling…" : "Confirm & Schedule"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function SavedMeetingCard({ event }: { event: CalendarEvent }) {
+  const linkInput = {
+    title: event.title,
+    description: event.description,
+    startTime: event.startTime,
+    endTime: event.endTime,
+    location: event.location,
+    meetingUrl: event.meetingUrl,
+  };
+  return (
+    <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs text-emerald-950">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <CheckCircle2 className="size-4 text-emerald-600" />
+          <span className="font-semibold">Meeting Scheduled</span>
+        </div>
+        <span className="font-mono text-[11px] text-emerald-700">{event.date}</span>
+      </div>
+      <p className="mt-1 font-medium text-emerald-900">{event.title}</p>
+      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+        {event.meetingUrl && (
+          <a
+            href={event.meetingUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 rounded-md bg-emerald-700 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-emerald-800"
+          >
+            <Video className="size-3" />
+            Join Video Call
+          </a>
+        )}
+        <a
+          href={generateGoogleCalendarUrl(linkInput)}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-white px-2 py-1 text-[11px] text-emerald-900 hover:bg-emerald-100/50"
+        >
+          Google Calendar
+        </a>
+        <button
+          type="button"
+          onClick={() => downloadIcsFile(linkInput)}
+          className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-white px-2 py-1 text-[11px] text-emerald-900 hover:bg-emerald-100/50"
+        >
+          <Download className="size-3" />
+          .ics invite
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function WorkspaceOnboardingCard({
+  proposalId,
+  onboarding,
+}: {
+  proposalId: string;
+  onboarding: WorkspaceOnboardingInput;
+}) {
+  const { refresh } = useStore();
+  const qc = useQueryClient();
+  const status = useProposal(proposalId);
+  const confirm = useServerFn(confirmWorkspaceOnboarding);
+  const cancel = useServerFn(cancelProposal);
+  const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState<"members" | "projects" | "tasks">("members");
+  const [wipeOldData, setWipeOldData] = useState(true);
+
+  const st = status.data?.status ?? "pending";
+  const execResult =
+    st === "applied" && status.data?.result
+      ? (status.data.result as {
+          createdMembers?: number;
+          createdProjects?: number;
+          createdTasks?: number;
+          emailsSent?: number;
+        })
+      : null;
+
+  const onConfirm = async () => {
+    setBusy(true);
+    try {
+      const res = await confirm({
+        data: {
+          proposalId,
+          appUrl: typeof window !== "undefined" ? window.location.origin : undefined,
+          cleanPreviousData: wipeOldData,
+        },
+      });
+      if (!res.ok) {
+        toast.error(res.error ?? "Failed to launch workspace onboarding.");
+      } else {
+        toast.success(
+          wipeOldData
+            ? `Cleaned previous data & launched official workspace! Created ${res.result?.createdMembers ?? 0} members and sent ${res.result?.emailsSent ?? 0} invites.`
+            : `Workspace launched! Created ${res.result?.createdMembers ?? 0} members and sent ${res.result?.emailsSent ?? 0} invites.`,
+        );
+        await refresh();
+        await qc.invalidateQueries();
+      }
+    } catch (err: unknown) {
+      toast.error((err as Error)?.message ?? "An unexpected error occurred.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onCancel = async () => {
+    setBusy(true);
+    try {
+      await cancel({ data: { proposalId } });
+      toast.info("Onboarding proposal cancelled.");
+      await qc.invalidateQueries();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="rounded-xl border border-[#EAE6DF] bg-[#FAF8F5]/70 p-3.5 space-y-3">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-3">
+        <div className="flex items-center gap-2">
+          <div className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <Rocket className="size-4" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-primary">
+                AI Workspace Ingestion
+              </span>
+              <span
+                className={cn(
+                  "rounded-full px-2 py-0.5 text-[10px] font-medium capitalize",
+                  st === "pending" && "bg-amber-100 text-amber-800",
+                  st === "applied" && "bg-emerald-100 text-emerald-800",
+                  st === "rejected" && "bg-muted text-muted-foreground",
+                  st === "failed" && "bg-rose-100 text-rose-800",
+                )}
+              >
+                {st === "pending" ? "Ready to Launch" : st}
+              </span>
+            </div>
+            <h4 className="text-sm font-semibold text-foreground">
+              {onboarding.summary || "Team & Workspace Batch Onboarding"}
+            </h4>
+          </div>
+        </div>
+      </div>
+
+      {/* Metrics Row */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div className="rounded-xl border bg-white p-2.5 shadow-2xs">
+          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            <Users className="size-3.5 text-blue-600" />
+            <span>Members</span>
+          </div>
+          <p className="mt-1 text-base font-bold text-foreground">
+            {onboarding.members.length}
+          </p>
+        </div>
+        <div className="rounded-xl border bg-white p-2.5 shadow-2xs">
+          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            <FolderKanban className="size-3.5 text-violet-600" />
+            <span>Projects</span>
+          </div>
+          <p className="mt-1 text-base font-bold text-foreground">
+            {onboarding.projects.length}
+          </p>
+        </div>
+        <div className="rounded-xl border bg-white p-2.5 shadow-2xs">
+          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            <ListTodo className="size-3.5 text-amber-600" />
+            <span>Tasks & Duties</span>
+          </div>
+          <p className="mt-1 text-base font-bold text-foreground">
+            {onboarding.tasks.length}
+          </p>
+        </div>
+        <div className="rounded-xl border bg-white p-2.5 shadow-2xs">
+          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            <Mail className="size-3.5 text-emerald-600" />
+            <span>Invite Emails</span>
+          </div>
+          <p className="mt-1 text-base font-bold text-emerald-700">
+            {onboarding.members.filter((m) => m.email).length}
+          </p>
+        </div>
+      </div>
+
+      {/* Navigation Tabs */}
+      <div className="flex items-center gap-1 border-b border-border/40 pb-1">
+        <button
+          type="button"
+          onClick={() => setTab("members")}
+          className={cn(
+            "rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
+            tab === "members"
+              ? "bg-foreground text-background"
+              : "text-muted-foreground hover:bg-muted hover:text-foreground",
+          )}
+        >
+          Members ({onboarding.members.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("projects")}
+          className={cn(
+            "rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
+            tab === "projects"
+              ? "bg-foreground text-background"
+              : "text-muted-foreground hover:bg-muted hover:text-foreground",
+          )}
+        >
+          Projects ({onboarding.projects.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("tasks")}
+          className={cn(
+            "rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
+            tab === "tasks"
+              ? "bg-foreground text-background"
+              : "text-muted-foreground hover:bg-muted hover:text-foreground",
+          )}
+        >
+          Tasks ({onboarding.tasks.length})
+        </button>
+      </div>
+
+      {/* Tab Content */}
+      <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
+        {tab === "members" && (
+          <div className="space-y-1.5">
+            {onboarding.members.map((m, idx) => {
+              const initials =
+                m.name
+                  .split(/\s+/)
+                  .map((w) => w[0])
+                  .join("")
+                  .slice(0, 2)
+                  .toUpperCase() || "TM";
+              return (
+                <div
+                  key={idx}
+                  className="flex items-center justify-between rounded-xl border bg-white p-2.5 text-xs shadow-2xs"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary font-semibold text-[11px]">
+                      {initials}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-medium text-foreground truncate">{m.name}</span>
+                        <span className="rounded bg-muted px-1.5 py-0.2 text-[10px] text-muted-foreground shrink-0">
+                          {m.role}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-muted-foreground truncate">{m.email}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0 pl-2">
+                    <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5">
+                      <Mail className="size-2.5" />
+                      Auto-Invite
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {tab === "projects" && (
+          <div className="space-y-1.5">
+            {onboarding.projects.map((p, idx) => (
+              <div
+                key={idx}
+                className="rounded-xl border bg-white p-2.5 text-xs shadow-2xs space-y-1"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-foreground truncate">{p.name}</span>
+                  <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-muted-foreground shrink-0">
+                    {p.status || "active"}
+                  </span>
+                </div>
+                {p.description && (
+                  <p className="text-[11px] text-muted-foreground line-clamp-2">{p.description}</p>
+                )}
+                <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground pt-1 border-t border-border/30">
+                  {p.deadline && <span>Deadline: {p.deadline}</span>}
+                  {p.memberEmails && p.memberEmails.length > 0 && (
+                    <span>Assigned: {p.memberEmails.length} member(s)</span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {tab === "tasks" && (
+          <div className="space-y-1.5">
+            {onboarding.tasks.map((t, idx) => (
+              <div
+                key={idx}
+                className="flex items-center justify-between gap-2 rounded-xl border bg-white p-2.5 text-xs shadow-2xs"
+              >
+                <div className="min-w-0">
+                  <p className="font-medium text-foreground truncate">{t.title}</p>
+                  <div className="flex items-center gap-2 text-[10px] text-muted-foreground mt-0.5">
+                    {t.projectName && <span className="text-primary font-medium">{t.projectName}</span>}
+                    {t.assigneeEmail && <span>Assignee: {t.assigneeEmail}</span>}
+                    {t.dueDate && <span>Due: {t.dueDate}</span>}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase font-semibold text-muted-foreground">
+                    {t.priority || "med"}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Footer / Status */}
+      {(st === "pending" || st === "failed") && (
+        <div className="pt-2 border-t border-border/40 flex flex-col gap-2.5">
+          <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-foreground font-medium bg-muted/40 p-2 rounded-lg border border-border/60">
+            <input
+              type="checkbox"
+              checked={wipeOldData}
+              onChange={(e) => setWipeOldData(e.target.checked)}
+              className="size-3.5 rounded border-gray-300 text-primary focus:ring-primary accent-primary cursor-pointer"
+            />
+            <span className="text-muted-foreground text-[11px]">
+              🧹 Clean & remove all previous fake/demo data (projects, tasks, demo members) before saving
+            </span>
+          </label>
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5">
+            <p className="text-[11px] text-muted-foreground text-center sm:text-left">
+              {wipeOldData
+                ? "Cleans demo data, then creates candidate profiles & dispatches 1-click invitation emails."
+                : "Launches accounts, assigns tasks, and sends 1-click invitation emails."}
+            </p>
+            <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={onCancel}
+                className="h-8 text-xs cursor-pointer"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={busy}
+                onClick={onConfirm}
+                className="h-8 gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold cursor-pointer shadow-xs"
+              >
+                <Rocket className="size-3.5" />
+                {busy
+                  ? "Launching Workspace..."
+                  : wipeOldData
+                    ? "Clean & Launch Workspace"
+                    : st === "failed"
+                      ? "Retry & Launch Workspace"
+                      : "Confirm & Launch Workspace"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {st === "applied" && (
+        <div className="rounded-xl border border-emerald-300 bg-emerald-50/80 p-3 text-xs text-emerald-950 flex items-start gap-2.5">
+          <CheckCircle2 className="size-4 text-emerald-700 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-semibold text-emerald-900">Workspace Successfully Onboarded!</p>
+            <p className="text-[11px] text-emerald-800 mt-0.5">
+              All member profiles are created, projects & tasks are saved, and welcome invitations with direct sign-in links have been sent.
+              {execResult && (
+                <span className="block mt-1 font-mono text-[10px] text-emerald-700">
+                  {execResult.createdMembers ?? 0} members · {execResult.createdProjects ?? 0} projects · {execResult.createdTasks ?? 0} tasks · {execResult.emailsSent ?? 0} emails dispatched
+                </span>
+              )}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {st === "rejected" && (
+        <div className="rounded-xl border border-border/60 bg-muted/50 p-2.5 text-xs text-muted-foreground flex items-center gap-2">
+          <X className="size-4 text-muted-foreground" />
+          <span>This workspace onboarding proposal was cancelled.</span>
+        </div>
+      )}
     </div>
   );
 }

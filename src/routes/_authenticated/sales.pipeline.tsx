@@ -1,0 +1,347 @@
+import { useMemo, useState } from "react";
+import { createFileRoute } from "@tanstack/react-router";
+import { Check, Plus, Search } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { useActions, useStore } from "@/lib/store";
+import { canEditCrmDeal } from "@/lib/permissions";
+import { pageHead } from "@/lib/head";
+import {
+  crmCompanyById,
+  crmPipelineStats,
+  daysUntil,
+  filterCrmByProjectAndRange,
+  formatCrmCurrency,
+  memberById,
+  projectById,
+} from "@/lib/selectors";
+import {
+  CRM_PIPELINE_STAGES,
+  type CrmDeal,
+  type CrmDealKind,
+  type CrmDealStage,
+} from "@/lib/types";
+import { MemberAvatar, Panel, colorClass } from "@/components/nexus/bits";
+import { CrmKpiCard } from "@/components/nexus/crm-bits";
+import { DealDialog } from "@/components/nexus/crm-dialogs";
+import { useSalesCrmFilters } from "@/components/nexus/crm-shell";
+import { cn } from "@/lib/utils";
+
+export const Route = createFileRoute("/_authenticated/sales/pipeline")({
+  head: pageHead(
+    "Sales Pipeline",
+    "Manage leads, deals, stages, and pipeline value across projects.",
+  ),
+  component: SalesPipelinePage,
+});
+
+const STAGE_THEME: Record<
+  Exclude<CrmDealStage, "closed_lost">,
+  { col: string; header: string; accent: string }
+> = {
+  new_lead: {
+    col: "border-sky-200/80 bg-sky-50/75 dark:border-sky-900/60 dark:bg-sky-950/25",
+    header: "text-slate-900 dark:text-slate-100",
+    accent: "text-sky-600 dark:text-sky-400",
+  },
+  in_progress: {
+    col: "border-amber-200/80 bg-amber-50/70 dark:border-amber-900/60 dark:bg-amber-950/20",
+    header: "text-slate-900 dark:text-slate-100",
+    accent: "text-amber-600 dark:text-amber-400",
+  },
+  proposal: {
+    col: "border-violet-200/80 bg-violet-50/75 dark:border-violet-900/60 dark:bg-violet-950/25",
+    header: "text-slate-900 dark:text-slate-100",
+    accent: "text-violet-600 dark:text-violet-400",
+  },
+  closed_won: {
+    col: "border-emerald-200/80 bg-emerald-50/75 dark:border-emerald-900/60 dark:bg-emerald-950/25",
+    header: "text-slate-900 dark:text-slate-100",
+    accent: "text-emerald-600 dark:text-emerald-400",
+  },
+};
+
+export function SalesPipelinePage() {
+  const { state } = useStore();
+  const { updateCrmDeal } = useActions();
+  const { projectId, range } = useSalesCrmFilters();
+
+  const [q, setQ] = useState("");
+  const [kindFilter, setKindFilter] = useState("all");
+  const [assigneeFilter, setAssigneeFilter] = useState("all");
+  const [overStage, setOverStage] = useState<CrmDealStage | null>(null);
+  const [dialogState, setDialogState] = useState<{
+    open: boolean;
+    deal: CrmDeal | null;
+    stage: CrmDealStage;
+    kind: CrmDealKind;
+  }>({ open: false, deal: null, stage: "new_lead", kind: "deal" });
+
+  const scopedDeals = useMemo(
+    () => filterCrmByProjectAndRange(state.crmDeals, projectId, range),
+    [state.crmDeals, projectId, range],
+  );
+
+  const filteredDeals = useMemo(() => {
+    const query = q.trim().toLowerCase();
+    return scopedDeals.filter((d) => {
+      if (kindFilter !== "all" && d.kind !== kindFilter) return false;
+      if (assigneeFilter !== "all" && d.assigneeId !== assigneeFilter) return false;
+      if (!query) return true;
+      const compName = crmCompanyById(state, d.companyId)?.name.toLowerCase() ?? "";
+      const projName = projectById(state, d.projectId)?.name.toLowerCase() ?? "";
+      return (
+        d.title.toLowerCase().includes(query) ||
+        compName.includes(query) ||
+        projName.includes(query)
+      );
+    });
+  }, [scopedDeals, kindFilter, assigneeFilter, q, state]);
+
+  const kpis = useMemo(() => crmPipelineStats(scopedDeals), [scopedDeals]);
+
+  const openCreate = (stage: CrmDealStage, kind: CrmDealKind = "deal") => {
+    setDialogState({ open: true, deal: null, stage, kind });
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <CrmKpiCard
+          label="Total Deals"
+          value={kpis.totalDeals}
+          badge={kpis.wonDeals > 0 ? `${kpis.wonDeals} won` : undefined}
+        />
+        <CrmKpiCard label="Open Deals" value={kpis.openDeals} />
+        <CrmKpiCard label="Pipeline Value" value={formatCrmCurrency(kpis.pipelineValue)} />
+        <CrmKpiCard
+          label="Win Rate"
+          value={`${kpis.winRate}%`}
+          badge={kpis.wonValue > 0 ? formatCrmCurrency(kpis.wonValue) : undefined}
+        />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-52 flex-1 sm:max-w-xs">
+          <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            aria-label="Search deals"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search deals, companies, projects…"
+            className="h-9 bg-white pl-8 dark:bg-card"
+          />
+        </div>
+        <Select value={kindFilter} onValueChange={setKindFilter}>
+          <SelectTrigger className="h-9 w-36 bg-white dark:bg-card" aria-label="Filter record type">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Leads & Deals</SelectItem>
+            <SelectItem value="deal">Deals only</SelectItem>
+            <SelectItem value="lead">Leads only</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={assigneeFilter} onValueChange={setAssigneeFilter}>
+          <SelectTrigger className="h-9 w-40 bg-white dark:bg-card" aria-label="Filter owner">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Assignees</SelectItem>
+            {state.members.map((m) => (
+              <SelectItem key={m.id} value={m.id}>
+                {m.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <Panel className="overflow-hidden border-[#E8E3D8] bg-white p-3 dark:border-border dark:bg-card">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          {CRM_PIPELINE_STAGES.map((col) => {
+            const theme = STAGE_THEME[col.id];
+            const items = filteredDeals.filter((d) => d.stage === col.id);
+            const colTotal = items.reduce((sum, d) => sum + d.value, 0);
+            return (
+              <div
+                key={col.id}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setOverStage(col.id);
+                }}
+                onDragLeave={() => setOverStage(null)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setOverStage(null);
+                  const id = e.dataTransfer.getData("text/plain");
+                  const target = state.crmDeals.find((d) => d.id === id);
+                  if (!target || target.stage === col.id) return;
+                  if (!canEditCrmDeal(state.myRole, state.meId, target)) return;
+                  void updateCrmDeal(id, { stage: col.id }, `moved deal to ${col.label}:`);
+                }}
+                className={cn(
+                  "flex min-h-72 flex-col rounded-xl border p-2.5 transition-colors",
+                  theme.col,
+                  overStage === col.id && "ring-2 ring-emerald-500",
+                )}
+              >
+                <div className="mb-2.5 flex items-center justify-between px-1">
+                  <div className="min-w-0">
+                    <p className={cn("text-xs font-semibold", theme.header)}>
+                      {col.label}{" "}
+                      <span className="font-normal text-muted-foreground">({items.length})</span>
+                    </p>
+                    {colTotal > 0 && (
+                      <p className="text-[10px] text-muted-foreground">
+                        {formatCrmCurrency(colTotal)}
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`Add deal to ${col.label}`}
+                    onClick={() => openCreate(col.id, col.id === "new_lead" ? "lead" : "deal")}
+                    className={cn("rounded p-1 hover:bg-white/70", theme.accent)}
+                  >
+                    <Plus className="size-3.5" />
+                  </button>
+                </div>
+
+                <div className="flex flex-1 flex-col gap-2">
+                  {items.length === 0 ? (
+                    <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-black/10 p-4 text-center text-[11px] text-muted-foreground dark:border-white/10">
+                      No deals in {col.label}
+                    </div>
+                  ) : (
+                    items.map((d) => {
+                      const comp = crmCompanyById(state, d.companyId);
+                      const proj = projectById(state, d.projectId);
+                      const assignee = memberById(state, d.assigneeId);
+                      const delta = daysUntil(d.followUpDate);
+                      const dueText =
+                        delta === 0
+                          ? "Today"
+                          : delta > 0
+                            ? `${delta}d`
+                            : `${Math.abs(delta)}d late`;
+                      const canDrag = canEditCrmDeal(state.myRole, state.meId, d);
+                      return (
+                        <button
+                          key={d.id}
+                          type="button"
+                          draggable={canDrag}
+                          onDragStart={(e) => e.dataTransfer.setData("text/plain", d.id)}
+                          onClick={() =>
+                            setDialogState({
+                              open: true,
+                              deal: d,
+                              stage: d.stage,
+                              kind: d.kind,
+                            })
+                          }
+                          className={cn(
+                            "rounded-xl border border-[#E8E3D8]/90 bg-white p-3 text-left shadow-xs transition-all hover:shadow-md dark:border-border dark:bg-card",
+                            canDrag ? "cursor-grab active:cursor-grabbing" : "cursor-pointer",
+                          )}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-semibold text-foreground">
+                                {comp ? comp.name : d.title}
+                              </p>
+                              <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                                {comp ? d.title : d.kind === "lead" ? "New lead" : "Direct deal"}
+                              </p>
+                            </div>
+                            {d.stage === "closed_won" ? (
+                              <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400">
+                                <Check className="size-3" />
+                              </span>
+                            ) : d.kind === "lead" ? (
+                              <span className="shrink-0 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium text-sky-700 dark:bg-sky-950 dark:text-sky-300">
+                                Lead
+                              </span>
+                            ) : null}
+                          </div>
+
+                          <div className="mt-2.5 flex items-center justify-between gap-2">
+                            <span className="text-sm font-bold tabular-nums text-foreground">
+                              {formatCrmCurrency(d.value, d.currency)}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              {assignee && <MemberAvatar member={assignee} size="xs" />}
+                              <span
+                                className={cn(
+                                  "text-[11px] tabular-nums",
+                                  delta < 0 && d.stage !== "closed_won"
+                                    ? "font-medium text-destructive"
+                                    : "text-muted-foreground",
+                                )}
+                              >
+                                {dueText}
+                              </span>
+                            </div>
+                          </div>
+
+                          {proj && (
+                            <div className="mt-2 flex items-center gap-1.5 border-t border-[#F2EFE9] pt-2 text-[10px] text-muted-foreground dark:border-border">
+                              <span
+                                className={cn("size-1.5 rounded-full", colorClass(proj.color))}
+                              />
+                              <span className="truncate">{proj.name}</span>
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+
+                <div className="mt-2.5 flex gap-1.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => openCreate(col.id, "deal")}
+                    className="h-8 flex-1 text-xs text-muted-foreground hover:bg-white/80 hover:text-foreground"
+                  >
+                    <Plus className="size-3.5" />
+                    Add Deal
+                  </Button>
+                  {col.id === "new_lead" && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => openCreate("new_lead", "lead")}
+                      className="h-8 text-xs text-sky-700 hover:bg-white/80 dark:text-sky-300"
+                    >
+                      + Lead
+                    </Button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </Panel>
+
+      <DealDialog
+        open={dialogState.open}
+        onOpenChange={(open) => setDialogState((prev) => ({ ...prev, open }))}
+        deal={dialogState.deal}
+        defaultStage={dialogState.stage}
+        defaultKind={dialogState.kind}
+        defaultProjectId={projectId}
+      />
+    </div>
+  );
+}

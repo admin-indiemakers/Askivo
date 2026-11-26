@@ -185,9 +185,15 @@ export function AiLimitBar({ className }: { className?: string }) {
   );
 }
 
-/** Full modal dialog for entering custom API key, selecting model, and viewing/resetting limits */
-export function AiConfigDialog() {
-  const [open, setOpen] = useState(false);
+export interface AiConfigPanelProps {
+  embedded?: boolean;
+  onSaved?: () => void;
+  onReset?: () => void;
+  onCancel?: () => void;
+}
+
+/** Reusable panel for entering API key, selecting model, and viewing/resetting limits */
+export function AiConfigPanel({ embedded = false, onSaved, onReset, onCancel }: AiConfigPanelProps) {
   const { config, stats, isConnected, saveConfig, clearConfig, resetUsage } = useUserAiConfig();
 
   const [provider, setProvider] = useState<AiProvider>("openrouter");
@@ -202,7 +208,7 @@ export function AiConfigDialog() {
   const [testingKey, setTestingKey] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
 
-  // Sync state when modal opens or config updates
+  // Sync state when config updates
   useEffect(() => {
     if (config) {
       setProvider(config.provider || "openrouter");
@@ -225,14 +231,7 @@ export function AiConfigDialog() {
       setDailyLimit(50);
     }
     setTestResult(null);
-  }, [config, open]);
-
-  // Listen to open event
-  useEffect(() => {
-    const handleOpen = () => setOpen(true);
-    window.addEventListener("open-nexus-ai-config", handleOpen);
-    return () => window.removeEventListener("open-nexus-ai-config", handleOpen);
-  }, []);
+  }, [config]);
 
   // Filter models by provider
   const filteredModels = AVAILABLE_MODELS.filter((m) => m.provider === provider);
@@ -361,7 +360,7 @@ export function AiConfigDialog() {
     });
 
     toast.success(`Connected successfully to ${providerNames[provider]}!`);
-    setOpen(false);
+    onSaved?.();
   };
 
   const handleReset = () => {
@@ -369,10 +368,365 @@ export function AiConfigDialog() {
     setProviderKeys({ openrouter: "", gemini: "", openai: "" });
     setTestResult(null);
     toast.success("AI configuration and limits reset successfully.");
-    setOpen(false);
+    onReset?.();
   };
 
   const selectedModelInfo = AVAILABLE_MODELS.find((m) => m.id === model) || filteredModels[0];
+
+  const content = (
+    <div className="space-y-4 py-1 text-sm min-w-0 max-w-full">
+      {/* Provider Selection */}
+      <div className="space-y-1.5">
+        <Label className="text-xs">AI Provider</Label>
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => handleProviderChange("openrouter")}
+            className={cn(
+              "flex items-center justify-center gap-1.5 rounded-lg border p-2 text-xs font-medium transition-colors cursor-pointer",
+              provider === "openrouter"
+                ? "border-primary bg-primary/10 text-primary font-semibold ring-1 ring-primary"
+                : "hover:bg-muted text-muted-foreground",
+            )}
+          >
+            <Sparkles className="size-3.5 text-indigo-500" />
+            <span>OpenRouter</span>
+            <span className="rounded bg-emerald-500/15 px-1 py-0.2 text-[9px] font-bold text-emerald-600">
+              Free
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleProviderChange("gemini")}
+            className={cn(
+              "flex items-center justify-center gap-1.5 rounded-lg border p-2 text-xs font-medium transition-colors cursor-pointer",
+              provider === "gemini"
+                ? "border-primary bg-primary/10 text-primary font-semibold ring-1 ring-primary"
+                : "hover:bg-muted text-muted-foreground",
+            )}
+          >
+            <Zap className="size-3.5 text-amber-500" />
+            <span>Gemini</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleProviderChange("openai")}
+            className={cn(
+              "flex items-center justify-center gap-1.5 rounded-lg border p-2 text-xs font-medium transition-colors cursor-pointer",
+              provider === "openai"
+                ? "border-primary bg-primary/10 text-primary font-semibold ring-1 ring-primary"
+                : "hover:bg-muted text-muted-foreground",
+            )}
+          >
+            <Sparkles className="size-3.5" />
+            <span>OpenAI</span>
+          </button>
+        </div>
+      </div>
+
+      {/* API Key Input */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between">
+          <Label className="text-xs">
+            {provider === "openrouter"
+              ? "OpenRouter API Key"
+              : provider === "gemini"
+                ? "Gemini API Key"
+                : "OpenAI API Key"}
+          </Label>
+          {provider === "openrouter" ? (
+            <a
+              href="https://openrouter.ai/keys"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-1 text-[11px] text-primary hover:underline font-medium"
+            >
+              Get free OpenRouter key <ExternalLink className="size-2.5" />
+            </a>
+          ) : provider === "gemini" ? (
+            <a
+              href="https://aistudio.google.com/app/apikey"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-1 text-[11px] text-primary hover:underline"
+            >
+              Get free Gemini key <ExternalLink className="size-2.5" />
+            </a>
+          ) : (
+            <a
+              href="https://platform.openai.com/api-keys"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-1 text-[11px] text-primary hover:underline"
+            >
+              Get OpenAI key <ExternalLink className="size-2.5" />
+            </a>
+          )}
+        </div>
+        <div className="flex gap-2 items-center">
+          <div className="relative flex-1 min-w-0">
+            <Input
+              type={showKey ? "text" : "password"}
+              placeholder={
+                provider === "openrouter"
+                  ? "sk-or-v1-..."
+                  : provider === "gemini"
+                    ? "AIzaSy... or AQ.Ab8..."
+                    : "sk-proj-..."
+              }
+              value={providerKeys[provider] || ""}
+              onChange={(e) => handleKeyChange(e.target.value)}
+              className="pr-10 font-mono text-xs w-full min-w-0"
+            />
+            <button
+              type="button"
+              onClick={() => setShowKey(!showKey)}
+              className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground cursor-pointer"
+              aria-label={showKey ? "Hide key" : "Show key"}
+            >
+              {showKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+            </button>
+          </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleTestKey}
+            disabled={testingKey || !(providerKeys[provider] || "").trim()}
+            className="shrink-0 text-xs gap-1.5 h-9 px-3 cursor-pointer"
+          >
+            {testingKey ? (
+              <>
+                <Loader2 className="size-3.5 animate-spin" />
+                <span>Testing…</span>
+              </>
+            ) : (
+              <>
+                <Zap className="size-3.5 text-amber-500" />
+                <span>Test Key</span>
+              </>
+            )}
+          </Button>
+        </div>
+
+        {/* Test result feedback banner */}
+        {testResult && (
+          <div
+            className={cn(
+              "p-2.5 rounded-lg border text-xs flex items-start gap-2 animate-in fade-in",
+              testResult.ok
+                ? "bg-emerald-50/80 border-emerald-200 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300"
+                : "bg-red-50/80 border-red-200 text-red-800 dark:bg-red-950/40 dark:border-red-800 dark:text-red-300",
+            )}
+          >
+            {testResult.ok ? (
+              <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+            ) : (
+              <AlertCircle className="size-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+            )}
+            <div className="flex-1 leading-relaxed">{testResult.message}</div>
+          </div>
+        )}
+
+        <p className="text-[11px] text-muted-foreground">
+          {provider === "openrouter"
+            ? "OpenRouter keys start with 'sk-or-v1-' and are 73 characters long. Check with 'Test Key' to ensure it is valid."
+            : provider === "gemini"
+              ? "Your Google Gemini API key is saved only for Gemini and used securely in your browser."
+              : "Your OpenAI API key is saved only for OpenAI requests."}
+        </p>
+      </div>
+
+      {/* Model Selection */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between">
+          <Label className="text-xs">Available Model</Label>
+          {provider === "openrouter" && (
+            <span className="text-[10px] font-semibold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+              Includes Free Models (:free)
+            </span>
+          )}
+        </div>
+        <Select value={model} onValueChange={setModel}>
+          <SelectTrigger className="h-9 text-xs min-w-0 w-full overflow-hidden text-left">
+            <SelectValue placeholder="Select a model">
+              {selectedModelInfo ? (
+                <span className="flex items-center gap-1.5 truncate">
+                  <span className="font-medium text-foreground truncate">
+                    {selectedModelInfo.name}
+                  </span>
+                  {selectedModelInfo.isFree && (
+                    <span className="rounded bg-emerald-500/15 px-1 py-0.2 text-[9px] font-bold text-emerald-600 shrink-0">
+                      FREE
+                    </span>
+                  )}
+                </span>
+              ) : null}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent className="max-w-[calc(100vw-2rem)] sm:max-w-md">
+            {filteredModels.map((m) => (
+              <SelectItem key={m.id} value={m.id} className="text-xs py-2">
+                <div className="flex flex-col gap-0.5 max-w-full">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-medium text-foreground">{m.name}</span>
+                    {m.isFree && (
+                      <span className="rounded bg-emerald-500/15 px-1 py-0.2 text-[9px] font-bold text-emerald-600">
+                        FREE
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[10px] text-muted-foreground whitespace-normal line-clamp-2">
+                    {m.description} · Limit: {m.rpmLimit} RPM
+                  </span>
+                </div>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      {/* Personal Limit & Usage Section */}
+      <div className="rounded-lg border bg-muted/40 p-3 space-y-2.5">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-foreground">
+            Your Personal Limits & Quota
+          </span>
+          <button
+            type="button"
+            onClick={resetUsage}
+            className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer"
+            title="Reset usage counter"
+          >
+            <RotateCcw className="size-3" />
+            <span>Reset counter</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 text-xs">
+          <div className="rounded-md border bg-background/80 p-2">
+            <div className="text-[11px] text-muted-foreground">Rate Limit (Rolling 60s)</div>
+            <div className="mt-0.5 text-sm font-semibold">
+              {stats.rpmCount} / {selectedModelInfo?.rpmLimit ?? 15}{" "}
+              <span className="text-[11px] font-normal text-muted-foreground">RPM</span>
+            </div>
+            <div className="mt-1 h-1 w-full rounded-full bg-muted overflow-hidden">
+              <div
+                className={cn(
+                  "h-full rounded-full",
+                  stats.rpmPercent >= 80
+                    ? "bg-destructive"
+                    : stats.rpmPercent >= 50
+                      ? "bg-amber-500"
+                      : "bg-emerald-500",
+                )}
+                style={{ width: `${stats.rpmPercent}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="rounded-md border bg-background/80 p-2">
+            <div className="text-[11px] text-muted-foreground">Used Today</div>
+            <div className="mt-0.5 text-sm font-semibold">
+              {stats.dailyCount} / {dailyLimit}{" "}
+              <span className="text-[11px] font-normal text-muted-foreground">Requests</span>
+            </div>
+            <div className="mt-1 h-1 w-full rounded-full bg-muted overflow-hidden">
+              <div
+                className={cn(
+                  "h-full rounded-full",
+                  stats.dailyPercent >= 80
+                    ? "bg-destructive"
+                    : stats.dailyPercent >= 50
+                      ? "bg-amber-500"
+                      : "bg-emerald-500",
+                )}
+                style={{ width: `${stats.dailyPercent}%` }}
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-1">
+          <Label className="text-[11px] text-muted-foreground">
+            Personal daily safety cap (requests / day)
+          </Label>
+          <Input
+            type="number"
+            min={5}
+            max={1500}
+            value={dailyLimit}
+            onChange={(e) => setDailyLimit(Number(e.target.value))}
+            className="h-8 text-xs w-32"
+          />
+        </div>
+
+        <p className="text-[10px] text-muted-foreground">
+          {provider === "openrouter"
+            ? "Tip: OpenRouter free models have an approximate 20 requests/minute limit with no credit card required."
+            : provider === "gemini"
+              ? "Tip: The free Gemini tier allows up to 15 requests/minute. Space your messages 4-5 seconds apart to prevent 429 errors."
+              : "Tip: OpenAI requests use your standard OpenAI platform pay-as-you-go quota."}
+        </p>
+      </div>
+
+      {/* Action Footer */}
+      <div className={cn(
+        "flex items-center justify-between pt-3",
+        embedded ? "border-t mt-4" : "sm:justify-between"
+      )}>
+        {isConnected ? (
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            onClick={handleReset}
+            className="gap-1.5 text-xs cursor-pointer"
+          >
+            <RotateCcw className="size-3.5" />
+            <span>Reset & Disconnect</span>
+          </Button>
+        ) : (
+          <div />
+        )}
+
+        <div className="flex items-center gap-2">
+          {!embedded && onCancel && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onCancel}
+              className="text-xs cursor-pointer"
+            >
+              Cancel
+            </Button>
+          )}
+          <Button type="button" size="sm" onClick={handleSave} className="gap-1.5 text-xs cursor-pointer">
+            <CheckCircle2 className="size-3.5" />
+            <span>Save & Connect</span>
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return content;
+}
+
+/** Full modal dialog for entering custom API key, selecting model, and viewing/resetting limits */
+export function AiConfigDialog() {
+  const [open, setOpen] = useState(false);
+
+  // Listen to open event
+  useEffect(() => {
+    const handleOpen = () => setOpen(true);
+    window.addEventListener("open-nexus-ai-config", handleOpen);
+    return () => window.removeEventListener("open-nexus-ai-config", handleOpen);
+  }, []);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -391,338 +745,11 @@ export function AiConfigDialog() {
           </div>
         </DialogHeader>
 
-        <div className="space-y-4 py-1 text-sm min-w-0 max-w-full">
-          {/* Provider Selection */}
-          <div className="space-y-1.5">
-            <Label className="text-xs">AI Provider</Label>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => handleProviderChange("openrouter")}
-                className={cn(
-                  "flex items-center justify-center gap-1.5 rounded-lg border p-2 text-xs font-medium transition-colors",
-                  provider === "openrouter"
-                    ? "border-primary bg-primary/10 text-primary font-semibold ring-1 ring-primary"
-                    : "hover:bg-muted text-muted-foreground",
-                )}
-              >
-                <Sparkles className="size-3.5 text-indigo-500" />
-                <span>OpenRouter</span>
-                <span className="rounded bg-emerald-500/15 px-1 py-0.2 text-[9px] font-bold text-emerald-600">
-                  Free
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleProviderChange("gemini")}
-                className={cn(
-                  "flex items-center justify-center gap-1.5 rounded-lg border p-2 text-xs font-medium transition-colors",
-                  provider === "gemini"
-                    ? "border-primary bg-primary/10 text-primary font-semibold ring-1 ring-primary"
-                    : "hover:bg-muted text-muted-foreground",
-                )}
-              >
-                <Zap className="size-3.5 text-amber-500" />
-                <span>Gemini</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleProviderChange("openai")}
-                className={cn(
-                  "flex items-center justify-center gap-1.5 rounded-lg border p-2 text-xs font-medium transition-colors",
-                  provider === "openai"
-                    ? "border-primary bg-primary/10 text-primary font-semibold ring-1 ring-primary"
-                    : "hover:bg-muted text-muted-foreground",
-                )}
-              >
-                <Sparkles className="size-3.5" />
-                <span>OpenAI</span>
-              </button>
-            </div>
-          </div>
-
-          {/* API Key Input */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <Label className="text-xs">
-                {provider === "openrouter"
-                  ? "OpenRouter API Key"
-                  : provider === "gemini"
-                    ? "Gemini API Key"
-                    : "OpenAI API Key"}
-              </Label>
-              {provider === "openrouter" ? (
-                <a
-                  href="https://openrouter.ai/keys"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-1 text-[11px] text-primary hover:underline font-medium"
-                >
-                  Get free OpenRouter key <ExternalLink className="size-2.5" />
-                </a>
-              ) : provider === "gemini" ? (
-                <a
-                  href="https://aistudio.google.com/app/apikey"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-1 text-[11px] text-primary hover:underline"
-                >
-                  Get free Gemini key <ExternalLink className="size-2.5" />
-                </a>
-              ) : (
-                <a
-                  href="https://platform.openai.com/api-keys"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-1 text-[11px] text-primary hover:underline"
-                >
-                  Get OpenAI key <ExternalLink className="size-2.5" />
-                </a>
-              )}
-            </div>
-            <div className="flex gap-2 items-center">
-              <div className="relative flex-1 min-w-0">
-                <Input
-                  type={showKey ? "text" : "password"}
-                  placeholder={
-                    provider === "openrouter"
-                      ? "sk-or-v1-..."
-                      : provider === "gemini"
-                        ? "AIzaSy... or AQ.Ab8..."
-                        : "sk-proj-..."
-                  }
-                  value={providerKeys[provider] || ""}
-                  onChange={(e) => handleKeyChange(e.target.value)}
-                  className="pr-10 font-mono text-xs w-full min-w-0"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowKey(!showKey)}
-                  className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground cursor-pointer"
-                  aria-label={showKey ? "Hide key" : "Show key"}
-                >
-                  {showKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                </button>
-              </div>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleTestKey}
-                disabled={testingKey || !(providerKeys[provider] || "").trim()}
-                className="shrink-0 text-xs gap-1.5 h-9 px-3 cursor-pointer"
-              >
-                {testingKey ? (
-                  <>
-                    <Loader2 className="size-3.5 animate-spin" />
-                    <span>Testing…</span>
-                  </>
-                ) : (
-                  <>
-                    <Zap className="size-3.5 text-amber-500" />
-                    <span>Test Key</span>
-                  </>
-                )}
-              </Button>
-            </div>
-
-            {/* Test result feedback banner */}
-            {testResult && (
-              <div
-                className={cn(
-                  "p-2.5 rounded-lg border text-xs flex items-start gap-2 animate-in fade-in",
-                  testResult.ok
-                    ? "bg-emerald-50/80 border-emerald-200 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300"
-                    : "bg-red-50/80 border-red-200 text-red-800 dark:bg-red-950/40 dark:border-red-800 dark:text-red-300",
-                )}
-              >
-                {testResult.ok ? (
-                  <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                ) : (
-                  <AlertCircle className="size-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
-                )}
-                <div className="flex-1 leading-relaxed">{testResult.message}</div>
-              </div>
-            )}
-
-            <p className="text-[11px] text-muted-foreground">
-              {provider === "openrouter"
-                ? "OpenRouter keys start with 'sk-or-v1-' and are 73 characters long. Check with 'Test Key' to ensure it is valid."
-                : provider === "gemini"
-                  ? "Your Google Gemini API key is saved only for Gemini and used securely in your browser."
-                  : "Your OpenAI API key is saved only for OpenAI requests."}
-            </p>
-          </div>
-
-          {/* Model Selection */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <Label className="text-xs">Available Model</Label>
-              {provider === "openrouter" && (
-                <span className="text-[10px] font-semibold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-                  Includes Free Models (:free)
-                </span>
-              )}
-            </div>
-            <Select value={model} onValueChange={setModel}>
-              <SelectTrigger className="h-9 text-xs min-w-0 w-full overflow-hidden text-left">
-                <SelectValue placeholder="Select a model">
-                  {selectedModelInfo ? (
-                    <span className="flex items-center gap-1.5 truncate">
-                      <span className="font-medium text-foreground truncate">
-                        {selectedModelInfo.name}
-                      </span>
-                      {selectedModelInfo.isFree && (
-                        <span className="rounded bg-emerald-500/15 px-1 py-0.2 text-[9px] font-bold text-emerald-600 shrink-0">
-                          FREE
-                        </span>
-                      )}
-                    </span>
-                  ) : null}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent className="max-w-[calc(100vw-2rem)] sm:max-w-md">
-                {filteredModels.map((m) => (
-                  <SelectItem key={m.id} value={m.id} className="text-xs py-2">
-                    <div className="flex flex-col gap-0.5 max-w-full">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-medium text-foreground">{m.name}</span>
-                        {m.isFree && (
-                          <span className="rounded bg-emerald-500/15 px-1 py-0.2 text-[9px] font-bold text-emerald-600">
-                            FREE
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-[10px] text-muted-foreground whitespace-normal line-clamp-2">
-                        {m.description} · Limit: {m.rpmLimit} RPM
-                      </span>
-                    </div>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* Person Limit & Usage Section */}
-          <div className="rounded-lg border bg-muted/40 p-3 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-foreground">
-                Your Personal Limits & Quota
-              </span>
-              <button
-                type="button"
-                onClick={resetUsage}
-                className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
-                title="Reset usage counter"
-              >
-                <RotateCcw className="size-3" />
-                <span>Reset counter</span>
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <div className="rounded-md border bg-background/80 p-2">
-                <div className="text-[11px] text-muted-foreground">Rate Limit (Rolling 60s)</div>
-                <div className="mt-0.5 text-sm font-semibold">
-                  {stats.rpmCount} / {selectedModelInfo?.rpmLimit ?? 15}{" "}
-                  <span className="text-[11px] font-normal text-muted-foreground">RPM</span>
-                </div>
-                <div className="mt-1 h-1 w-full rounded-full bg-muted overflow-hidden">
-                  <div
-                    className={cn(
-                      "h-full rounded-full",
-                      stats.rpmPercent >= 80
-                        ? "bg-destructive"
-                        : stats.rpmPercent >= 50
-                          ? "bg-amber-500"
-                          : "bg-emerald-500",
-                    )}
-                    style={{ width: `${stats.rpmPercent}%` }}
-                  />
-                </div>
-              </div>
-
-              <div className="rounded-md border bg-background/80 p-2">
-                <div className="text-[11px] text-muted-foreground">Used Today</div>
-                <div className="mt-0.5 text-sm font-semibold">
-                  {stats.dailyCount} / {dailyLimit}{" "}
-                  <span className="text-[11px] font-normal text-muted-foreground">Requests</span>
-                </div>
-                <div className="mt-1 h-1 w-full rounded-full bg-muted overflow-hidden">
-                  <div
-                    className={cn(
-                      "h-full rounded-full",
-                      stats.dailyPercent >= 80
-                        ? "bg-destructive"
-                        : stats.dailyPercent >= 50
-                          ? "bg-amber-500"
-                          : "bg-emerald-500",
-                    )}
-                    style={{ width: `${stats.dailyPercent}%` }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <Label className="text-[11px] text-muted-foreground">
-                Personal daily safety cap (requests / day)
-              </Label>
-              <Input
-                type="number"
-                min={5}
-                max={1500}
-                value={dailyLimit}
-                onChange={(e) => setDailyLimit(Number(e.target.value))}
-                className="h-8 text-xs w-32"
-              />
-            </div>
-
-            <p className="text-[10px] text-muted-foreground">
-              {provider === "openrouter"
-                ? "Tip: OpenRouter free models have an approximate 20 requests/minute limit with no credit card required."
-                : provider === "gemini"
-                  ? "Tip: The free Gemini tier allows up to 15 requests/minute. Space your messages 4-5 seconds apart to prevent 429 errors."
-                  : "Tip: OpenAI requests use your standard OpenAI platform pay-as-you-go quota."}
-            </p>
-          </div>
-        </div>
-
-        <DialogFooter className="flex items-center justify-between sm:justify-between">
-          {isConnected ? (
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              onClick={handleReset}
-              className="gap-1.5 text-xs"
-            >
-              <RotateCcw className="size-3.5" />
-              <span>Reset & Disconnect</span>
-            </Button>
-          ) : (
-            <div />
-          )}
-
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setOpen(false)}
-              className="text-xs"
-            >
-              Cancel
-            </Button>
-            <Button type="button" size="sm" onClick={handleSave} className="gap-1.5 text-xs">
-              <CheckCircle2 className="size-3.5" />
-              <span>Save & Connect</span>
-            </Button>
-          </div>
-        </DialogFooter>
+        <AiConfigPanel
+          onSaved={() => setOpen(false)}
+          onReset={() => setOpen(false)}
+          onCancel={() => setOpen(false)}
+        />
       </DialogContent>
     </Dialog>
   );

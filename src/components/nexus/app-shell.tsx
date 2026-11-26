@@ -5,6 +5,8 @@ import {
   AudioLines,
   Bell,
   Bot,
+  Briefcase,
+  Building2,
   Calendar,
   ChevronsUpDown,
   FileText,
@@ -23,13 +25,16 @@ import {
   Search,
   Settings,
   Star,
+  StickyNote,
   Clock,
+  TrendingUp,
   Users,
   BarChart3,
   LogOut,
-  Hexagon,
   RadioTower,
+  ChevronDown,
 } from "lucide-react";
+import askivoMark from "@/assets/askivo-mark.png";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -40,6 +45,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   CommandDialog,
   CommandEmpty,
@@ -61,6 +67,7 @@ import { TaskDrawer } from "./task-drawer";
 import { CreateProjectDialog, CreateTaskDialog } from "./dialogs";
 import { AiConfigHeaderButton, AiConfigDialog } from "./ai-config-dialog";
 import { VoiceAgent } from "./voice-agent";
+import { useUserAiConfig } from "@/lib/ai/user-ai-config";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -68,17 +75,27 @@ const NAV = [
   { to: "/ai", label: "AI Assistant", icon: Bot },
   { to: "/tasks", label: "My Tasks", icon: ListChecks },
   { to: "/projects", label: "Projects", icon: FolderKanban },
+  { to: "/sales", label: "Sales CRM", icon: Briefcase },
   { to: "/beacon", label: "Beacon", icon: RadioTower },
   { to: "/team", label: "Team", icon: Users },
   { to: "/calendar", label: "Calendar", icon: Calendar },
   { to: "/timeline", label: "Timeline", icon: GanttChart },
   { to: "/reports", label: "Reports & Analytics", icon: BarChart3 },
   { to: "/documents", label: "Documents", icon: FileText },
+  { to: "/notes", label: "Notes", icon: StickyNote },
   { to: "/notifications", label: "Notifications", icon: Bell },
   { to: "/settings", label: "Settings", icon: Settings },
 ] as const;
 
-function SidebarNav({ collapsed, onNavigate }: { collapsed?: boolean; onNavigate?: () => void }) {
+function SidebarNav({
+  collapsed,
+  onNavigate,
+  onSearch,
+}: {
+  collapsed?: boolean;
+  onNavigate?: () => void;
+  onSearch?: () => void;
+}) {
   const { state, ui } = useStore();
   const path = useRouterState({ select: (r) => r.location.pathname });
   const me = memberById(state, state.meId);
@@ -95,6 +112,37 @@ function SidebarNav({ collapsed, onNavigate }: { collapsed?: boolean; onNavigate
   const recent = state.projects.slice(3, 6);
   const isActive = (to: string) => (to === "/" ? path === "/" : path.startsWith(to));
 
+  const [favsOpen, setFavsOpen] = useState(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("askivo_sidebar_favs_open");
+      return saved !== null ? saved === "true" : true;
+    }
+    return true;
+  });
+  const [recentOpen, setRecentOpen] = useState(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("askivo_sidebar_recent_open");
+      return saved !== null ? saved === "true" : true;
+    }
+    return true;
+  });
+
+  const toggleFavs = () => {
+    setFavsOpen((prev) => {
+      const next = !prev;
+      localStorage.setItem("askivo_sidebar_favs_open", String(next));
+      return next;
+    });
+  };
+
+  const toggleRecent = () => {
+    setRecentOpen((prev) => {
+      const next = !prev;
+      localStorage.setItem("askivo_sidebar_recent_open", String(next));
+      return next;
+    });
+  };
+
   return (
     <div className="flex h-full flex-col select-none bg-[#FAF8F5]">
       {/* Workspace Branding / Switcher */}
@@ -108,14 +156,16 @@ function SidebarNav({ collapsed, onNavigate }: { collapsed?: boolean; onNavigate
               collapsed && "flex-none p-1",
             )}
           >
-            <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#111111] text-white">
-              <Hexagon className="size-4 stroke-[2.5]" />
-            </span>
+            <img
+              src={askivoMark}
+              alt="Askivo"
+              className="size-7 rounded-lg object-contain"
+            />
             {!collapsed && (
               <>
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-bold tracking-tight text-[#111111]">
-                    NEXUS
+                    ASKIVO
                   </span>
                   <span className="block truncate text-[11px] text-[#777777]">
                     Acme Inc. workspace
@@ -160,12 +210,49 @@ function SidebarNav({ collapsed, onNavigate }: { collapsed?: boolean; onNavigate
               <FolderKanban className="size-4 mr-2" />
               New project
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => toast.info("Document editing is coming soon.")}>
+            <DropdownMenuItem
+              onClick={() => void navigate({ to: "/notes", search: { create: true } })}
+            >
+              <StickyNote className="size-4 mr-2" />
+              New note
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => void navigate({ to: "/documents", search: { action: "new" } })}
+            >
               <FileText className="size-4 mr-2" />
               New document
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+      </div>
+
+      {/* Search Bar beneath "+ New" button */}
+      <div className={cn("px-3 pb-2", collapsed && "px-2")}>
+        <button
+          type="button"
+          onClick={() => {
+            onNavigate?.();
+            onSearch?.();
+          }}
+          className={cn(
+            "flex h-9 w-full items-center gap-2 rounded-lg border border-[#DDD7CB] dark:border-border bg-white dark:bg-card hover:bg-[#F2EFE9] dark:hover:bg-muted/50 px-2.5 text-xs text-muted-foreground shadow-2xs transition-all cursor-pointer group",
+            collapsed && "justify-center px-0 size-9",
+          )}
+          title={collapsed ? "Search projects, tasks, people… (⌘K)" : undefined}
+          aria-label="Search projects, tasks, people"
+        >
+          <Search className="size-3.5 shrink-0 text-[#777777] group-hover:text-[#111111] transition-colors" />
+          {!collapsed && (
+            <>
+              <span className="flex-1 text-left font-normal truncate text-[11px] text-[#666666] group-hover:text-[#111111] transition-colors">
+                Search projects, tasks…
+              </span>
+              <kbd className="rounded border border-[#DDD7CB] bg-[#FAF8F5] dark:bg-background px-1.5 py-0.2 text-[9px] font-medium text-[#777777]">
+                ⌘K
+              </kbd>
+            </>
+          )}
+        </button>
       </div>
 
       {/* Main Nav Items */}
@@ -202,58 +289,171 @@ function SidebarNav({ collapsed, onNavigate }: { collapsed?: boolean; onNavigate
           );
         })}
 
-        {/* Favorites */}
+        {/* Favorites Drawer */}
         {!collapsed && favs.length > 0 && (
-          <div className="pt-4">
-            <p className="flex items-center gap-1.5 px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#888888]">
-              <Star className="size-3" />
-              <span>Favorites</span>
-            </p>
-            {favs.map((p) => (
-              <Link
-                key={p.id}
-                to="/projects/$projectId"
-                params={{ projectId: p.id }}
-                onClick={onNavigate}
-                className={cn(
-                  "flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs transition-colors",
-                  path === `/projects/${p.id}`
-                    ? "bg-[#F0F1F3] font-semibold text-[#111111]"
-                    : "text-[#666666] hover:bg-[#F8F9FA] hover:text-[#111111]",
-                )}
+          <Collapsible open={favsOpen} onOpenChange={toggleFavs} className="pt-3">
+            <CollapsibleTrigger asChild>
+              <button
+                type="button"
+                className="group flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wider text-[#777777] hover:bg-[#EFECE5] hover:text-[#111111] transition-colors cursor-pointer select-none"
               >
-                <span className={cn("size-2 rounded-full shrink-0", colorClass(p.color))} />
-                <span className="truncate">{p.name}</span>
-              </Link>
-            ))}
-          </div>
+                <span className="flex items-center gap-1.5">
+                  <Star className="size-3 text-[#888888] group-hover:text-amber-500 transition-colors" />
+                  <span>Favorites</span>
+                  <span className="ml-1 rounded-full bg-[#E5E0D5] dark:bg-muted px-1.5 py-0.2 text-[9px] font-bold text-[#666666]">
+                    {favs.length}
+                  </span>
+                </span>
+                <ChevronDown
+                  className={cn(
+                    "size-3.5 text-[#888888] transition-transform duration-200",
+                    !favsOpen && "-rotate-90",
+                  )}
+                />
+              </button>
+            </CollapsibleTrigger>
+            <CollapsibleContent className="space-y-0.5 pt-0.5 overflow-hidden transition-all">
+              {favs.map((p) => (
+                <Link
+                  key={p.id}
+                  to="/projects/$projectId"
+                  params={{ projectId: p.id }}
+                  onClick={onNavigate}
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-lg pl-5 pr-2.5 py-1.5 text-xs transition-colors",
+                    path === `/projects/${p.id}`
+                      ? "bg-[#EAE5D9] font-semibold text-[#111111]"
+                      : "text-[#666666] hover:bg-[#F2EFE9] hover:text-[#111111]",
+                  )}
+                >
+                  <span className={cn("size-2 rounded-full shrink-0", colorClass(p.color))} />
+                  <span className="truncate">{p.name}</span>
+                </Link>
+              ))}
+            </CollapsibleContent>
+          </Collapsible>
         )}
 
-        {/* Recent Projects */}
+        {/* Recent Projects Drawer */}
         {!collapsed && recent.length > 0 && (
-          <div className="pt-3">
-            <p className="flex items-center gap-1.5 px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#888888]">
-              <Clock className="size-3" />
-              <span>Recent Projects</span>
-            </p>
-            {recent.map((p) => (
-              <Link
-                key={p.id}
-                to="/projects/$projectId"
-                params={{ projectId: p.id }}
-                onClick={onNavigate}
-                className={cn(
-                  "flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs transition-colors",
-                  path === `/projects/${p.id}`
-                    ? "bg-[#EAE5D9] font-semibold text-[#111111]"
-                    : "text-[#666666] hover:bg-[#F2EFE9] hover:text-[#111111]",
-                )}
+          <Collapsible open={recentOpen} onOpenChange={toggleRecent} className="pt-2">
+            <CollapsibleTrigger asChild>
+              <button
+                type="button"
+                className="group flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wider text-[#777777] hover:bg-[#EFECE5] hover:text-[#111111] transition-colors cursor-pointer select-none"
               >
-                <span className={cn("size-2 rounded-full shrink-0", colorClass(p.color))} />
-                <span className="truncate">{p.name}</span>
-              </Link>
-            ))}
-          </div>
+                <span className="flex items-center gap-1.5">
+                  <Clock className="size-3 text-[#888888] group-hover:text-primary transition-colors" />
+                  <span>Recent Projects</span>
+                  <span className="ml-1 rounded-full bg-[#E5E0D5] dark:bg-muted px-1.5 py-0.2 text-[9px] font-bold text-[#666666]">
+                    {recent.length}
+                  </span>
+                </span>
+                <ChevronDown
+                  className={cn(
+                    "size-3.5 text-[#888888] transition-transform duration-200",
+                    !recentOpen && "-rotate-90",
+                  )}
+                />
+              </button>
+            </CollapsibleTrigger>
+            <CollapsibleContent className="space-y-0.5 pt-0.5 overflow-hidden transition-all">
+              {recent.map((p) => (
+                <Link
+                  key={p.id}
+                  to="/projects/$projectId"
+                  params={{ projectId: p.id }}
+                  onClick={onNavigate}
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-lg pl-5 pr-2.5 py-1.5 text-xs transition-colors",
+                    path === `/projects/${p.id}`
+                      ? "bg-[#EAE5D9] font-semibold text-[#111111]"
+                      : "text-[#666666] hover:bg-[#F2EFE9] hover:text-[#111111]",
+                  )}
+                >
+                  <span className={cn("size-2 rounded-full shrink-0", colorClass(p.color))} />
+                  <span className="truncate">{p.name}</span>
+                </Link>
+              ))}
+            </CollapsibleContent>
+          </Collapsible>
+        )}
+
+        {/* Collapsed Compact Mode Drawers */}
+        {collapsed && favs.length > 0 && (
+          <Popover>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className="flex size-8 mx-auto items-center justify-center rounded-lg text-[#777777] hover:bg-[#F2EFE9] hover:text-[#111111] transition-colors cursor-pointer mt-2"
+                title={`Favorites (${favs.length})`}
+                aria-label="Favorites drawer"
+              >
+                <Star className="size-4" />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent side="right" align="start" className="w-56 p-1.5 bg-[#FAF8F5] border-[#E8E3D8]">
+              <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#888888] flex items-center gap-1.5">
+                <Star className="size-3 text-amber-500" />
+                <span>Favorites</span>
+              </p>
+              {favs.map((p) => (
+                <Link
+                  key={p.id}
+                  to="/projects/$projectId"
+                  params={{ projectId: p.id }}
+                  onClick={onNavigate}
+                  className={cn(
+                    "flex items-center gap-2 rounded-md px-2 py-1.5 text-xs transition-colors",
+                    path === `/projects/${p.id}`
+                      ? "bg-[#EAE5D9] font-semibold text-[#111111]"
+                      : "text-[#666666] hover:bg-[#F2EFE9] hover:text-[#111111]",
+                  )}
+                >
+                  <span className={cn("size-2 rounded-full shrink-0", colorClass(p.color))} />
+                  <span className="truncate">{p.name}</span>
+                </Link>
+              ))}
+            </PopoverContent>
+          </Popover>
+        )}
+
+        {collapsed && recent.length > 0 && (
+          <Popover>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className="flex size-8 mx-auto items-center justify-center rounded-lg text-[#777777] hover:bg-[#F2EFE9] hover:text-[#111111] transition-colors cursor-pointer mt-1"
+                title={`Recent Projects (${recent.length})`}
+                aria-label="Recent projects drawer"
+              >
+                <Clock className="size-4" />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent side="right" align="start" className="w-56 p-1.5 bg-[#FAF8F5] border-[#E8E3D8]">
+              <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#888888] flex items-center gap-1.5">
+                <Clock className="size-3 text-primary" />
+                <span>Recent Projects</span>
+              </p>
+              {recent.map((p) => (
+                <Link
+                  key={p.id}
+                  to="/projects/$projectId"
+                  params={{ projectId: p.id }}
+                  onClick={onNavigate}
+                  className={cn(
+                    "flex items-center gap-2 rounded-md px-2 py-1.5 text-xs transition-colors",
+                    path === `/projects/${p.id}`
+                      ? "bg-[#EAE5D9] font-semibold text-[#111111]"
+                      : "text-[#666666] hover:bg-[#F2EFE9] hover:text-[#111111]",
+                  )}
+                >
+                  <span className={cn("size-2 rounded-full shrink-0", colorClass(p.color))} />
+                  <span className="truncate">{p.name}</span>
+                </Link>
+              ))}
+            </PopoverContent>
+          </Popover>
         )}
       </nav>
 
@@ -353,14 +553,77 @@ export function GlobalSearch({ open, setOpen }: { open: boolean; setOpen: (v: bo
           {state.docs.map((d) => (
             <CommandItem
               key={d.id}
-              value={`doc ${d.title}`}
-              onSelect={() => go(() => navigate({ to: "/documents" }))}
+              value={`doc ${d.title} ${d.fileName ?? ""}`}
+              onSelect={() => go(() => navigate({ to: "/documents", search: { docId: d.id } }))}
             >
               <FileText className="size-4" />
               {d.title}
             </CommandItem>
           ))}
         </CommandGroup>
+        {state.crmDeals.length > 0 && (
+          <CommandGroup heading="Sales Deals">
+            {state.crmDeals.map((d) => (
+              <CommandItem
+                key={d.id}
+                value={`deal ${d.title}`}
+                onSelect={() => go(() => navigate({ to: "/sales/pipeline" }))}
+              >
+                <TrendingUp className="size-4" />
+                {d.title}
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+        {state.crmCompanies.length > 0 && (
+          <CommandGroup heading="CRM Companies">
+            {state.crmCompanies.map((c) => (
+              <CommandItem
+                key={c.id}
+                value={`company ${c.name} ${c.industry}`}
+                onSelect={() => go(() => navigate({ to: "/sales/companies" }))}
+              >
+                <Building2 className="size-4" />
+                {c.name}
+                <span className="ml-auto text-xs text-muted-foreground">{c.industry}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+        {state.notes.length > 0 && (
+          <CommandGroup heading="Private Notes">
+            {state.notes
+              .filter((n) => !state.userId || !n.userId || n.userId === state.userId)
+              .map((n) => (
+                <CommandItem
+                  key={n.id}
+                  value={`note ${n.title} ${n.folder} ${n.tags.join(" ")}`}
+                  onSelect={() => go(() => navigate({ to: "/notes", search: { noteId: n.id } }))}
+                >
+                  <StickyNote className="size-4" />
+                  {n.title || "Untitled note"}
+                  <span className="ml-auto text-xs text-muted-foreground">{n.folder}</span>
+                </CommandItem>
+              ))}
+          </CommandGroup>
+        )}
+        {state.crmContacts.length > 0 && (
+          <CommandGroup heading="CRM Contacts">
+            {state.crmContacts.map((c) => (
+              <CommandItem
+                key={c.id}
+                value={`contact ${c.name} ${c.email}`}
+                onSelect={() => go(() => navigate({ to: "/sales/contacts" }))}
+              >
+                <Users className="size-4" />
+                {c.name}
+                {c.designation && (
+                  <span className="ml-auto text-xs text-muted-foreground">{c.designation}</span>
+                )}
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
       </CommandList>
     </CommandDialog>
   );
@@ -429,6 +692,7 @@ export function NotificationBell() {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { ui } = useStore();
+  const { isConnected: isAiConnected } = useUserAiConfig();
   const navigate = useNavigate();
   const [mobileAi, setMobileAi] = useState(false);
   const [search, setSearch] = useState(false);
@@ -508,8 +772,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const showAiDock = wide && ui.aiOpen && !isAiPage;
 
   return (
-    <div className="h-screen w-full overflow-hidden bg-white dark:bg-background p-3 sm:p-3.5 text-[#111111]">
-      <div className="flex h-full w-full overflow-hidden rounded-[28px] md:rounded-[32px] border border-[#DDD7CB] dark:border-border bg-[#FAF8F5] dark:bg-card text-[#111111] font-sans antialiased shadow-[0_14px_45px_-10px_rgba(0,0,0,0.13),0_6px_18px_-2px_rgba(0,0,0,0.06),0_1px_3px_rgba(0,0,0,0.05)]">
+    <div className="h-screen w-full overflow-hidden bg-white dark:bg-background p-3 sm:p-3.5 text-[#111111] flex gap-3 sm:gap-3.5">
+      {/* 1. Main Dashboard Container (Sidebar + Main Workspace) */}
+      <div className="flex-1 flex h-full min-w-0 overflow-hidden rounded-[28px] md:rounded-[32px] border border-[#DDD7CB] dark:border-border bg-[#FAF8F5] dark:bg-card text-[#111111] font-sans antialiased shadow-[0_14px_45px_-10px_rgba(0,0,0,0.13),0_6px_18px_-2px_rgba(0,0,0,0.06),0_1px_3px_rgba(0,0,0,0.05)]">
         {/* Persistent Left Sidebar (Desktop) */}
         <aside
           className={cn(
@@ -517,7 +782,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             ui.sidebarOpen ? "w-[275px]" : "w-0 -ml-[275px] overflow-hidden border-none",
           )}
         >
-          <SidebarNav />
+          <SidebarNav onSearch={() => setSearch(true)} />
         </aside>
 
         {/* Mobile Navigation Drawer */}
@@ -527,7 +792,13 @@ export function AppShell({ children }: { children: ReactNode }) {
             className="w-[280px] max-w-[80vw] bg-[#FAF8F5] p-0 text-[#111111] border-r border-[#E8E3D8]"
           >
             <SheetTitle className="sr-only">Navigation</SheetTitle>
-            <SidebarNav onNavigate={() => ui.setMobileNav(false)} />
+            <SidebarNav
+              onNavigate={() => ui.setMobileNav(false)}
+              onSearch={() => {
+                ui.setMobileNav(false);
+                setSearch(true);
+              }}
+            />
           </SheetContent>
         </Sheet>
 
@@ -539,75 +810,17 @@ export function AppShell({ children }: { children: ReactNode }) {
           ) : (
             /* Regular Workspace Pages */
             <>
-              <header className="flex h-14 shrink-0 items-center gap-2 border-b border-[#E8E3D8] dark:border-border bg-white dark:bg-card px-3 md:px-5 z-10">
+              {/* Mobile-only Header for Navigation Trigger */}
+              <header className="md:hidden flex h-12 shrink-0 items-center px-4 z-10 bg-transparent">
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="size-8 md:hidden text-[#777777] hover:text-[#111111] hover:bg-[#EFECE5]"
+                  className="size-8 text-[#777777] hover:text-[#111111] hover:bg-[#EFECE5]"
                   aria-label="Open navigation"
                   onClick={() => ui.setMobileNav(true)}
                 >
                   <Menu className="size-4" />
                 </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="hidden size-8 md:inline-flex text-[#777777] hover:text-[#111111] hover:bg-[#EFECE5]"
-                  aria-label="Toggle sidebar"
-                  onClick={() => ui.setSidebarOpen((v) => !v)}
-                >
-                  {ui.sidebarOpen ? (
-                    <PanelLeftClose className="size-4" />
-                  ) : (
-                    <PanelLeftOpen className="size-4" />
-                  )}
-                </Button>
-                <button
-                  onClick={() => setSearch(true)}
-                  className="flex h-8 max-w-md flex-1 items-center gap-2 rounded-full border border-[#E8E3D8] dark:border-border bg-white dark:bg-background hover:bg-[#F5F3EE] px-3.5 text-xs text-muted-foreground transition-colors cursor-pointer"
-                >
-                  <Search className="size-3.5" />
-                  <span className="flex-1 text-left">Search projects, tasks, people…</span>
-                  <kbd className="hidden rounded border border-[#E8E3D8] bg-[#FAF8F5] dark:bg-background px-1.5 text-[10px] font-medium sm:inline">
-                    ⌘K
-                  </kbd>
-                </button>
-                <div className="ml-auto flex items-center gap-2">
-                  <AiConfigHeaderButton />
-                  <NotificationBell />
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-7.5 rounded-full text-xs gap-1.5 border-[#E8E3D8] dark:border-border bg-white dark:bg-card hover:bg-[#F5F3EE] text-[#111111] dark:text-foreground"
-                    onClick={() => setVoice(true)}
-                    aria-label="Talk to Voice Assistant"
-                  >
-                    <AudioLines className="size-3.5 text-primary" />
-                    <span className="hidden sm:inline">Voice</span>
-                  </Button>
-                  {!showAiDock && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-7.5 rounded-full text-xs gap-1.5 border-[#E8E3D8] dark:border-border bg-white dark:bg-card hover:bg-[#F5F3EE] text-[#111111] dark:text-foreground"
-                      onClick={() => (wide ? ui.setAiOpen(true) : setMobileAi(true))}
-                    >
-                      <Bot className="size-3.5 text-primary" />
-                      <span className="hidden sm:inline">Nexus AI</span>
-                    </Button>
-                  )}
-                  {showAiDock && (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-8 text-[#777777] hover:text-[#111111] hover:bg-[#EFECE5]"
-                      aria-label="Hide assistant"
-                      onClick={() => ui.setAiOpen(false)}
-                    >
-                      <PanelRightOpen className="size-4" />
-                    </Button>
-                  )}
-                </div>
               </header>
 
               <main className="flex-1 overflow-y-auto bg-white dark:bg-background no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
@@ -616,43 +829,47 @@ export function AppShell({ children }: { children: ReactNode }) {
             </>
           )}
         </div>
-
-        {/* Companion AI Dock on right if opened on non-AI pages (Resizable) */}
-        {showAiDock && (
-          <div
-            style={{ width: `${aiDockWidth}px` }}
-            className={cn(
-              "relative shrink-0 border-l border-[#E8E3D8] dark:border-border bg-[#FAF8F5] flex flex-col transition-none",
-              isResizingAi && "select-none",
-            )}
-          >
-            {/* Draggable resize handle */}
-            <div
-              role="separator"
-              aria-orientation="vertical"
-              aria-label="Resize AI assistant panel"
-              className={cn(
-                "group absolute -left-1.5 top-0 bottom-0 w-3 cursor-col-resize z-30 flex items-center justify-center transition-colors",
-                isResizingAi ? "cursor-col-resize" : "",
-              )}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                resizeStartXRef.current = e.clientX;
-                resizeStartWidthRef.current = aiDockWidth;
-                setIsResizingAi(true);
-              }}
-            >
-              <div
-                className={cn(
-                  "w-1 h-8 rounded-full bg-[#DDD7CB] dark:bg-muted-foreground/30 group-hover:bg-primary transition-colors",
-                  isResizingAi && "bg-primary h-12",
-                )}
-              />
-            </div>
-            <AiPanel onClose={() => ui.setAiOpen(false)} />
-          </div>
-        )}
       </div>
+
+      {/* 2. Completely Standalone AI Assistant Container */}
+      {showAiDock && (
+        <div
+          style={{ width: `${aiDockWidth}px` }}
+          className={cn(
+            "relative shrink-0 flex flex-col h-full rounded-[28px] md:rounded-[32px] border border-[#DDD7CB] dark:border-border bg-white dark:bg-card text-[#111111] font-sans antialiased shadow-[0_14px_45px_-10px_rgba(0,0,0,0.13),0_6px_18px_-2px_rgba(0,0,0,0.06),0_1px_3px_rgba(0,0,0,0.05)] overflow-hidden transition-none",
+            isResizingAi && "select-none",
+          )}
+        >
+          {/* Draggable resize handle in the gap between the two containers */}
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize AI assistant panel"
+            className={cn(
+              "group absolute -left-3 sm:-left-3.5 top-0 bottom-0 w-3 sm:w-3.5 cursor-col-resize z-30 flex items-center justify-center transition-colors",
+              isResizingAi ? "cursor-col-resize" : "",
+            )}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              resizeStartXRef.current = e.clientX;
+              resizeStartWidthRef.current = aiDockWidth;
+              setIsResizingAi(true);
+            }}
+          >
+            <div
+              className={cn(
+                "w-1 h-8 rounded-full bg-[#DDD7CB] dark:bg-muted-foreground/30 group-hover:bg-primary transition-colors",
+                isResizingAi && "bg-primary h-12",
+              )}
+            />
+          </div>
+
+          <AiPanel
+            onClose={() => ui.setAiOpen(false)}
+            className="h-full border-none shadow-none rounded-none bg-transparent"
+          />
+        </div>
+      )}
 
       {/* Floating Bottom-Right AI Assistant Trigger Icon */}
       {!isAiPage && !ui.aiOpen && (
@@ -660,7 +877,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <button
             type="button"
             aria-label="Open AI Assistant"
-            title="Open AI Assistant"
+            title={isAiConnected ? "Open AI Assistant (Connected)" : "Open AI Assistant (Setup Required)"}
             onClick={() => {
               if (wide) ui.setAiOpen(true);
               else setMobileAi(true);
@@ -668,10 +885,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             className="group relative flex size-13 items-center justify-center rounded-full bg-[#111111] text-white shadow-[0_8px_24px_rgba(0,0,0,0.24)] hover:shadow-[0_12px_28px_rgba(0,0,0,0.32)] hover:scale-105 active:scale-95 transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 cursor-pointer"
           >
             <Bot className="size-6 text-white transition-transform group-hover:rotate-6" />
-            <span className="absolute -top-1 -right-1 flex size-3.5">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-              <span className="relative inline-flex size-3.5 rounded-full border-2 border-white bg-emerald-500" />
-            </span>
+            {isAiConnected && (
+              <span className="absolute -top-1 -right-1 flex size-3.5">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex size-3.5 rounded-full border-2 border-white bg-emerald-500" />
+              </span>
+            )}
           </button>
         </div>
       )}

@@ -34,12 +34,12 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/_authenticated/projects/$projectId")({
   head: () => ({
     meta: [
-      { title: "Project · NEXUS" },
+      { title: "Project · Askivo" },
       {
         name: "description",
         content: "Project workspace with tasks, board, timeline and activity.",
       },
-      { property: "og:title", content: "Project · NEXUS" },
+      { property: "og:title", content: "Project · Askivo" },
       {
         property: "og:description",
         content: "Project workspace with tasks, board, timeline and activity.",
@@ -313,7 +313,7 @@ function ProjectPage() {
                   )}
                   <p>
                     <span className="font-medium">
-                      {a.actorId === "ai" ? "Nexus AI" : memberById(state, a.actorId)?.name}
+                      {a.actorId === "ai" ? "Askivo AI" : memberById(state, a.actorId)?.name}
                     </span>{" "}
                     <span className="text-muted-foreground">
                       {a.text} · {formatDistanceToNow(new Date(a.createdAt), { addSuffix: true })}

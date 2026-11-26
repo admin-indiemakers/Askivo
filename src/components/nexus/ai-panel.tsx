@@ -3,17 +3,17 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport, getToolName, isToolUIPart, type UIMessage } from "ai";
+import { DefaultChatTransport, type UIMessage } from "ai";
 import {
   Check,
   Expand,
+  FileText,
   History,
   Languages,
-  Maximize2,
+  Loader2,
   Mic,
   MicOff,
-  Minimize2,
-  PanelRightOpen,
+  Paperclip,
   PhoneCall,
   Plus,
   Trash2,
@@ -43,7 +43,7 @@ import {
   ConversationContent,
   ConversationScrollButton,
 } from "@/components/ai-elements/conversation";
-import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message";
+import { Message, MessageContent } from "@/components/ai-elements/message";
 import {
   PromptInput,
   PromptInputFooter,
@@ -51,25 +51,29 @@ import {
   PromptInputTextarea,
 } from "@/components/ai-elements/prompt-input";
 import { Shimmer } from "@/components/ai-elements/shimmer";
-import {
-  Tool,
-  ToolContent,
-  ToolHeader,
-  ToolInput,
-  ToolOutput,
-} from "@/components/ai-elements/tool";
 import { supabase } from "@/integrations/supabase/client";
 import { useStore } from "@/lib/store";
 import { memberById } from "@/lib/selectors";
 import { ROLE_LABEL } from "@/lib/permissions";
 import { createThread, deleteThread, getThreadMessages, listThreads } from "@/lib/ai.functions";
-import { BulkChangesCard, PlanCard, ProjectsMini, SavedTaskCard, TaskRows } from "./ai-cards";
+import {
+  AiUnifiedLoading,
+  AiUnifiedResponse,
+  groupAssistantMessages,
+} from "./ai-unified-response";
+import { UserMessageBubble } from "./user-message-bubble";
+import { extractText } from "unpdf";
 import { AiLimitBar } from "./ai-config-dialog";
 import { SarvamVoiceModal } from "./sarvam-voice-modal";
-import { getUserAiConfig, openAiConfigDialog, recordAiRequest } from "@/lib/ai/user-ai-config";
+import {
+  getUserAiConfig,
+  openAiConfigDialog,
+  recordAiRequest,
+  useUserAiConfig,
+} from "@/lib/ai/user-ai-config";
 import { SUPPORTED_VOICE_LANGUAGES, useSpeechToText, useTextToSpeech } from "@/lib/ai/voice";
 import { cn } from "@/lib/utils";
-import mark from "@/assets/nexus-ai-mark.png";
+import mark from "@/assets/askivo-mark.png";
 
 const CHIPS = [
   "What should I focus on today?",
@@ -79,16 +83,6 @@ const CHIPS = [
   "Generate a sprint report",
   "Create a project plan for launching our new mobile app in 6 weeks",
 ];
-const TOOL_LABEL: Record<string, string> = {
-  get_team_workload: "Checked team workload",
-  list_projects: "Read projects",
-  search_tasks: "Searched tasks",
-  get_recent_activity: "Read activity",
-  create_task: "Create task",
-  update_task: "Update task",
-  propose_bulk_changes: "Proposed changes",
-  propose_project_plan: "Drafted plan",
-};
 let handledPrompt = 0;
 
 export function AiMark({ className }: { className?: string }) {
@@ -100,6 +94,76 @@ export function AiMark({ className }: { className?: string }) {
       height={28}
       className={cn("size-7 rounded-lg bg-card object-contain", className)}
     />
+  );
+}
+
+/** Circular mini progress ring showing token / request usage */
+export function TokenUsageCircle({ className }: { className?: string }) {
+  const { stats, isConnected } = useUserAiConfig();
+  const navigate = useNavigate();
+
+  const percent = isConnected ? Math.min(100, Math.max(0, stats.dailyPercent)) : 0;
+  // Circumference for r=11 is 2 * PI * 11 ≈ 69.11
+  const strokeDashoffset = 69.1 - (69.1 * percent) / 100;
+
+  const strokeColor =
+    percent >= 90
+      ? "text-rose-500"
+      : percent >= 75
+        ? "text-amber-500"
+        : "text-emerald-500";
+
+  return (
+    <button
+      type="button"
+      onClick={() => navigate({ to: "/settings", search: { tab: "ai" } })}
+      className={cn(
+        "group relative flex size-7 shrink-0 items-center justify-center rounded-full hover:bg-muted/60 transition-colors cursor-pointer",
+        className,
+      )}
+      title={
+        isConnected
+          ? `Token & Quota Usage: ${stats.dailyCount} / ${stats.dailyLimit} requests today (${percent}% used) · Model: ${stats.model.name}. Click to configure in Settings.`
+          : "AI not configured. Click to configure in Settings."
+      }
+      aria-label="Token and quota usage"
+    >
+      <svg className="size-5 -rotate-90" viewBox="0 0 28 28">
+        <circle
+          cx="14"
+          cy="14"
+          r="11"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          className="text-muted/30"
+        />
+        <circle
+          cx="14"
+          cy="14"
+          r="11"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          strokeDasharray="69.1"
+          strokeDashoffset={strokeDashoffset}
+          strokeLinecap="round"
+          className={cn("transition-all duration-300", strokeColor)}
+        />
+      </svg>
+      <span
+        className={cn(
+          "absolute size-1.5 rounded-full transition-transform group-hover:scale-125",
+          isConnected
+            ? percent >= 90
+              ? "bg-rose-500"
+              : percent >= 75
+                ? "bg-amber-500"
+                : "bg-emerald-500"
+            : "bg-muted-foreground/40",
+        )}
+      />
+    </button>
   );
 }
 
@@ -154,24 +218,14 @@ export function AiPanel({
   return (
     <aside
       className={cn("flex h-full flex-col bg-card", className)}
-      aria-label="Nexus AI assistant"
+      aria-label="Askivo AI assistant"
     >
       <header className="flex items-center gap-2 border-b px-4 py-3">
         <AiMark />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold leading-tight">Nexus AI</p>
+          <p className="text-sm font-semibold leading-tight">Askivo AI</p>
           <p className="truncate text-[11px] text-muted-foreground">{title}</p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => setSarvamCallOpen(true)}
-          className="h-7 gap-1 px-2 text-xs border-emerald-500/40 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-400"
-          title="Start live voice call with Sarvam AI agent"
-        >
-          <PhoneCall className="size-3 text-emerald-600 dark:text-emerald-400" />
-          <span className="hidden sm:inline">Call Agent</span>
-        </Button>
         <Button
           variant="ghost"
           size="icon"
@@ -243,7 +297,6 @@ export function AiPanel({
           </Button>
         )}
       </header>
-      <AiLimitBar />
       {activeId ? (
         <ThreadLoader key={activeId} threadId={activeId} />
       ) : (
@@ -289,6 +342,48 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
   ctxRef.current = ctx;
   const ta = useRef<HTMLTextAreaElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isExtractingDoc, setIsExtractingDoc] = useState(false);
+  const [attachedDocs, setAttachedDocs] = useState<
+    Array<{ name: string; size: number; text: string }>
+  >([]);
+
+  const handleDocumentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsExtractingDoc(true);
+    const toastId = toast.loading(`Parsing "${file.name}"...`);
+    try {
+      let extractedText = "";
+      if (file.name.toLowerCase().endsWith(".pdf")) {
+        const arrayBuffer = await file.arrayBuffer();
+        const res = await extractText(new Uint8Array(arrayBuffer), { mergePages: true });
+        extractedText =
+          typeof res.text === "string"
+            ? res.text
+            : Array.isArray(res.text)
+              ? (res.text as string[]).join("\n")
+              : "";
+      } else {
+        extractedText = await file.text();
+      }
+
+      const trimmed = extractedText.trim();
+      if (!trimmed) {
+        toast.error(`Could not extract readable text from "${file.name}".`, { id: toastId });
+        return;
+      }
+
+      setAttachedDocs((prev) => [...prev, { name: file.name, size: file.size, text: trimmed }]);
+      toast.success(`Attached "${file.name}"! Click send or type instructions.`, { id: toastId });
+      ta.current?.focus();
+    } catch (err: unknown) {
+      toast.error(`Error reading "${file.name}": ${(err as Error)?.message || "Failed to parse file"}`, { id: toastId });
+    } finally {
+      setIsExtractingDoc(false);
+      if (e.target) e.target.value = "";
+    }
+  };
 
   const transport = useMemo(
     () =>
@@ -349,7 +444,7 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
     id: threadId,
     messages: initial,
     transport,
-    onError: (e) => toast.error(e.message || "Nexus AI couldn’t answer."),
+    onError: (e) => toast.error(e.message || "Askivo AI couldn’t answer."),
     onFinish: ({ message }) => {
       void refresh();
       void qc.invalidateQueries({ queryKey: ["ai-threads"] });
@@ -374,12 +469,30 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
   }, [messages, busy, status]);
 
   const send = (text: string) => {
-    const t = text.trim();
+    let t = text.trim();
+    if (attachedDocs.length > 0) {
+      const docPayloads = attachedDocs
+        .map(
+          (d) =>
+            `[Attached Document: ${d.name}]\n--- Document Content ---\n${d.text}\n--- End Document ---`,
+        )
+        .join("\n\n");
+      t = t
+        ? `${t}\n\n${docPayloads}`
+        : `Please analyze the attached document(s) and set up our workspace onboarding for all members, projects, and duties:\n\n${docPayloads}`;
+      setAttachedDocs([]);
+    }
+
     if (!t || busy) return;
     const userCfg = getUserAiConfig();
     if (!userCfg?.apiKey?.trim()) {
-      toast.error("Nexus AI is not configured. Please configure your API key first.");
-      openAiConfigDialog();
+      toast.error("Askivo AI is not configured. Please go to Settings to configure AI.", {
+        action: {
+          label: "Go to Settings",
+          onClick: () => navigate({ to: "/settings", search: { tab: "ai" } }),
+        },
+      });
+      navigate({ to: "/settings", search: { tab: "ai" } });
       return;
     }
     stopListening();
@@ -403,8 +516,20 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ui.aiPrompt]);
 
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const handleCopy = (text: string, id: string) => {
+    void navigator.clipboard.writeText(text);
+    setCopiedId(id);
+    toast.success("Copied to clipboard");
+    setTimeout(() => {
+      setCopiedId((curr) => (curr === id ? null : curr));
+    }, 2000);
+  };
+
   const me = memberById(state, state.meId);
-  const last = messages[messages.length - 1];
+  const groupedMessages = useMemo(() => groupAssistantMessages(messages), [messages]);
+  const last = groupedMessages[groupedMessages.length - 1];
+  const lastIsAssistant = last?.role === "assistant";
   const userCfg = getUserAiConfig();
   const isKeyConfigured = Boolean(userCfg?.apiKey?.trim());
   const currentLang =
@@ -413,8 +538,8 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
 
   return (
     <>
-      <Conversation className="flex-1">
-        <ConversationContent className="gap-5 px-4 text-sm">
+      <Conversation className="flex-1 no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden [&_*::-webkit-scrollbar]:hidden [&_*]:[scrollbar-width:none]">
+        <ConversationContent className="gap-4 px-4 text-sm no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
           {messages.length === 0 && (
             <div className="pt-2">
               <p className="text-base font-semibold">
@@ -426,293 +551,268 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
                 changes and new projects always wait for your confirmation.
               </p>
               {!isKeyConfigured && (
-                <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-400">
-                  <span>
-                    Nexus AI is not configured. Connect your Gemini API key to start chatting.
+                <div className="mt-3 flex flex-col gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-800 dark:text-amber-300">
+                  <span className="font-medium">
+                    Askivo AI is not configured. Please go to Settings to configure your AI provider and API key.
                   </span>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-7 text-xs border-amber-500/40"
-                    onClick={openAiConfigDialog}
-                  >
-                    Configure AI
-                  </Button>
+                  <div>
+                    <Button
+                      size="sm"
+                      className="h-7 text-xs bg-amber-600 hover:bg-amber-700 text-white shadow-2xs cursor-pointer"
+                      onClick={() => navigate({ to: "/settings", search: { tab: "ai" } })}
+                    >
+                      Go to Settings
+                    </Button>
+                  </div>
                 </div>
               )}
             </div>
           )}
-          {messages.map((m) => (
-            <Message key={m.id} from={m.role}>
-              <MessageContent
-                className={m.role === "assistant" ? "w-full bg-transparent p-0" : undefined}
-              >
-                {m.parts.map((p, i) => {
-                  if (p.type === "text")
-                    return m.role === "assistant" ? (
-                      <MessageResponse key={i}>{p.text}</MessageResponse>
-                    ) : (
-                      <span key={i} className="whitespace-pre-wrap">
-                        {p.text}
-                      </span>
-                    );
-                  if (p.type === "reasoning" && p.text.trim())
-                    return (
-                      <details key={i} className="text-xs text-muted-foreground">
-                        <summary className="cursor-pointer">Reasoning</summary>
-                        <p className="mt-1 whitespace-pre-wrap">{p.text}</p>
-                      </details>
-                    );
-                  if (isToolUIPart(p)) return <ToolPart key={i} part={p} />;
-                  return null;
-                })}
-                {m.role === "assistant" && (
-                  <div className="mt-1.5 flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (currentSpeakingId === m.id) {
-                          stopSpeech();
-                        } else {
-                          const text = m.parts
-                            .map((p) => (p.type === "text" ? p.text : ""))
-                            .join(" ");
-                          speak(text, m.id, selectedLanguage);
-                        }
-                      }}
-                      className={cn(
-                        "flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-                        currentSpeakingId === m.id && "bg-primary/10 text-primary font-medium",
-                      )}
-                      title={
-                        currentSpeakingId === m.id
-                          ? "Stop voice playback"
-                          : "Read aloud (Voice response)"
-                      }
-                    >
-                      {currentSpeakingId === m.id ? (
-                        <>
-                          <Volume2 className="size-3 animate-pulse text-primary" />
-                          <span>Speaking…</span>
-                        </>
-                      ) : (
-                        <>
-                          <Volume2 className="size-3" />
-                          <span>Listen</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                )}
-              </MessageContent>
-            </Message>
-          ))}
-          {busy &&
-            (last?.role === "user" || !last?.parts.some((p) => p.type === "text" && p.text)) && (
-              <Shimmer className="text-xs">Checking your workspace…</Shimmer>
-            )}
+          {groupedMessages.map((m, idx) => {
+            const isLast = idx === groupedMessages.length - 1;
+            if (m.role === "user") {
+              const userText = m.parts
+                .filter((p) => p.type === "text" && Boolean((p as { text?: string }).text))
+                .map((p) => (p as { text?: string }).text || "")
+                .join("\n");
+
+              return (
+                <Message key={m.id} from="user">
+                  <MessageContent>
+                    <UserMessageBubble text={userText} />
+                  </MessageContent>
+                </Message>
+              );
+            }
+
+            return (
+              <AiUnifiedResponse
+                key={m.id}
+                messageId={m.id}
+                parts={m.parts}
+                isStreaming={isLast && busy}
+                compact
+                copiedId={copiedId}
+                onCopy={handleCopy}
+                currentSpeakingId={currentSpeakingId}
+                onToggleSpeak={(text, id) => {
+                  if (currentSpeakingId === id) {
+                    stopSpeech();
+                  } else {
+                    speak(text, id, selectedLanguage);
+                  }
+                }}
+              />
+            );
+          })}
+          {busy && !lastIsAssistant && <AiUnifiedLoading compact />}
           {error && !busy && <p className="text-xs text-destructive">{error.message}</p>}
           <div ref={messagesEndRef} className="h-px w-full" />
         </ConversationContent>
         <ConversationScrollButton />
       </Conversation>
 
-      <div className="border-t p-3">
-        {messages.length === 0 && (
-          <div className="mb-2 flex flex-wrap gap-1.5">
-            {CHIPS.map((c) => (
+      <div className="p-2 sm:p-3 pt-1 pb-3 bg-transparent border-t-0">
+        <div className="mx-auto w-[92%] max-w-[420px]">
+          {messages.length === 0 && (
+            <div className="mb-2 flex flex-wrap gap-1.5 justify-center">
+              {CHIPS.map((c) => (
+                <button
+                  key={c}
+                  onClick={() => send(c)}
+                  className="rounded-full border border-[#DDD7CB] dark:border-border bg-white dark:bg-card px-2.5 py-1 text-[11px] text-muted-foreground hover:text-foreground hover:border-foreground/30 transition-colors shadow-2xs cursor-pointer"
+                >
+                  {c.length > 40 ? "Create a project plan" : c}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {isListening && (
+            <div className="mb-2 flex items-center justify-between rounded-md bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive animate-pulse">
+              <div className="flex items-center gap-1.5">
+                <span className="size-2 rounded-full bg-destructive animate-ping" />
+                <span className="font-medium">
+                  Listening ({currentLang.name})… speak your request
+                </span>
+              </div>
               <button
-                key={c}
-                onClick={() => send(c)}
-                className="rounded-full border bg-background px-2.5 py-1 text-xs hover:border-primary"
-              >
-                {c.length > 40 ? "Create a project plan" : c}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {isListening && (
-          <div className="mb-2 flex items-center justify-between rounded-md bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive animate-pulse">
-            <div className="flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-destructive animate-ping" />
-              <span className="font-medium">
-                Listening ({currentLang.name})… speak your request
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={stopListening}
-              className="text-[11px] font-semibold underline"
-            >
-              Done
-            </button>
-          </div>
-        )}
-
-        <PromptInput onSubmit={(msg) => send(msg.text)}>
-          <PromptInputTextarea
-            ref={ta}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask, or say “Rahul, handle the API integration by Friday”…"
-            aria-label="Message Nexus AI"
-            className="min-h-12 text-sm"
-          />
-          <PromptInputFooter className="justify-between">
-            <Select value={ctx} onValueChange={setCtx}>
-              <SelectTrigger
-                className="h-7 w-auto max-w-40 gap-1 border-0 bg-muted px-2 text-[11px] shadow-none"
-                aria-label="Context"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="workspace">Entire workspace</SelectItem>
-                {state.projects.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            <div className="flex items-center gap-1">
-              {/* Spoken Language Dropdown */}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-7 text-muted-foreground hover:text-foreground"
-                    title={`Voice language: ${currentLang.name}`}
-                  >
-                    <Languages className="size-3.5" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-44 text-xs">
-                  <DropdownMenuLabel className="text-[11px]">Voice Language</DropdownMenuLabel>
-                  <DropdownMenuSeparator />
-                  {SUPPORTED_VOICE_LANGUAGES.map((lang) => (
-                    <DropdownMenuItem
-                      key={lang.code}
-                      onClick={() => setSelectedLanguage(lang.code)}
-                      className={cn(
-                        "flex items-center justify-between text-xs cursor-pointer",
-                        selectedLanguage === lang.code && "font-semibold text-primary",
-                      )}
-                    >
-                      <span>{lang.name}</span>
-                      {selectedLanguage === lang.code && <Check className="size-3" />}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-
-              {/* Auto-read voice responses toggle */}
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={toggleAutoPlay}
-                className={cn(
-                  "size-7 transition-colors",
-                  autoPlay
-                    ? "text-primary bg-primary/10 hover:bg-primary/20"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-                title={
-                  autoPlay
-                    ? "Spoken replies: ON (click to mute)"
-                    : "Spoken replies: OFF (click to enable auto-voice)"
-                }
-              >
-                {autoPlay ? <Volume2 className="size-3.5" /> : <VolumeX className="size-3.5" />}
-              </Button>
-
-              {/* Microphone / Voice Input button */}
-              <Button
                 type="button"
-                variant={isListening ? "destructive" : "ghost"}
-                size="icon"
-                onClick={toggleListening}
-                className={cn(
-                  "size-7 transition-all",
-                  isListening &&
-                    "animate-pulse ring-2 ring-destructive ring-offset-1 bg-destructive text-destructive-foreground hover:bg-destructive",
-                )}
-                title={
-                  isListening ? "Listening... click to stop" : "Speak to Nexus AI (Voice mode)"
-                }
+                onClick={stopListening}
+                className="text-[11px] font-semibold underline"
               >
-                {isListening ? <MicOff className="size-3.5" /> : <Mic className="size-3.5" />}
-              </Button>
-
-              <PromptInputSubmit status={status} onStop={stop} disabled={!busy && !input.trim()} />
+                Done
+              </button>
             </div>
-          </PromptInputFooter>
-        </PromptInput>
+          )}
+
+          <PromptInput
+            onSubmit={(msg) => send(msg.text)}
+            className="rounded-2xl border border-[#DDD7CB] dark:border-border/80 bg-white dark:bg-card shadow-sm hover:border-[#C5BEB3] transition-all focus-within:border-[#B5ADA0] focus-within:ring-0 focus-within:ring-offset-0 [&_[data-slot=input-group]]:border-0 [&_[data-slot=input-group]]:shadow-none [&_[data-slot=input-group]]:ring-0 [&_[data-slot=input-group]]:focus-visible:ring-0 [&_[data-slot=input-group]]:has-[[data-slot=input-group-control]:focus-visible]:ring-0 overflow-hidden"
+          >
+            {/* Attached Document Chips */}
+            {attachedDocs.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 px-3 pt-2 pb-1 border-b border-border/40">
+                {attachedDocs.map((doc, idx) => (
+                  <div
+                    key={idx}
+                    className="inline-flex items-center gap-2 rounded-lg border border-border/60 bg-muted/40 px-2 py-1 text-xs text-foreground shadow-2xs"
+                  >
+                    <div className="flex size-4.5 items-center justify-center rounded bg-red-100 text-red-700 shrink-0">
+                      <FileText className="size-3" />
+                    </div>
+                    <div className="flex flex-col min-w-0 max-w-[180px]">
+                      <span className="truncate font-medium text-[11px] leading-tight">{doc.name}</span>
+                      <span className="text-[9px] text-muted-foreground leading-tight">
+                        {(doc.size / 1024).toFixed(0)} KB • Ready for AI
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAttachedDocs((prev) => prev.filter((_, i) => i !== idx))}
+                      className="ml-0.5 p-0.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-full transition-colors cursor-pointer"
+                      title="Remove document"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <PromptInputTextarea
+              ref={ta}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="Ask, or say “Rahul, handle the API integration by Friday”…"
+              aria-label="Message Askivo AI"
+              className="min-h-10 text-xs sm:text-sm py-2 px-3"
+            />
+            <PromptInputFooter className="justify-between px-2.5 pb-2 pt-0.5">
+              <Select value={ctx} onValueChange={setCtx}>
+                <SelectTrigger
+                  className="h-7 w-auto max-w-36 gap-1 border-0 bg-muted/60 hover:bg-muted px-2 text-[11px] shadow-none cursor-pointer"
+                  aria-label="Context"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="workspace">Entire workspace</SelectItem>
+                  {state.projects.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              <div className="flex items-center gap-0.5 sm:gap-1">
+                {/* Circular Token / Quota Usage Indicator */}
+                <TokenUsageCircle />
+
+                {/* Spoken Language Dropdown */}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-7 text-muted-foreground hover:text-foreground"
+                      title={`Voice language: ${currentLang.name}`}
+                    >
+                      <Languages className="size-3.5" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-44 text-xs">
+                    <DropdownMenuLabel className="text-[11px]">Voice Language</DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    {SUPPORTED_VOICE_LANGUAGES.map((lang) => (
+                      <DropdownMenuItem
+                        key={lang.code}
+                        onClick={() => setSelectedLanguage(lang.code)}
+                        className={cn(
+                          "flex items-center justify-between text-xs cursor-pointer",
+                          selectedLanguage === lang.code && "font-semibold text-primary",
+                        )}
+                      >
+                        <span>{lang.name}</span>
+                        {selectedLanguage === lang.code && <Check className="size-3" />}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+
+                {/* Auto-read voice responses toggle */}
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={toggleAutoPlay}
+                  className={cn(
+                    "size-7 transition-colors",
+                    autoPlay
+                      ? "text-primary bg-primary/10 hover:bg-primary/20"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                  title={
+                    autoPlay
+                      ? "Spoken replies: ON (click to mute)"
+                      : "Spoken replies: OFF (click to enable auto-voice)"
+                  }
+                >
+                  {autoPlay ? <Volume2 className="size-3.5" /> : <VolumeX className="size-3.5" />}
+                </Button>
+
+                {/* Upload PDF/Doc for AI Onboarding */}
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  onChange={handleDocumentUpload}
+                  accept=".pdf,.txt,.md,.csv,.json"
+                  className="hidden"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  disabled={isExtractingDoc}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="size-7"
+                  title="Upload PDF or Document for AI Onboarding"
+                >
+                  {isExtractingDoc ? (
+                    <Loader2 className="size-3.5 animate-spin text-primary" />
+                  ) : (
+                    <Paperclip className="size-3.5" />
+                  )}
+                </Button>
+
+                {/* Microphone / Voice Input button */}
+                <Button
+                  type="button"
+                  variant={isListening ? "destructive" : "ghost"}
+                  size="icon"
+                  onClick={toggleListening}
+                  className={cn(
+                    "size-7 transition-all",
+                    isListening &&
+                      "animate-pulse ring-2 ring-destructive ring-offset-1 bg-destructive text-destructive-foreground hover:bg-destructive",
+                  )}
+                  title={
+                    isListening ? "Listening... click to stop" : "Speak to Askivo AI (Voice mode)"
+                  }
+                >
+                  {isListening ? <MicOff className="size-3.5" /> : <Mic className="size-3.5" />}
+                </Button>
+
+                <PromptInputSubmit
+                  status={status}
+                  onStop={stop}
+                  disabled={!busy && !input.trim() && attachedDocs.length === 0}
+                />
+              </div>
+            </PromptInputFooter>
+          </PromptInput>
+        </div>
       </div>
     </>
-  );
-}
-
-interface ToolOut {
-  saved?: boolean;
-  task?: unknown;
-  error?: string;
-  proposalId?: string;
-  changes?: unknown;
-  plan?: unknown;
-  tasks?: { id: string }[];
-}
-type AnyToolPart = Extract<UIMessage["parts"][number], { toolCallId: string }>;
-
-function ToolPart({ part }: { part: AnyToolPart }) {
-  const name = getToolName(part);
-  const out =
-    part.state === "output-available" &&
-    part.output &&
-    typeof part.output === "object" &&
-    !Array.isArray(part.output)
-      ? (part.output as ToolOut)
-      : null;
-  let card: React.ReactNode = null;
-  if (out) {
-    if ((name === "create_task" || name === "update_task") && out.saved)
-      card = <SavedTaskCard task={out.task as never} />;
-    else if ((name === "create_task" || name === "update_task") && out.error)
-      card = (
-        <p className="rounded-lg bg-destructive-soft px-3 py-2 text-xs text-destructive">
-          Not saved: {String(out.error)}
-        </p>
-      );
-    else if (name === "propose_bulk_changes" && out.proposalId)
-      card = <BulkChangesCard proposalId={String(out.proposalId)} changes={out.changes as never} />;
-    else if (name === "propose_project_plan" && out.proposalId)
-      card = <PlanCard proposalId={String(out.proposalId)} plan={out.plan as never} />;
-    else if (name === "search_tasks" && Array.isArray(out.tasks))
-      card = <TaskRows ids={(out.tasks as { id: string }[]).map((t) => t.id)} />;
-  }
-  if (name === "list_projects" && part.state === "output-available" && Array.isArray(part.output))
-    card = <ProjectsMini items={part.output as never} />;
-  return (
-    <div className="space-y-2">
-      <Tool defaultOpen={false} className="mb-0">
-        <ToolHeader
-          type={part.type as never}
-          state={part.state}
-          title={TOOL_LABEL[name] ?? name}
-          toolName={name as never}
-        />
-        <ToolContent>
-          <ToolInput input={part.input} />
-          <ToolOutput
-            output={part.state === "output-available" ? part.output : undefined}
-            errorText={part.state === "output-error" ? part.errorText : undefined}
-          />
-        </ToolContent>
-      </Tool>
-      {card}
-    </div>
   );
 }

@@ -1,0 +1,477 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { UIMessage } from "ai";
+import {
+  AiUnifiedResponse,
+  extractUnifiedResponseData,
+  groupAssistantMessages,
+  humanizeError,
+  normalizeMarkdownText,
+} from "@/components/nexus/ai-unified-response";
+
+const mockSetOpenTaskId = vi.fn();
+
+vi.mock("@tanstack/react-start", () => ({
+  useServerFn: (fn: unknown) => fn,
+}));
+
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children, ...props }: { children: React.ReactNode; [k: string]: unknown }) => (
+    <a href="#" {...props}>
+      {children}
+    </a>
+  ),
+}));
+
+vi.mock("@/lib/store", () => ({
+  useStore: () => ({
+    state: {
+      meId: "u-admin",
+      myRole: "admin",
+      members: [
+        {
+          id: "u-admin",
+          name: "Hashil",
+          email: "hashil@example.com",
+          role: "Admin",
+          initials: "HA",
+          color: "blue",
+          availability: "available",
+        },
+        {
+          id: "u-ashk",
+          name: "Ashk",
+          email: "ashk68799@gmail.com",
+          role: "Frontend Engineer",
+          initials: "AS",
+          color: "emerald",
+          availability: "available",
+        },
+      ],
+      projects: [
+        {
+          id: "p-nextgen",
+          name: "NextGen",
+          color: "emerald",
+          status: "in_progress",
+          deadline: "2026-12-20",
+        },
+      ],
+      tasks: [],
+      crmCompanies: [],
+      crmDeals: [],
+    },
+    ui: {
+      setOpenTaskId: mockSetOpenTaskId,
+    },
+    refresh: vi.fn(),
+  }),
+}));
+
+vi.mock("@/lib/ai.functions", () => ({
+  getProposalStatus: vi.fn().mockResolvedValue([]),
+  confirmMeetingProposal: vi.fn().mockResolvedValue({ ok: true }),
+  confirmBulkChanges: vi.fn().mockResolvedValue({ ok: true, applied: 1, failed: 0 }),
+  confirmProjectPlan: vi.fn().mockResolvedValue({ ok: true, taskCount: 1 }),
+  confirmWorkspaceOnboarding: vi.fn().mockResolvedValue({ ok: true }),
+  cancelProposal: vi.fn().mockResolvedValue({ ok: true }),
+}));
+
+function renderWithQuery(ui: React.ReactElement) {
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
+}
+
+describe("Askivo AI Unified Single Response UI", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("1. renders general questions in one unified response container with preserved actions", () => {
+    const onCopy = vi.fn();
+    const onToggleSpeak = vi.fn();
+    const onFeedback = vi.fn();
+    const onRetry = vi.fn();
+
+    const parts: UIMessage["parts"] = [
+      {
+        type: "text",
+        text: "Focus on **NextGen** today — 2 high-priority tasks are due this week.",
+      },
+    ];
+
+    renderWithQuery(
+      <AiUnifiedResponse
+        messageId="m-general"
+        parts={parts}
+        onCopy={onCopy}
+        onToggleSpeak={onToggleSpeak}
+        onFeedback={onFeedback}
+        onRetry={onRetry}
+      />,
+    );
+
+    expect(screen.getByTestId("ai-unified-response")).toBeInTheDocument();
+    expect(screen.getByText(/Focus on/i)).toBeInTheDocument();
+    expect(screen.getByText(/NextGen/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Copy/i }));
+    expect(onCopy).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /Listen/i }));
+    expect(onToggleSpeak).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Helpful" }));
+    expect(onFeedback).toHaveBeenCalledWith("m-general", "up");
+
+    fireEvent.click(screen.getByRole("button", { name: /Retry/i }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("2. hides search_members tool calls, reasoning blocks, and pre-tool filler", () => {
+    const parts = [
+      { type: "reasoning", text: "Internal reasoning chain step 1..." },
+      { type: "text", text: "Let me search the workspace members for that email..." },
+      {
+        type: "tool-search_members",
+        toolCallId: "tc-1",
+        state: "output-available",
+        input: { query: "ashk68799@gmail.com" },
+        output: {
+          matches: [{ id: "u-ashk", name: "Ashk", email: "ashk68799@gmail.com", role: "Frontend Engineer" }],
+        },
+      },
+      {
+        type: "text",
+        text: "**Ashk** (`ashk68799@gmail.com`) is a Frontend Engineer with Member access.",
+      },
+    ] as unknown as UIMessage["parts"];
+
+    renderWithQuery(<AiUnifiedResponse messageId="m-search" parts={parts} />);
+
+    expect(screen.queryByText(/search_members/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Internal reasoning chain/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Let me search the workspace members/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Frontend Engineer with Member access/i)).toBeInTheDocument();
+  });
+
+  it("3. renders clean compact summary for add_team_member and avoids repetitive prose", () => {
+    const parts = [
+      {
+        type: "tool-add_team_member",
+        toolCallId: "tc-add",
+        state: "output-available",
+        input: { name: "Ashk", email: "ashk68799@gmail.com", role: "Frontend Engineer" },
+        output: {
+          saved: true,
+          member: {
+            id: "u-ashk",
+            name: "Ashk",
+            email: "ashk68799@gmail.com",
+            jobTitle: "Frontend Engineer",
+            appRole: "Member",
+          },
+          inviteSent: true,
+        },
+      },
+      {
+        type: "text",
+        text: "I have successfully added Ashk (ashk68799@gmail.com) as a Frontend Engineer with Member access to your workspace. An invitation email has been sent.",
+      },
+    ] as unknown as UIMessage["parts"];
+
+    renderWithQuery(<AiUnifiedResponse messageId="m-add-member" parts={parts} />);
+
+    expect(screen.queryByText(/add_team_member/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Successfully added")).toBeInTheDocument();
+    expect(screen.getByText("Ashk")).toBeInTheDocument();
+    expect(screen.getByText("ashk68799@gmail.com")).toBeInTheDocument();
+    expect(screen.getByText("Frontend Engineer")).toBeInTheDocument();
+    expect(screen.getByText("Member")).toBeInTheDocument();
+    expect(screen.getByText(/Invitation email sent/i)).toBeInTheDocument();
+    // Long conversational echo should be deduplicated
+    expect(screen.queryByText(/I have successfully added Ashk/i)).not.toBeInTheDocument();
+  });
+
+  it("4. renders task creation cleanly without create_task tool card and keeps click-to-open", () => {
+    const parts = [
+      {
+        type: "tool-create_task",
+        toolCallId: "tc-task",
+        state: "output-available",
+        input: { title: "Build onboarding form" },
+        output: {
+          saved: true,
+          task: {
+            id: "t-1",
+            title: "Build onboarding form",
+            assigneeId: "u-ashk",
+            dueDate: "2026-11-25",
+            projectId: "p-nextgen",
+          },
+        },
+      },
+      {
+        type: "text",
+        text: "Task created and assigned to Ashk in NextGen.",
+      },
+    ] as unknown as UIMessage["parts"];
+
+    renderWithQuery(<AiUnifiedResponse messageId="m-task" parts={parts} />);
+
+    expect(screen.queryByText(/create_task/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Task created and assigned to Ashk in NextGen.")).toBeInTheDocument();
+
+    const taskBtn = screen.getByRole("button", { name: /Build onboarding form/i });
+    fireEvent.click(taskBtn);
+    expect(mockSetOpenTaskId).toHaveBeenCalledWith("t-1");
+  });
+
+  it("5. preserves bulk change confirmation buttons while hiding tool execution cards", () => {
+    const parts = [
+      {
+        type: "tool-search_tasks",
+        toolCallId: "tc-st",
+        state: "output-available",
+        input: {},
+        output: { tasks: [{ id: "t-1" }] },
+      },
+      {
+        type: "tool-propose_bulk_changes",
+        toolCallId: "tc-bulk",
+        state: "output-available",
+        input: {},
+        output: {
+          proposalId: "prop-bulk-1",
+          changes: [
+            {
+              taskId: "t-1",
+              title: "Homepage UI",
+              status: "in_progress",
+              assigneeId: "u-ashk",
+              unassign: null,
+              dueDate: "2026-11-30",
+              priority: "high",
+            },
+          ],
+        },
+      },
+      {
+        type: "text",
+        text: "Review the proposed reassignment below and confirm to apply.",
+      },
+    ] as unknown as UIMessage["parts"];
+
+    renderWithQuery(<AiUnifiedResponse messageId="m-bulk" parts={parts} />);
+
+    expect(screen.queryByText(/propose_bulk_changes/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/search_tasks/i)).not.toBeInTheDocument();
+    expect(screen.getByText("1 proposed changes")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Confirm & save/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Cancel/i })).toBeInTheDocument();
+  });
+
+  it("6. hides workload/project lookup tool cards and renders compact markdown table", () => {
+    const parts = [
+      {
+        type: "tool-get_team_workload",
+        toolCallId: "tc-wl",
+        state: "output-available",
+        input: {},
+        output: { members: [] },
+      },
+      {
+        type: "tool-list_projects",
+        toolCallId: "tc-lp",
+        state: "output-available",
+        input: {},
+        output: [{ id: "p-nextgen", name: "NextGen", progressPct: 60, health: "on_track", overdue: 0 }],
+      },
+      {
+        type: "text",
+        text: "### Team Workload\n\n| Member | Role | Open Tasks |\n| --- | --- | --- |\n| Ashk | Frontend Engineer | 1 |\n\n> **Best match:** Ashk has the lowest workload and is available now.",
+      },
+    ] as unknown as UIMessage["parts"];
+
+    renderWithQuery(<AiUnifiedResponse messageId="m-workload" parts={parts} />);
+
+    expect(screen.queryByText(/get_team_workload/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/list_projects/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Team Workload")).toBeInTheDocument();
+    expect(screen.getByText("Ashk")).toBeInTheDocument();
+    expect(screen.getByText(/Best match:/i)).toBeInTheDocument();
+  });
+
+  it("7. renders meeting proposals cleanly with action buttons and no propose_meeting tool card", () => {
+    const parts = [
+      {
+        type: "tool-propose_meeting",
+        toolCallId: "tc-meet",
+        state: "output-available",
+        input: {},
+        output: {
+          proposalId: "prop-meet-1",
+          meeting: {
+            title: "Design Sync",
+            date: "2026-11-19",
+            startTime: "2026-11-19T10:00:00.000Z",
+            endTime: "2026-11-19T10:30:00.000Z",
+            attendeeIds: ["u-admin", "u-ashk"],
+            meetingUrl: "https://meet.jit.si/nexus-design-sync",
+          },
+        },
+      },
+      {
+        type: "text",
+        text: "I prepared the Design Sync meeting proposal below.",
+      },
+    ] as unknown as UIMessage["parts"];
+
+    renderWithQuery(<AiUnifiedResponse messageId="m-meet" parts={parts} />);
+
+    expect(screen.queryByText(/propose_meeting/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Meeting Proposal")).toBeInTheDocument();
+    expect(screen.getByText("Design Sync")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Confirm & Schedule/i })).toBeInTheDocument();
+  });
+
+  it("8. renders scheduled meeting confirmation cleanly without schedule_meeting tool card", () => {
+    const parts = [
+      {
+        type: "tool-schedule_meeting",
+        toolCallId: "tc-sched",
+        state: "output-available",
+        input: {},
+        output: {
+          saved: true,
+          event: {
+            id: "ev-1",
+            title: "Sprint Kickoff",
+            description: "Weekly planning",
+            date: "2026-11-20",
+            startTime: "2026-11-20T09:00:00.000Z",
+            endTime: "2026-11-20T09:30:00.000Z",
+            attendeeIds: ["u-admin"],
+            projectId: null,
+            location: "Virtual",
+            meetingUrl: "https://meet.jit.si/nexus-sprint",
+          },
+        },
+      },
+      {
+        type: "text",
+        text: "Sprint Kickoff is scheduled on your calendar.",
+      },
+    ] as unknown as UIMessage["parts"];
+
+    renderWithQuery(<AiUnifiedResponse messageId="m-sched" parts={parts} />);
+
+    expect(screen.queryByText(/schedule_meeting/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Meeting Scheduled")).toBeInTheDocument();
+    expect(screen.getByText("Sprint Kickoff")).toBeInTheDocument();
+    expect(screen.getByText("Join Video Call")).toBeInTheDocument();
+  });
+
+  it("9. shows human-readable errors and suppresses intermediate retry failures when later succeeded", () => {
+    expect(humanizeError("Failed to execute tool: create_task: Invalid due date")).not.toContain(
+      "create_task",
+    );
+
+    // Unresolved error shows clean alert
+    const failedParts = [
+      {
+        type: "tool-add_team_member",
+        toolCallId: "tc-err",
+        state: "output-available",
+        input: {},
+        output: { saved: false, error: "A member with this email already exists." },
+      },
+    ] as unknown as UIMessage["parts"];
+
+    const { unmount } = renderWithQuery(
+      <AiUnifiedResponse messageId="m-err" parts={failedParts} />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "A member with this email already exists.",
+    );
+    expect(screen.queryByText(/add_team_member/i)).not.toBeInTheDocument();
+    unmount();
+
+    // Intermediate failure followed by success in the same turn is suppressed
+    const retriedParts = [
+      {
+        type: "tool-create_task",
+        toolCallId: "tc-fail-1",
+        state: "output-available",
+        input: {},
+        output: { saved: false, error: "Invalid project id" },
+      },
+      {
+        type: "tool-create_task",
+        toolCallId: "tc-ok-2",
+        state: "output-available",
+        input: {},
+        output: {
+          saved: true,
+          task: {
+            id: "t-2",
+            title: "Retry succeeded task",
+            assigneeId: "u-ashk",
+            dueDate: "2026-11-28",
+            projectId: "p-nextgen",
+          },
+        },
+      },
+      { type: "text", text: "Created the task successfully." },
+    ] as unknown as UIMessage["parts"];
+
+    const extracted = extractUnifiedResponseData(retriedParts);
+    expect(extracted.errors).toHaveLength(0);
+    expect(extracted.savedTasks).toHaveLength(1);
+  });
+
+  it("groups consecutive assistant messages into a single unified turn", () => {
+    const msgs: UIMessage[] = [
+      { id: "u1", role: "user", parts: [{ type: "text", text: "Hi" }] },
+      { id: "a1", role: "assistant", parts: [{ type: "text", text: "Part 1" }] },
+      { id: "a2", role: "assistant", parts: [{ type: "text", text: "Part 2" }] },
+    ];
+    const grouped = groupAssistantMessages(msgs);
+    expect(grouped).toHaveLength(2);
+    expect(grouped[1]!.role).toBe("assistant");
+    expect(grouped[1]!.parts).toHaveLength(2);
+  });
+
+  it("normalizes and structures merged roadmaps and multi-day lists cleanly", () => {
+    const rawRunOnRoadmap = [
+      "📋 Daily Tasks — Deliverables (as subtasks)",
+      "Week 1 — Foundation (Days 1–7)",
+      "1. Day 1: Finalise brand messaging — Signed doc",
+      "2. Day 2: Prepare website content — Drafted copy",
+      "Week 2 — Provider Acquisition (Days 8–14) 8. Day 8: Send first 15 outreach — 15 sent 9. Day 9: Send next 15 — 30 contacted 10. Day 10: Hold provider conversations — Notes in tracker",
+      "Week 3 — Audience Building (Days 15–21) 15. Day 15: Publish campaign — Posts live 16. Day 16: Introduce founding providers — Profiles shared",
+    ].join("\n");
+
+    const normalized = normalizeMarkdownText(rawRunOnRoadmap);
+
+    // Verifies Week milestone headers are elevated to structured headings
+    expect(normalized).toContain("### Week 1 — Foundation (Days 1–7)");
+    expect(normalized).toContain("### Week 2 — Provider Acquisition (Days 8–14)");
+    expect(normalized).toContain("### Week 3 — Audience Building (Days 15–21)");
+
+    // Verifies each inline numbered day is split onto its own line
+    expect(normalized).toMatch(/8\. Day 8: Send first 15 outreach — 15 sent\n9\. Day 9:/);
+    expect(normalized).toMatch(/9\. Day 9: Send next 15 — 30 contacted\n10\. Day 10:/);
+    expect(normalized).toMatch(/15\. Day 15: Publish campaign — Posts live\n16\. Day 16:/);
+
+    // Verifies a blank line is provided before lists starting at Day 8 so CommonMark parses as a list
+    expect(normalized).toMatch(/### Week 2 — Provider Acquisition \(Days 8–14\)\n\n8\. Day 8:/);
+
+    // Ordinary prose numbers remain intact
+    const prose = "In 2026. Next year we will launch our v2.0 product.";
+    expect(normalizeMarkdownText(prose)).toBe(prose);
+  });
+});

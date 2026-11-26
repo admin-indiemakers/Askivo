@@ -24,6 +24,27 @@ export const canEditTask = (
 export const requiresConfirmation = (taskCount: number, deletes = false) =>
   deletes || taskCount > 1;
 
+/** Managers/admins edit any CRM deal; members edit deals assigned to or reported by them. */
+export const canEditCrmDeal = (
+  role: Role | null | undefined,
+  meId: string | null,
+  d: { assigneeId: string | null; reporterId: string | null },
+) => canManage(role) || (!!meId && (d.assigneeId === meId || d.reporterId === meId));
+
+/** Managers/admins edit any CRM company/contact; members edit records they own or created. */
+export const canEditCrmOwner = (
+  role: Role | null | undefined,
+  meId: string | null,
+  r: { ownerId: string | null; createdBy: string | null },
+) => canManage(role) || (!!meId && (r.ownerId === meId || r.createdBy === meId));
+
+/** Managers/admins edit any CRM activity; members edit activities they own or unassigned ones. */
+export const canEditCrmActivity = (
+  role: Role | null | undefined,
+  meId: string | null,
+  a: { ownerId: string | null },
+) => canManage(role) || (!!meId && (a.ownerId === meId || a.ownerId == null));
+
 export const ROLE_LABEL: Record<Role, string> = {
   admin: "Admin",
   manager: "Project manager",

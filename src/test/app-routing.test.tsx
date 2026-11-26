@@ -14,4 +14,40 @@ describe("App routing", () => {
 
     expect(matches.at(-1)?.routeId).not.toBe(rootRouteId);
   });
+
+  it.each([
+    "/sales",
+    "/sales/pipeline",
+    "/sales/companies",
+    "/sales/contacts",
+    "/sales/activities",
+  ])("matches Sales CRM route %s", (path) => {
+    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+    const matches = router.matchRoutes(path);
+    expect(matches.at(-1)?.routeId).not.toBe(rootRouteId);
+  });
+
+  it.each([
+    "/sales",
+    "/sales/pipeline",
+    "/sales/companies",
+    "/sales/contacts",
+    "/sales/activities",
+  ])("matches Sales CRM route %s", (path) => {
+    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+    const matches = router.matchRoutes(path);
+    expect(matches.at(-1)?.routeId).not.toBe(rootRouteId);
+  });
+
+  it("matches /notes route", () => {
+    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+    const matches = router.matchRoutes("/notes");
+    expect(matches.at(-1)?.routeId).not.toBe(rootRouteId);
+  });
+
+  it("matches /documents route", () => {
+    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+    const matches = router.matchRoutes("/documents");
+    expect(matches.at(-1)?.routeId).not.toBe(rootRouteId);
+  });
 });

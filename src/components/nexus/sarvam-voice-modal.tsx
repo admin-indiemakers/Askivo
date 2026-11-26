@@ -137,7 +137,7 @@ export function SarvamVoiceModal({ open, onOpenChange }: SarvamVoiceModalProps) 
               </div>
               <div>
                 <DialogTitle className="text-sm font-semibold flex items-center gap-1.5">
-                  <span>Nexus Voice</span>
+                  <span>Askivo Voice</span>
                   <Badge
                     variant="outline"
                     className="h-4 px-1 text-[9px] font-normal border-primary/30 text-primary"
@@ -223,7 +223,7 @@ export function SarvamVoiceModal({ open, onOpenChange }: SarvamVoiceModalProps) 
           {transcripts.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center text-muted-foreground text-[11px] px-6">
               <Sparkles className="size-4 mb-1 text-primary opacity-60" />
-              <p>Click "Start Call" to begin speaking live with Nexus Voice.</p>
+              <p>Click "Start Call" to begin speaking live with Askivo Voice.</p>
               <p className="text-[10px] mt-1 text-muted-foreground/80">
                 You can ask questions, assign tasks, or check project status in natural Malayalam or
                 English.

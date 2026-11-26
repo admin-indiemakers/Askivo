@@ -3,7 +3,7 @@ import { pageHead } from "@/lib/head";
 import { AiWorkspaceView } from "@/components/nexus/ai-workspace-view";
 
 export const Route = createFileRoute("/_authenticated/ai/$threadId")({
-  head: pageHead("Conversation", "A saved Nexus AI conversation about your workspace."),
+  head: pageHead("Conversation", "A saved Askivo AI conversation about your workspace."),
   component: ThreadPage,
 });
 
