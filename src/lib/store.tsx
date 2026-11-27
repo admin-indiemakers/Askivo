@@ -458,6 +458,8 @@ interface UI {
   setOpenTaskId: (id: string | null) => void;
   aiOpen: boolean;
   setAiOpen: (v: boolean) => void;
+  activeAiThreadId: string | null;
+  setActiveAiThreadId: (id: string | null) => void;
   aiPrompt: { text: string; n: number } | null;
   askAI: (text: string) => void;
   createProjectOpen: boolean;
@@ -523,7 +525,40 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const [openTaskId, setOpenTaskId] = useState<string | null>(null);
-  const [aiOpen, setAiOpen] = useState(false);
+  const [aiOpen, setAiOpenState] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("nexus_ai_dock_open");
+      if (saved !== null) return saved === "true";
+      return Boolean(localStorage.getItem("nexus_active_ai_thread"));
+    }
+    return false;
+  });
+
+  const setAiOpen = useCallback((v: boolean) => {
+    setAiOpenState(v);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("nexus_ai_dock_open", String(v));
+    }
+  }, []);
+
+  const [activeAiThreadId, setActiveAiThreadIdState] = useState<string | null>(() => {
+    if (typeof window !== "undefined") {
+      return localStorage.getItem("nexus_active_ai_thread");
+    }
+    return null;
+  });
+
+  const setActiveAiThreadId = useCallback((id: string | null) => {
+    setActiveAiThreadIdState(id);
+    if (typeof window !== "undefined") {
+      if (id) {
+        localStorage.setItem("nexus_active_ai_thread", id);
+      } else {
+        localStorage.removeItem("nexus_active_ai_thread");
+      }
+    }
+  }, []);
+
   const [aiPrompt, setAiPrompt] = useState<UI["aiPrompt"]>(null);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [createTaskOpen, setCreateTaskOpen] = useState<UI["createTaskOpen"]>(null);
@@ -535,6 +570,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setOpenTaskId,
     aiOpen,
     setAiOpen,
+    activeAiThreadId,
+    setActiveAiThreadId,
     aiPrompt,
     askAI: (text) => {
       setAiOpen(true);

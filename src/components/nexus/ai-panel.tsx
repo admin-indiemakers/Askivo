@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport, type UIMessage } from "ai";
+import { DefaultChatTransport, type UIMessage, getToolName, isToolUIPart } from "ai";
 import {
   Check,
+  Compass,
   Expand,
   FileText,
   History,
@@ -23,6 +24,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -177,21 +179,24 @@ export function AiPanel({
   onClose?: () => void;
   routeThreadId?: string;
 }) {
+  const { ui } = useStore();
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const { autoNavigate, setAutoNavigate } = useUserAiConfig();
   const list = useServerFn(listThreads);
   const create = useServerFn(createThread);
   const remove = useServerFn(deleteThread);
   const threads = useQuery({ queryKey: ["ai-threads"], queryFn: () => list() });
-  const [panelThread, setPanelThread] = useState<string | null>(null);
   const [sarvamCallOpen, setSarvamCallOpen] = useState(false);
   const creating = useRef(false);
-  const activeId = routeThreadId ?? panelThread;
+  const activeId = routeThreadId ?? ui.activeAiThreadId;
 
-  const open = (id: string) =>
-    routeThreadId
-      ? void navigate({ to: "/ai/$threadId", params: { threadId: id } })
-      : setPanelThread(id);
+  const open = (id: string) => {
+    ui.setActiveAiThreadId(id);
+    if (routeThreadId) {
+      void navigate({ to: "/ai/$threadId", params: { threadId: id } });
+    }
+  };
   const newThread = async () => {
     try {
       const t = await create();
@@ -202,16 +207,27 @@ export function AiPanel({
     }
   };
 
-  // Panel mode: pick the latest thread once, or create the first one.
+  // Synchronize active thread: pick the globally active thread, or latest thread, or create first.
   useEffect(() => {
-    if (routeThreadId || panelThread || !threads.data || creating.current) return;
-    if (threads.data[0]) setPanelThread(threads.data[0].id);
-    else {
+    if (routeThreadId) {
+      ui.setActiveAiThreadId(routeThreadId);
+      return;
+    }
+    if (!threads.data || creating.current) return;
+
+    // If we have an active thread that exists in threads list, keep using it!
+    if (ui.activeAiThreadId && threads.data.some((t) => t.id === ui.activeAiThreadId)) {
+      return;
+    }
+    // Otherwise fallback to the latest thread
+    if (threads.data[0]) {
+      ui.setActiveAiThreadId(threads.data[0].id);
+    } else {
       creating.current = true;
       void newThread().finally(() => (creating.current = false));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [threads.data, routeThreadId, panelThread]);
+  }, [threads.data, routeThreadId, ui.activeAiThreadId]);
 
   const title = threads.data?.find((t) => t.id === activeId)?.title ?? "New conversation";
 
@@ -263,7 +279,7 @@ export function AiPanel({
                     await remove({ data: { id: t.id } });
                     await qc.invalidateQueries({ queryKey: ["ai-threads"] });
                     if (t.id === activeId) {
-                      setPanelThread(null);
+                      ui.setActiveAiThreadId(null);
                       if (routeThreadId) void navigate({ to: "/ai" });
                     }
                   }}
@@ -283,6 +299,18 @@ export function AiPanel({
                 </DropdownMenuItem>
               </>
             )}
+            <DropdownMenuSeparator />
+            <div className="flex items-center justify-between px-2.5 py-1.5 text-xs select-none">
+              <span className="flex items-center gap-2 font-medium text-foreground">
+                <Compass className="size-3.5 text-primary" />
+                Auto-switch tabs
+              </span>
+              <Switch
+                checked={autoNavigate}
+                onCheckedChange={setAutoNavigate}
+                className="scale-75"
+              />
+            </div>
           </DropdownMenuContent>
         </DropdownMenu>
         {onClose && (
@@ -314,7 +342,7 @@ function ThreadLoader({ threadId }: { threadId: string }) {
   const q = useQuery({
     queryKey: ["ai-thread", threadId],
     queryFn: () => get({ data: { id: threadId } }),
-    staleTime: Infinity,
+    staleTime: 5000,
   });
   if (q.isLoading)
     return (
@@ -333,8 +361,27 @@ function ThreadLoader({ threadId }: { threadId: string }) {
   );
 }
 
+const TAB_ROUTES: Record<string, string> = {
+  overview: "/",
+  tasks: "/tasks",
+  projects: "/projects",
+  sales: "/sales",
+  calendar: "/calendar",
+  timeline: "/timeline",
+  reports: "/reports",
+  team: "/team",
+  documents: "/documents",
+  notes: "/notes",
+  settings: "/settings",
+  beacon: "/beacon",
+};
+
 function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessage[] }) {
   const { state, ui, refresh } = useStore();
+  const navigate = useNavigate();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const { autoNavigate } = useUserAiConfig();
+  const handledNavigationsRef = useRef<Set<string>>(new Set());
   const qc = useQueryClient();
   const [input, setInput] = useState("");
   const [ctx, setCtx] = useState("workspace");
@@ -347,6 +394,19 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
   const [attachedDocs, setAttachedDocs] = useState<
     Array<{ name: string; size: number; text: string }>
   >([]);
+
+  const activeChips = useMemo(() => {
+    if (pathname.startsWith("/projects")) {
+      return [
+        "Why are projects marked At Risk?",
+        "Which projects are behind schedule?",
+        "Summarize overall project health",
+        "What should I focus on today?",
+        "Create a project plan",
+      ];
+    }
+    return CHIPS;
+  }, [pathname]);
 
   const handleDocumentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -448,6 +508,7 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
     onFinish: ({ message }) => {
       void refresh();
       void qc.invalidateQueries({ queryKey: ["ai-threads"] });
+      void qc.invalidateQueries({ queryKey: ["ai-thread", threadId] });
       ta.current?.focus();
       if (autoPlay && message) {
         const text = message.parts
@@ -467,6 +528,44 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
       messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }
   }, [messages, busy, status]);
+
+  // Auto-switch tab/view when AI invokes navigate_to_view tool
+  useEffect(() => {
+    if (!autoNavigate || messages.length === 0) return;
+    for (const msg of messages) {
+      if (msg.role !== "assistant" || !msg.parts) continue;
+      for (const part of msg.parts) {
+        if (!isToolUIPart(part)) continue;
+        const toolName = getToolName(part);
+        const isNavTool =
+          toolName === "navigate_to_view" ||
+          (part as { type?: string }).type === "tool-navigate_to_view";
+        if (!isNavTool) continue;
+        const callId = part.toolCallId;
+        if (!callId || handledNavigationsRef.current.has(callId)) continue;
+        handledNavigationsRef.current.add(callId);
+
+        const anyPart = part as { args?: any; input?: any; output?: any };
+        const rawArgs = (anyPart.args || anyPart.input) as
+          | { tab?: string; projectId?: string | null; label?: string }
+          | undefined;
+        const rawOut = anyPart.output as
+          | { tab?: string; projectId?: string | null; label?: string }
+          | undefined;
+        const tab = (rawOut?.tab || rawArgs?.tab || "").toLowerCase();
+        const projectId = rawOut?.projectId || rawArgs?.projectId;
+
+        let targetPath = TAB_ROUTES[tab] || "/";
+        if (tab === "projects" && projectId) {
+          targetPath = `/projects/${projectId}`;
+        }
+
+        if (typeof window !== "undefined" && window.location.pathname !== targetPath) {
+          void navigate({ to: targetPath as any });
+        }
+      }
+    }
+  }, [messages, autoNavigate, navigate]);
 
   const send = (text: string) => {
     let t = text.trim();
@@ -613,10 +712,10 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
       </Conversation>
 
       <div className="p-2 sm:p-3 pt-1 pb-3 bg-transparent border-t-0">
-        <div className="mx-auto w-[92%] max-w-[420px]">
+        <div className="mx-auto w-full max-w-[680px] px-2 sm:px-3">
           {messages.length === 0 && (
             <div className="mb-2 flex flex-wrap gap-1.5 justify-center">
-              {CHIPS.map((c) => (
+              {activeChips.map((c) => (
                 <button
                   key={c}
                   onClick={() => send(c)}

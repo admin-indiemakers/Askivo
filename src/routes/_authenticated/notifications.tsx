@@ -29,7 +29,12 @@ function NotificationsPage() {
         title="Notifications"
         subtitle={`${state.notifications.filter((n) => !n.read).length} unread`}
         actions={
-          <Button size="sm" variant="outline" onClick={readAll}>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={readAll}
+            className="h-9 rounded-full border-[#E9E4DC] bg-[#FFFFFF] hover:bg-[#FAF6EE] text-xs font-semibold text-[#171717] px-4 shadow-2xs cursor-pointer"
+          >
             Mark all as read
           </Button>
         }
@@ -43,20 +48,22 @@ function NotificationsPage() {
               key={n.id}
               onClick={() => readNotification(n.id)}
               className={cn(
-                "flex w-full items-center gap-3 border-b px-4 py-3 text-left last:border-0 hover:bg-muted/40",
-                !n.read && "bg-primary-soft/40",
+                "flex w-full items-center gap-3.5 border-b border-[#E9E4DC]/60 px-5 py-3.5 text-left last:border-0 hover:bg-[#FFFFFF]/70 transition-colors cursor-pointer",
+                !n.read && "bg-[#FAF6EE]/80",
               )}
             >
-              <span className="flex size-8 items-center justify-center rounded-lg bg-muted">
-                <I className="size-4 text-muted-foreground" />
+              <span className="flex size-9 items-center justify-center rounded-xl bg-[#FFFFFF] border border-[#E9E4DC] shadow-2xs text-[#6B7280]">
+                <I className="size-4 text-[#57534E]" />
               </span>
               <span className="flex-1">
-                <span className={cn("block text-sm", !n.read && "font-medium")}>{n.text}</span>
-                <span className="text-xs text-muted-foreground">
+                <span className={cn("block text-xs sm:text-sm text-[#171717]", !n.read ? "font-bold" : "font-medium")}>
+                  {n.text}
+                </span>
+                <span className="text-[11px] text-[#6B7280]">
                   {formatDistanceToNow(new Date(n.createdAt), { addSuffix: true })}
                 </span>
               </span>
-              {!n.read && <span className="size-2 rounded-full bg-primary" aria-label="Unread" />}
+              {!n.read && <span className="size-2 rounded-full bg-[#008080]" aria-label="Unread" />}
             </button>
           );
         })}

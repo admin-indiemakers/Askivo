@@ -25,6 +25,7 @@ import {
   Panel,
   ProjectStatusPill,
   colorClass,
+  getProjectIcon,
 } from "@/components/nexus/bits";
 import { TaskTable } from "@/components/nexus/task-table";
 import { Kanban } from "@/components/nexus/kanban";
@@ -79,6 +80,8 @@ function ProjectPage() {
   }));
   const maxLoad = Math.max(1, ...workload.map((w) => w.n));
   const activity = state.activity.filter((a) => a.projectId === p.id);
+  const icon = getProjectIcon(p);
+  const isImg = icon && (icon.startsWith("http://") || icon.startsWith("https://") || icon.startsWith("data:"));
 
   return (
     <div>
@@ -86,11 +89,17 @@ function ProjectPage() {
         <div className="flex min-w-0 gap-3">
           <span
             className={cn(
-              "flex size-11 shrink-0 items-center justify-center rounded-xl text-lg font-bold text-primary-foreground",
-              colorClass(p.color),
+              "flex size-11 shrink-0 items-center justify-center rounded-xl text-lg font-bold text-primary-foreground overflow-hidden",
+              isImg ? "bg-white p-0.5 border border-[#E9E4DC]" : colorClass(p.color),
             )}
           >
-            {p.name[0]}
+            {isImg ? (
+              <img src={icon} alt="" className="size-full rounded-lg object-cover" />
+            ) : icon ? (
+              <span className="text-2xl select-none leading-none">{icon}</span>
+            ) : (
+              p.name[0]
+            )}
           </span>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -118,22 +127,27 @@ function ProjectPage() {
             </div>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
+            className="h-9 gap-1.5 rounded-full border border-[#E9E4DC] bg-white px-3.5 text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#FAF6EE]"
             onClick={() => ui.askAI(`Summarize what happened in the ${p.name} project`)}
           >
-            <Bot className="size-4 text-primary" />
+            <Bot className="size-4 text-[#008080]" />
             Summarize
           </Button>
-          <Button size="sm" onClick={() => ui.setCreateTaskOpen({ projectId: p.id })}>
+          <Button
+            size="sm"
+            className="h-9 gap-1.5 rounded-full bg-[#008080] px-4 text-xs font-medium text-white shadow-2xs hover:bg-[#006666]"
+            onClick={() => ui.setCreateTaskOpen({ projectId: p.id })}
+          >
             <Plus className="size-4" />
             Task
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="icon" className="size-8" aria-label="More actions">
+              <Button variant="outline" size="icon" className="size-9 rounded-full border border-[#E9E4DC] bg-white text-[#171717] shadow-2xs hover:bg-[#FAF6EE]" aria-label="More actions">
                 <MoreHorizontal className="size-4" />
               </Button>
             </DropdownMenuTrigger>
@@ -164,9 +178,13 @@ function ProjectPage() {
       </div>
 
       <Tabs defaultValue="overview">
-        <TabsList className="mb-4">
+        <TabsList className="mb-5 inline-flex flex-wrap items-center gap-1 rounded-full border border-[#E9E4DC] bg-[#FAF6EE] p-1">
           {["overview", "tasks", "board", "timeline", "files", "activity"].map((t) => (
-            <TabsTrigger key={t} value={t} className="capitalize">
+            <TabsTrigger
+              key={t}
+              value={t}
+              className="rounded-full px-4 py-1.5 text-xs font-medium text-[#6B7280] capitalize transition-colors data-[state=active]:border data-[state=active]:border-[#E9E4DC] data-[state=active]:bg-white data-[state=active]:font-semibold data-[state=active]:text-[#171717] data-[state=active]:shadow-2xs"
+            >
               {t}
             </TabsTrigger>
           ))}

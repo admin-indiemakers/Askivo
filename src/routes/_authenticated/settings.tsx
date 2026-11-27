@@ -137,41 +137,79 @@ function SettingsPage() {
 
   return (
     <div className="max-w-3xl">
-      <PageHeader title="Settings" />
+      <PageHeader
+        title="Settings"
+        actions={
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/60 bg-emerald-50/70 px-3 py-1 text-xs font-semibold text-emerald-800">
+            <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            Preferences & Workspace Config
+          </div>
+        }
+      />
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="mb-4 flex-wrap">
-          <TabsTrigger value="profile">Profile</TabsTrigger>
-          <TabsTrigger value="team">Team</TabsTrigger>
-          <TabsTrigger value="ai">AI Configuration</TabsTrigger>
-          <TabsTrigger value="audit">AI Audit Trail</TabsTrigger>
-          <TabsTrigger value="notifications">Notifications</TabsTrigger>
-          <TabsTrigger value="appearance">Appearance</TabsTrigger>
+        <TabsList className="mb-6 inline-flex flex-wrap items-center gap-1 rounded-full border border-[#E9E4DC] bg-[#FAF6EE] p-1">
+          <TabsTrigger
+            value="profile"
+            className="rounded-full px-4 py-1.5 text-xs font-medium text-[#6B7280] transition-colors data-[state=active]:border data-[state=active]:border-[#E9E4DC] data-[state=active]:bg-white data-[state=active]:font-semibold data-[state=active]:text-[#171717] data-[state=active]:shadow-2xs"
+          >
+            Profile
+          </TabsTrigger>
+          <TabsTrigger
+            value="team"
+            className="rounded-full px-4 py-1.5 text-xs font-medium text-[#6B7280] transition-colors data-[state=active]:border data-[state=active]:border-[#E9E4DC] data-[state=active]:bg-white data-[state=active]:font-semibold data-[state=active]:text-[#171717] data-[state=active]:shadow-2xs"
+          >
+            Team
+          </TabsTrigger>
+          <TabsTrigger
+            value="ai"
+            className="rounded-full px-4 py-1.5 text-xs font-medium text-[#6B7280] transition-colors data-[state=active]:border data-[state=active]:border-[#E9E4DC] data-[state=active]:bg-white data-[state=active]:font-semibold data-[state=active]:text-[#171717] data-[state=active]:shadow-2xs"
+          >
+            AI Configuration
+          </TabsTrigger>
+          <TabsTrigger
+            value="audit"
+            className="rounded-full px-4 py-1.5 text-xs font-medium text-[#6B7280] transition-colors data-[state=active]:border data-[state=active]:border-[#E9E4DC] data-[state=active]:bg-white data-[state=active]:font-semibold data-[state=active]:text-[#171717] data-[state=active]:shadow-2xs"
+          >
+            AI Audit Trail
+          </TabsTrigger>
+          <TabsTrigger
+            value="notifications"
+            className="rounded-full px-4 py-1.5 text-xs font-medium text-[#6B7280] transition-colors data-[state=active]:border data-[state=active]:border-[#E9E4DC] data-[state=active]:bg-white data-[state=active]:font-semibold data-[state=active]:text-[#171717] data-[state=active]:shadow-2xs"
+          >
+            Notifications
+          </TabsTrigger>
+          <TabsTrigger
+            value="appearance"
+            className="rounded-full px-4 py-1.5 text-xs font-medium text-[#6B7280] transition-colors data-[state=active]:border data-[state=active]:border-[#E9E4DC] data-[state=active]:bg-white data-[state=active]:font-semibold data-[state=active]:text-[#171717] data-[state=active]:shadow-2xs"
+          >
+            Appearance
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="profile">
           <Panel title="Profile">
-            <div className="space-y-3 p-4">
+            <div className="space-y-4 p-5">
               <div className="flex items-center gap-3">
                 <MemberAvatar member={me} size="lg" />
                 <div>
-                  <p className="font-medium">{me?.name}</p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="font-semibold text-[#171717]">{me?.name}</p>
+                  <p className="text-xs text-[#6B7280]">
                     {me?.email} · {state.myRole ? ROLE_LABEL[state.myRole] : "No role"}
                   </p>
                 </div>
               </div>
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="space-y-1.5">
-                  <Label htmlFor="pname">Name</Label>
-                  <Input id="pname" value={name} onChange={(e) => setName(e.target.value)} />
+                  <Label htmlFor="pname" className="text-xs font-medium text-[#171717]">Name</Label>
+                  <Input id="pname" value={name} onChange={(e) => setName(e.target.value)} className="rounded-xl border-[#E9E4DC] bg-white text-xs" />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="ptitle">Job title</Label>
-                  <Input id="ptitle" value={title} onChange={(e) => setTitle(e.target.value)} />
+                  <Label htmlFor="ptitle" className="text-xs font-medium text-[#171717]">Job title</Label>
+                  <Input id="ptitle" value={title} onChange={(e) => setTitle(e.target.value)} className="rounded-xl border-[#E9E4DC] bg-white text-xs" />
                 </div>
                 <div className="space-y-1.5">
-                  <Label>Availability</Label>
+                  <Label className="text-xs font-medium text-[#171717]">Availability</Label>
                   <Select value={avail} onValueChange={(v) => setAvail(v as typeof avail)}>
-                    <SelectTrigger aria-label="Availability">
+                    <SelectTrigger aria-label="Availability" className="rounded-xl border-[#E9E4DC] bg-white text-xs">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -182,9 +220,11 @@ function SettingsPage() {
                   </Select>
                 </div>
               </div>
-              <Button size="sm" onClick={() => void saveProfile()}>
-                Save
-              </Button>
+              <div>
+                <Button size="sm" onClick={() => void saveProfile()} className="h-9 rounded-full bg-[#008080] px-5 text-xs font-medium text-white shadow-2xs hover:bg-[#006666]">
+                  Save Profile
+                </Button>
+              </div>
             </div>
           </Panel>
         </TabsContent>

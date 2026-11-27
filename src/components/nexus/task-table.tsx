@@ -74,17 +74,17 @@ export function TaskTable({
   }) => (
     <th
       className={cn(
-        "px-3 py-2 text-left text-[11px] font-medium uppercase tracking-wide text-muted-foreground",
+        "px-3.5 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]",
         className,
       )}
     >
       <button
-        className="inline-flex items-center gap-1 hover:text-foreground"
+        className="inline-flex items-center gap-1 hover:text-[#171717] transition-colors"
         onClick={() => setSort((s) => ({ k, dir: s.k === k ? (s.dir === 1 ? -1 : 1) : 1 }))}
       >
         {children}
         {sort.k === k &&
-          (sort.dir === 1 ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />)}
+          (sort.dir === 1 ? <ArrowUp className="size-3 text-[#008080]" /> : <ArrowDown className="size-3 text-[#008080]" />)}
       </button>
     </th>
   );
@@ -92,19 +92,22 @@ export function TaskTable({
   return (
     <div>
       {toolbar && (
-        <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2.5">
-          <div className="relative min-w-40 flex-1">
-            <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <div className="flex flex-wrap items-center gap-2.5 pb-4 mb-2 border-b border-[#E9E4DC]/60">
+          <div className="relative min-w-44 flex-1">
+            <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-[#9CA3AF]" />
             <Input
               aria-label="Search tasks"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search tasks…"
-              className="h-8 pl-8 text-sm"
+              className="h-9 w-full rounded-full border-[#E9E4DC] bg-[#FFFFFF] pl-8 pr-3 text-xs placeholder:text-[#9CA3AF] text-[#171717] shadow-2xs focus-visible:ring-1 focus-visible:ring-[#008080]"
             />
           </div>
           <Select value={status} onValueChange={setStatus}>
-            <SelectTrigger className="h-8 w-36 text-xs" aria-label="Filter status">
+            <SelectTrigger
+              className="h-9 w-36 sm:w-40 rounded-full border-[#E9E4DC] bg-[#FFFFFF] text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#F5F2ED] cursor-pointer"
+              aria-label="Filter status"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -117,7 +120,10 @@ export function TaskTable({
             </SelectContent>
           </Select>
           <Select value={prio} onValueChange={setPrio}>
-            <SelectTrigger className="h-8 w-36 text-xs" aria-label="Filter priority">
+            <SelectTrigger
+              className="h-9 w-36 sm:w-40 rounded-full border-[#E9E4DC] bg-[#FFFFFF] text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#F5F2ED] cursor-pointer"
+              aria-label="Filter priority"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -131,36 +137,36 @@ export function TaskTable({
           </Select>
         </div>
       )}
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="border-b bg-muted/40">
-            <tr>
-              <H k="title" className="pl-4">
+      <div className="overflow-x-auto min-w-0">
+        <table className="w-full min-w-[540px] text-sm">
+          <thead>
+            <tr className="border border-[#E9E4DC]/80 bg-[#FFFFFF] rounded-xl shadow-2xs">
+              <H k="title" className="pl-4 rounded-l-xl">
                 Task
               </H>
               {!hideProject && <H k="project">Project</H>}
-              <th className="px-3 py-2 text-left text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              <th className="px-3.5 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
                 Assignee
               </th>
               <H k="priority">Priority</H>
               <H k="status">Status</H>
-              <H k="dueDate">Due</H>
+              <H k="dueDate" className="rounded-r-xl pr-4">Due</H>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="divide-y divide-[#E9E4DC]/60">
             {rows.map((t) => {
               const p = projectById(state, t.projectId);
               return (
                 <tr
                   key={t.id}
-                  className="group cursor-pointer border-b last:border-0 hover:bg-muted/40"
+                  className="group cursor-pointer hover:bg-[#FFFFFF]/70 transition-colors h-[44px]"
                   onClick={() => ui.setOpenTaskId(t.id)}
                 >
-                  <td className={cn("pl-4 pr-3", compact ? "py-2" : "py-2.5")}>
+                  <td className={cn("pl-4 pr-3", compact ? "py-1.5" : "py-2.5")}>
                     <span
                       className={cn(
-                        "font-medium",
-                        t.status === "done" && "text-muted-foreground line-through",
+                        "font-semibold text-xs sm:text-sm text-[#171717] group-hover:text-[#008080] transition-colors",
+                        t.status === "done" && "text-[#9CA3AF] line-through",
                       )}
                     >
                       {t.title}
@@ -168,14 +174,13 @@ export function TaskTable({
                   </td>
                   {!hideProject && (
                     <td className="px-3">
-                      <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
-                        <span className={cn("size-2 rounded-sm", colorClass(p?.color ?? ""))} />
-                        {p?.name}
+                      <span className="truncate text-xs text-[#6B7280] font-medium">
+                        {p?.name ?? "No Project"}
                       </span>
                     </td>
                   )}
                   <td className="px-3">
-                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs">
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-[#171717]">
                       <MemberAvatar member={memberById(state, t.assigneeId)} size="xs" />
                       {memberById(state, t.assigneeId)?.name.split(" ")[0] ?? "Unassigned"}
                     </span>
@@ -191,7 +196,7 @@ export function TaskTable({
                       }
                     >
                       <SelectTrigger
-                        className="h-7 w-32 border-transparent bg-transparent px-2 text-xs shadow-none hover:border-border"
+                        className="h-7 w-32 border-[#E9E4DC] bg-[#FFFFFF] px-2 text-xs shadow-2xs hover:bg-[#FAF6EE]"
                         aria-label="Change status"
                       >
                         <SelectValue />
@@ -205,7 +210,7 @@ export function TaskTable({
                       </SelectContent>
                     </Select>
                   </td>
-                  <td className="px-3">
+                  <td className="px-3 pr-4">
                     <DueLabel date={t.dueDate} done={t.status === "done"} />
                   </td>
                 </tr>

@@ -525,6 +525,72 @@ export function ProjectsMini({
   );
 }
 
+export function TeamWorkloadMini({
+  members,
+}: {
+  members: Array<{
+    id: string;
+    name: string;
+    jobTitle?: string;
+    availabilityStatus?: string;
+    openTasks: number;
+    activeTasks?: number;
+    overdue?: number;
+    hasNothingAssigned?: boolean;
+  }>;
+}) {
+  return (
+    <div className="rounded-xl border border-[#DDD7CB] dark:border-border bg-white dark:bg-card p-3 shadow-2xs space-y-2">
+      <div className="flex items-center justify-between text-xs font-semibold text-foreground px-0.5">
+        <span>Team Workload & Capacity</span>
+        <span className="text-[11px] text-muted-foreground font-normal">
+          {members.filter((m) => m.hasNothingAssigned || m.openTasks === 0).length} of{" "}
+          {members.length} available
+        </span>
+      </div>
+      <div className="divide-y divide-[#EFECE5] dark:divide-border/60">
+        {members.map((m) => {
+          const isEmptyBucket = m.hasNothingAssigned || m.openTasks === 0;
+          return (
+            <div
+              key={m.id}
+              className="flex items-center justify-between py-2 text-xs first:pt-1 last:pb-0.5"
+            >
+              <div className="min-w-0 pr-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-medium text-foreground truncate">{m.name}</span>
+                  {isEmptyBucket ? (
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/40">
+                      Empty Bucket
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 border border-amber-200/60 dark:border-amber-800/40">
+                      {m.openTasks} {m.openTasks === 1 ? "task" : "tasks"}
+                    </span>
+                  )}
+                </div>
+                {m.jobTitle && (
+                  <p className="text-[11px] text-muted-foreground truncate mt-0.5">{m.jobTitle}</p>
+                )}
+              </div>
+              <div className="text-right shrink-0">
+                <span className="text-[11px] text-muted-foreground font-medium">
+                  {isEmptyBucket ? "0 open tasks" : `${m.openTasks} assigned`}
+                  {Boolean(m.overdue && m.overdue > 0) && (
+                    <span className="text-destructive font-semibold ml-1">
+                      ({m.overdue} overdue)
+                    </span>
+                  )}
+                </span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function SavedCrmDealCard({
   deal,
 }: {

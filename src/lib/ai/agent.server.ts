@@ -21,6 +21,7 @@ import {
   removeHardcodedWorkspaceData,
   resolveContext,
   scheduleMeetingOp,
+  updateProjectOp,
   updateTask,
   type OpsContext,
 } from "./workspace-ops";
@@ -546,6 +547,33 @@ function buildTools(ctx: OpsContext, appUrl?: string) {
         return r.ok ? { saved: true, task: r.data } : { saved: false, error: r.error };
       },
     }),
+    update_project: tool({
+      description:
+        "Update a project's settings, logo, emoji icon, brand color, status, priority, or name. Can match projectId by ID (e.g. 'p-...') or by project name (e.g. 'Next Gen', 'Lourve', 'DeeYam'). Use this when the user asks to add a logo, icon, emoji, or change details of a project.",
+      inputSchema: z.object({
+        projectId: z.string().describe("Project ID (e.g. 'p-...') or project name (e.g. 'Next Gen')"),
+        icon: z.string().nullish().describe("Emoji symbol (e.g. '🍔', '🚀', '💻', '💼') or image/logo URL"),
+        color: z.string().nullish().describe("Base color: 'primary', 'purple', 'blue', 'emerald', 'amber', 'rose', 'teal'"),
+        name: z.string().nullish().describe("Updated project title"),
+        description: z.string().nullish().describe("Updated project scope or description"),
+        status: z.enum(["planning", "in_progress", "completed", "at_risk"]).nullish(),
+        priority: priority.nullish(),
+        deadline: z.string().nullish().describe("YYYY-MM-DD"),
+      }),
+      execute: async (input) => {
+        const r = await updateProjectOp(ctx, {
+          projectId: input.projectId,
+          icon: input.icon ?? null,
+          color: input.color ?? null,
+          name: input.name ?? null,
+          description: input.description ?? null,
+          status: input.status ?? null,
+          priority: input.priority ?? null,
+          deadline: input.deadline ?? null,
+        });
+        return r.ok ? { saved: true, project: r.data } : { saved: false, error: r.error };
+      },
+    }),
     propose_bulk_changes: tool({
       description:
         "Propose changes to two or more tasks. Nothing is saved: the user sees a confirmation card and must approve. Use for any bulk or consequential change.",
@@ -974,6 +1002,44 @@ function buildTools(ctx: OpsContext, appUrl?: string) {
         return listCalendarEventsOp(ctx, f);
       },
     }),
+    navigate_to_view: tool({
+      description:
+        "Switch or navigate the user's workspace screen/tab to the relevant section (e.g. 'tasks', 'projects', 'sales', 'calendar', 'timeline', 'reports', 'team', 'documents', 'notes', 'settings', 'beacon', or 'overview', or to a specific project). Call this tool whenever the user asks to see, open, switch to, view, or check tasks ('any task for me today', 'my tasks', 'tasks due today'), projects, CRM deals, calendar, timeline, team members, reports, settings, etc.",
+      inputSchema: z.object({
+        tab: z
+          .enum([
+            "overview",
+            "tasks",
+            "projects",
+            "sales",
+            "calendar",
+            "timeline",
+            "reports",
+            "team",
+            "documents",
+            "notes",
+            "settings",
+            "beacon",
+          ])
+          .describe("The workspace section/tab to switch to."),
+        projectId: z
+          .string()
+          .nullish()
+          .describe("Optional project ID if navigating to a specific project."),
+        label: z
+          .string()
+          .nullish()
+          .describe("Human-readable label for the tab, e.g. 'My Tasks' or 'Sales CRM'"),
+      }),
+      execute: async ({ tab, projectId, label }) => {
+        return {
+          navigated: true,
+          tab,
+          projectId: projectId ?? null,
+          label: label || tab,
+        };
+      },
+    }),
   };
 }
 
@@ -1080,6 +1146,10 @@ Rules:
 - After a save, confirm with the task title, assignee, project and exact due date.
 - For workload questions call get_team_workload and give useful reminders (e.g. "Arjun has no active tasks and may be available for new work").
 - For summaries, risk flags and sprint reports use list_projects / search_tasks and cite numbers.
+- AUTOMATIC TAB / VIEW SWITCHING:
+  * You can switch the user's workspace screen/tab to what they want to see using the navigate_to_view tool!
+  * Whenever the user asks to see, view, open, check, or switch to a specific tab or asks about content located in that tab (for example: "any task for me today", "show my tasks", "what are my tasks" -> tab: 'tasks'; "show deals / CRM / pipeline" -> tab: 'sales'; "show projects" or "open project X" -> tab: 'projects' with optional projectId; "open calendar" / "what's on my schedule" -> tab: 'calendar'; "show team / members" -> tab: 'team'; "reports / analytics" -> tab: 'reports'; "timeline / roadmap" -> tab: 'timeline'; "settings" -> tab: 'settings'; "documents" -> tab: 'documents'; "notes" -> tab: 'notes'), invoke navigate_to_view alongside your normal response and data tools!
+  * This allows the user's background screen to immediately display the relevant view while chatting with you.
 - Be concise. Use markdown lists and bold for key numbers. Refer to tasks by title, not id.`;
 }
 

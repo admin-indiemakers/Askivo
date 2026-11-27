@@ -1,10 +1,13 @@
 import { useMemo } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { getToolName, isToolUIPart, type TextUIPart, type UIMessage } from "ai";
 import {
   AlertCircle,
   Check,
   CheckCircle2,
+  Compass,
   Copy,
+  ExternalLink,
   RotateCcw,
   Sparkles,
   ThumbsDown,
@@ -30,6 +33,7 @@ import {
   SavedMeetingCard,
   SavedTaskCard,
   TaskRows,
+  TeamWorkloadMini,
   WorkspaceOnboardingCard,
 } from "./ai-cards";
 import { cn } from "@/lib/utils";
@@ -185,12 +189,27 @@ export interface UnifiedResponseData {
   }>;
   fallbackTaskIds: string[];
   fallbackDeals: NonNullable<RawToolOut["deals"]>;
+  fallbackMembers: Array<{
+    id: string;
+    name: string;
+    jobTitle?: string;
+    availabilityStatus?: string;
+    openTasks: number;
+    activeTasks?: number;
+    overdue?: number;
+    hasNothingAssigned?: boolean;
+  }>;
+  navigationAction: {
+    tab: string;
+    projectId?: string | null;
+    label?: string | null;
+  } | null;
   statusBadge: { label: string; tone: "success" | "pending" | "error" } | null;
   hasInFlightTools: boolean;
 }
 
 const KNOWN_TOOL_NAME_RE =
-  /\b(get_team_workload|search_members|add_team_member|propose_workspace_onboarding|clean_and_seed_candidates|remove_hardcoded_data|list_projects|search_tasks|get_recent_activity|create_task|update_task|propose_bulk_changes|propose_project_plan|list_crm_pipeline|list_crm_companies|list_crm_contacts|list_crm_activities|create_crm_company|create_crm_contact|create_crm_deal|update_crm_deal|log_crm_activity|complete_crm_activity|propose_meeting|schedule_meeting|list_calendar_events)\b/gi;
+  /\b(get_team_workload|search_members|add_team_member|propose_workspace_onboarding|clean_and_seed_candidates|remove_hardcoded_data|list_projects|search_tasks|get_recent_activity|create_task|update_task|propose_bulk_changes|propose_project_plan|list_crm_pipeline|list_crm_companies|list_crm_contacts|list_crm_activities|create_crm_company|create_crm_contact|create_crm_deal|update_crm_deal|log_crm_activity|complete_crm_activity|propose_meeting|schedule_meeting|list_calendar_events|navigate_to_view)\b/gi;
 
 export function humanizeError(raw: string): string {
   let clean = raw
@@ -323,6 +342,8 @@ export function extractUnifiedResponseData(parts: UIMessage["parts"]): UnifiedRe
   let fallbackProjects: UnifiedResponseData["fallbackProjects"] = [];
   let fallbackTaskIds: string[] = [];
   let fallbackDeals: NonNullable<RawToolOut["deals"]> = [];
+  let fallbackMembers: UnifiedResponseData["fallbackMembers"] = [];
+  let navigationAction: UnifiedResponseData["navigationAction"] = null;
 
   for (const part of parts) {
     if (!isToolUIPart(part)) continue;
@@ -428,6 +449,20 @@ export function extractUnifiedResponseData(parts: UIMessage["parts"]): UnifiedRe
       fallbackTaskIds = out.tasks.map((t) => t.id);
     } else if (name === "list_crm_pipeline" && Array.isArray(out.deals)) {
       fallbackDeals = out.deals;
+    } else if (
+      (name === "get_team_workload" || name === "search_members") &&
+      Array.isArray((out as any).members)
+    ) {
+      fallbackMembers = (out as any).members;
+    } else if (name === "navigate_to_view") {
+      const rawOut = out as { tab?: string; projectId?: string | null; label?: string } | null;
+      if (rawOut?.tab) {
+        navigationAction = {
+          tab: rawOut.tab,
+          projectId: rawOut.projectId ?? null,
+          label: rawOut.label ?? rawOut.tab,
+        };
+      }
     }
   }
 
@@ -531,6 +566,8 @@ export function extractUnifiedResponseData(parts: UIMessage["parts"]): UnifiedRe
     fallbackProjects: shouldShowFallbackRead ? fallbackProjects : [],
     fallbackTaskIds: shouldShowFallbackRead ? fallbackTaskIds : [],
     fallbackDeals: shouldShowFallbackRead ? fallbackDeals : [],
+    fallbackMembers: shouldShowFallbackRead ? fallbackMembers : [],
+    navigationAction,
     statusBadge,
     hasInFlightTools,
   };
@@ -646,6 +683,66 @@ export interface AiUnifiedResponseProps {
   onRetry?: (() => void) | undefined;
 }
 
+const TAB_LABELS: Record<string, string> = {
+  overview: "Overview",
+  tasks: "My Tasks",
+  projects: "Projects",
+  sales: "Sales CRM",
+  calendar: "Calendar",
+  timeline: "Timeline",
+  reports: "Reports & Analytics",
+  team: "Team",
+  documents: "Documents",
+  notes: "Notes",
+  settings: "Settings",
+  beacon: "Beacon",
+};
+
+const TAB_ROUTES: Record<string, string> = {
+  overview: "/",
+  tasks: "/tasks",
+  projects: "/projects",
+  sales: "/sales",
+  calendar: "/calendar",
+  timeline: "/timeline",
+  reports: "/reports",
+  team: "/team",
+  documents: "/documents",
+  notes: "/notes",
+  settings: "/settings",
+  beacon: "/beacon",
+};
+
+function NavigationPill({
+  tab,
+  projectId,
+  label,
+}: {
+  tab: string;
+  projectId?: string | null;
+  label?: string | null;
+}) {
+  const navigate = useNavigate();
+  const displayLabel = label || TAB_LABELS[tab.toLowerCase()] || tab;
+  let targetPath = TAB_ROUTES[tab.toLowerCase()] || "/";
+  if (tab.toLowerCase() === "projects" && projectId) {
+    targetPath = `/projects/${projectId}`;
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => void navigate({ to: targetPath as any })}
+      className="inline-flex items-center gap-1.5 rounded-full border border-primary/25 bg-primary/5 px-2.5 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+      title={`Click to navigate to ${displayLabel}`}
+    >
+      <Compass className="size-3 text-primary shrink-0" />
+      <span>Switched view to <strong className="font-semibold">{displayLabel}</strong></span>
+      <ExternalLink className="size-2.5 opacity-60 ml-0.5" />
+    </button>
+  );
+}
+
 export function AiUnifiedResponse({
   messageId,
   parts,
@@ -676,7 +773,8 @@ export function AiUnifiedResponse({
   const hasFallbackRead =
     data.fallbackProjects.length > 0 ||
     data.fallbackTaskIds.length > 0 ||
-    data.fallbackDeals.length > 0;
+    data.fallbackDeals.length > 0 ||
+    data.fallbackMembers.length > 0;
 
   const shouldRenderProse = Boolean(data.displayText) && !data.suppressTextForStructuredMember;
   const hasVisibleContent =
@@ -734,6 +832,17 @@ export function AiUnifiedResponse({
             )}
           </div>
         </div>
+
+        {/* Navigation Indicator Pill */}
+        {data.navigationAction && (
+          <div className="mb-2">
+            <NavigationPill
+              tab={data.navigationAction.tab}
+              projectId={data.navigationAction.projectId}
+              label={data.navigationAction.label}
+            />
+          </div>
+        )}
 
         {/* Unified Content Flow */}
         <div className="space-y-3">
@@ -892,9 +1001,17 @@ export function AiUnifiedResponse({
               {data.fallbackProjects.length > 0 && (
                 <ProjectsMini items={data.fallbackProjects} />
               )}
+              {data.fallbackMembers.length > 0 && (
+                <TeamWorkloadMini members={data.fallbackMembers} />
+              )}
               {data.fallbackTaskIds.length > 0 && <TaskRows ids={data.fallbackTaskIds} />}
               {data.fallbackDeals.length > 0 && <CrmDealsMini deals={data.fallbackDeals} />}
             </div>
+          )}
+          {!hasVisibleContent && !isStreaming && (
+            <p className="text-xs text-muted-foreground italic py-1">
+              Workspace request completed. You can ask a follow-up or assign tasks below.
+            </p>
           )}
         </div>
 

@@ -43,19 +43,23 @@ export const toMember = (
   email: r.email,
 });
 
-export const toProject = (r: Tables["projects"]["Row"]): Project => ({
-  id: r.id,
-  name: r.name,
-  description: r.description,
-  ownerId: r.owner_id ?? "",
-  memberIds: r.member_ids,
-  status: r.status as Project["status"],
-  priority: r.priority as Project["priority"],
-  startDate: r.start_date,
-  deadline: r.deadline,
-  color: r.color,
-  milestones: (r.milestones as unknown as Milestone[]) ?? [],
-});
+export const toProject = (r: Tables["projects"]["Row"]): Project => {
+  const [baseColor, iconFromColor] = (r.color || "primary").split("|");
+  return {
+    id: r.id,
+    name: r.name,
+    description: r.description,
+    ownerId: r.owner_id ?? "",
+    memberIds: r.member_ids,
+    status: r.status as Project["status"],
+    priority: r.priority as Project["priority"],
+    startDate: r.start_date,
+    deadline: r.deadline,
+    color: baseColor || "primary",
+    milestones: (r.milestones as unknown as Milestone[]) ?? [],
+    icon: iconFromColor || undefined,
+  };
+};
 
 export const toTask = (r: Tables["tasks"]["Row"]): Task => ({
   id: r.id,
@@ -160,7 +164,10 @@ export function projectPatchToRow(p: Partial<Project>): Tables["projects"]["Upda
   if (p.priority !== undefined) o.priority = p.priority;
   if (p.startDate !== undefined) o.start_date = p.startDate;
   if (p.deadline !== undefined) o.deadline = p.deadline;
-  if (p.color !== undefined) o.color = p.color;
+  if (p.color !== undefined || p.icon !== undefined) {
+    const baseColor = p.color ? p.color.split("|")[0] : (p.color ?? "primary");
+    o.color = p.icon !== undefined ? (p.icon ? `${baseColor}|${p.icon}` : baseColor) : p.color;
+  }
   if (p.milestones !== undefined) o.milestones = p.milestones as never;
   return o;
 }

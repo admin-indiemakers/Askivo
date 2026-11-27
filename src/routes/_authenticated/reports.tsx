@@ -109,10 +109,11 @@ function Reports() {
     <div>
       <PageHeader
         title="Reports & Analytics"
+        subtitle="Completion trends, workload, status and project health across the workspace."
         actions={
           <>
             <Select value={proj} onValueChange={setProj}>
-              <SelectTrigger className="h-9 w-40" aria-label="Project">
+              <SelectTrigger className="h-9 w-36 sm:w-40 rounded-full border-[#E9E4DC] bg-[#FFFFFF] text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#FAF6EE] cursor-pointer" aria-label="Project">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -125,7 +126,7 @@ function Reports() {
               </SelectContent>
             </Select>
             <Select value={who} onValueChange={setWho}>
-              <SelectTrigger className="h-9 w-36" aria-label="Member">
+              <SelectTrigger className="h-9 w-36 rounded-full border-[#E9E4DC] bg-[#FFFFFF] text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#FAF6EE] cursor-pointer" aria-label="Member">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -138,7 +139,7 @@ function Reports() {
               </SelectContent>
             </Select>
             <Select value={range} onValueChange={setRange}>
-              <SelectTrigger className="h-9 w-32" aria-label="Date range">
+              <SelectTrigger className="h-9 w-32 rounded-full border-[#E9E4DC] bg-[#FFFFFF] text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#FAF6EE] cursor-pointer" aria-label="Date range">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -147,14 +148,19 @@ function Reports() {
                 <SelectItem value="56">Last 8 weeks</SelectItem>
               </SelectContent>
             </Select>
-            <Button size="sm" variant="outline" onClick={() => ui.askAI("Generate sprint report")}>
-              <Bot className="size-4 text-primary" />
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => ui.askAI("Generate sprint report")}
+              className="h-9 rounded-full border-[#E9E4DC] bg-[#FFFFFF] hover:bg-[#FAF6EE] text-xs font-semibold text-[#171717] shadow-2xs gap-1.5 px-4 cursor-pointer"
+            >
+              <Bot className="size-4 text-[#008080]" />
               Ask AI to analyze
             </Button>
           </>
         }
       />
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="mb-4 grid grid-cols-2 gap-4 md:grid-cols-4">
         {[
           ["Total tasks", tasks.length],
           ["Completed", tasks.filter((t) => t.status === "done").length],
@@ -164,9 +170,9 @@ function Reports() {
             `${tasks.length ? Math.round((tasks.filter((t) => t.status === "done").length / tasks.length) * 100) : 0}%`,
           ],
         ].map(([l, v]) => (
-          <div key={l} className="rounded-2xl border bg-card p-4 shadow-card">
-            <p className="text-xs text-muted-foreground">{l}</p>
-            <p className="mt-1 text-2xl font-semibold tabular-nums">{v}</p>
+          <div key={l} className="rounded-[20px] border border-[#E9E4DC] bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-5 shadow-[0_3px_12px_rgba(0,0,0,0.04)]">
+            <p className="text-xs font-medium text-[#6B7280]">{l}</p>
+            <p className="mt-1.5 text-2xl font-bold text-[#171717] tabular-nums">{v}</p>
           </div>
         ))}
       </div>
@@ -301,34 +307,34 @@ function Reports() {
       </div>
 
       <Panel title="Sales CRM activity & pipeline contribution" className="mt-4">
-        <div className="grid grid-cols-2 gap-3 p-4 md:grid-cols-4">
-          <div className="rounded-xl border bg-background p-3">
-            <p className="text-xs text-muted-foreground">Pipeline Value</p>
-            <p className="mt-1 text-lg font-semibold tabular-nums">
+        <div className="grid grid-cols-2 gap-3.5 p-1 md:grid-cols-4">
+          <div className="rounded-xl border border-[#E9E4DC] bg-[#FFFFFF] p-3.5 shadow-2xs">
+            <p className="text-xs font-medium text-[#6B7280]">Pipeline Value</p>
+            <p className="mt-1 text-lg font-bold text-[#171717] tabular-nums">
               {formatCrmCurrency(crmDealKpi.pipelineValue)}
             </p>
-            <p className="text-[11px] text-muted-foreground">{crmDealKpi.openDeals} open deals</p>
+            <p className="text-[11px] text-[#6B7280]">{crmDealKpi.openDeals} open deals</p>
           </div>
-          <div className="rounded-xl border bg-background p-3">
-            <p className="text-xs text-muted-foreground">Closed Won</p>
-            <p className="mt-1 text-lg font-semibold tabular-nums">
+          <div className="rounded-xl border border-[#E9E4DC] bg-[#FFFFFF] p-3.5 shadow-2xs">
+            <p className="text-xs font-medium text-[#6B7280]">Closed Won</p>
+            <p className="mt-1 text-lg font-bold text-[#171717] tabular-nums">
               {formatCrmCurrency(crmDealKpi.wonValue)}
             </p>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-[11px] text-[#6B7280]">
               {crmDealKpi.wonDeals} won ({crmDealKpi.winRate}% win rate)
             </p>
           </div>
-          <div className="rounded-xl border bg-background p-3">
-            <p className="text-xs text-muted-foreground">Sales Activities Logged</p>
-            <p className="mt-1 text-lg font-semibold tabular-nums">{crmActKpi.total}</p>
-            <p className="text-[11px] text-muted-foreground">
+          <div className="rounded-xl border border-[#E9E4DC] bg-[#FFFFFF] p-3.5 shadow-2xs">
+            <p className="text-xs font-medium text-[#6B7280]">Sales Activities Logged</p>
+            <p className="mt-1 text-lg font-bold text-[#171717] tabular-nums">{crmActKpi.total}</p>
+            <p className="text-[11px] text-[#6B7280]">
               {crmActKpi.calls} calls · {crmActKpi.meetings} meetings · {crmActKpi.emails} emails
             </p>
           </div>
-          <div className="rounded-xl border bg-background p-3">
-            <p className="text-xs text-muted-foreground">Activities Completed</p>
-            <p className="mt-1 text-lg font-semibold tabular-nums">{crmActKpi.completed}</p>
-            <p className="text-[11px] text-muted-foreground">
+          <div className="rounded-xl border border-[#E9E4DC] bg-[#FFFFFF] p-3.5 shadow-2xs">
+            <p className="text-xs font-medium text-[#6B7280]">Activities Completed</p>
+            <p className="mt-1 text-lg font-bold text-[#171717] tabular-nums">{crmActKpi.completed}</p>
+            <p className="text-[11px] text-[#6B7280]">
               {crmActKpi.openReminders} open reminders
             </p>
           </div>

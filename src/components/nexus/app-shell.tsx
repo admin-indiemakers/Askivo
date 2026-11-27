@@ -144,7 +144,7 @@ function SidebarNav({
   };
 
   return (
-    <div className="flex h-full flex-col select-none bg-[#FAF8F5]">
+    <div className="flex h-full flex-col select-none bg-gradient-to-b from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7]">
       {/* Workspace Branding / Switcher */}
       <div
         className={cn("flex items-center gap-2 px-3 pb-2 pt-3", collapsed && "justify-center px-2")}
@@ -201,7 +201,7 @@ function SidebarNav({
               {!collapsed && <span>New</span>}
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-48 bg-[#FAF8F5] border border-[#E8E3D8]">
+          <DropdownMenuContent align="start" className="w-48 bg-white border border-[#E9E4DC] rounded-xl shadow-md p-1">
             <DropdownMenuItem onClick={() => ui.setCreateTaskOpen({})}>
               <ListChecks className="size-4 mr-2" />
               New task
@@ -235,7 +235,7 @@ function SidebarNav({
             onSearch?.();
           }}
           className={cn(
-            "flex h-9 w-full items-center gap-2 rounded-lg border border-[#DDD7CB] dark:border-border bg-white dark:bg-card hover:bg-[#F2EFE9] dark:hover:bg-muted/50 px-2.5 text-xs text-muted-foreground shadow-2xs transition-all cursor-pointer group",
+            "flex h-9 w-full items-center gap-2 rounded-full border border-[#E9E4DC] bg-white hover:bg-[#FFFFFF]/90 px-3 text-xs text-muted-foreground shadow-2xs transition-all cursor-pointer group",
             collapsed && "justify-center px-0 size-9",
           )}
           title={collapsed ? "Search projects, tasks, people… (⌘K)" : undefined}
@@ -247,7 +247,7 @@ function SidebarNav({
               <span className="flex-1 text-left font-normal truncate text-[11px] text-[#666666] group-hover:text-[#111111] transition-colors">
                 Search projects, tasks…
               </span>
-              <kbd className="rounded border border-[#DDD7CB] bg-[#FAF8F5] dark:bg-background px-1.5 py-0.2 text-[9px] font-medium text-[#777777]">
+              <kbd className="rounded-full border border-[#E9E4DC] bg-[#FAF8F5] px-2 py-0.5 text-[9px] font-medium text-[#777777]">
                 ⌘K
               </kbd>
             </>
@@ -269,10 +269,10 @@ function SidebarNav({
               onClick={onNavigate}
               title={collapsed ? n.label : undefined}
               className={cn(
-                "flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs transition-colors",
+                "flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-xs transition-colors",
                 active
-                  ? "bg-[#EAE5D9] font-semibold text-[#111111]"
-                  : "text-[#666666] hover:bg-[#F2EFE9] hover:text-[#111111]",
+                  ? "bg-[#FFFFFF] font-semibold text-[#171717] shadow-2xs border border-[#E9E4DC]"
+                  : "text-[#6B7280] hover:bg-[#FFFFFF]/70 hover:text-[#171717]",
                 collapsed && "justify-center px-0",
               )}
             >
@@ -320,10 +320,10 @@ function SidebarNav({
                   params={{ projectId: p.id }}
                   onClick={onNavigate}
                   className={cn(
-                    "flex items-center gap-2.5 rounded-lg pl-5 pr-2.5 py-1.5 text-xs transition-colors",
+                    "flex items-center gap-2.5 rounded-xl pl-5 pr-2.5 py-1.5 text-xs transition-colors",
                     path === `/projects/${p.id}`
-                      ? "bg-[#EAE5D9] font-semibold text-[#111111]"
-                      : "text-[#666666] hover:bg-[#F2EFE9] hover:text-[#111111]",
+                      ? "bg-[#FFFFFF] font-semibold text-[#171717] shadow-2xs border border-[#E9E4DC]"
+                      : "text-[#6B7280] hover:bg-[#FFFFFF]/70 hover:text-[#171717]",
                   )}
                 >
                   <span className={cn("size-2 rounded-full shrink-0", colorClass(p.color))} />
@@ -365,10 +365,10 @@ function SidebarNav({
                   params={{ projectId: p.id }}
                   onClick={onNavigate}
                   className={cn(
-                    "flex items-center gap-2.5 rounded-lg pl-5 pr-2.5 py-1.5 text-xs transition-colors",
+                    "flex items-center gap-2.5 rounded-xl pl-5 pr-2.5 py-1.5 text-xs transition-colors",
                     path === `/projects/${p.id}`
-                      ? "bg-[#EAE5D9] font-semibold text-[#111111]"
-                      : "text-[#666666] hover:bg-[#F2EFE9] hover:text-[#111111]",
+                      ? "bg-[#FFFFFF] font-semibold text-[#171717] shadow-2xs border border-[#E9E4DC]"
+                      : "text-[#6B7280] hover:bg-[#FFFFFF]/70 hover:text-[#171717]",
                   )}
                 >
                   <span className={cn("size-2 rounded-full shrink-0", colorClass(p.color))} />
@@ -727,9 +727,21 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isResizingAi) return;
 
-    const onPointerMove = (e: MouseEvent) => {
-      const delta = resizeStartXRef.current - e.clientX;
-      const newWidth = Math.min(800, Math.max(320, resizeStartWidthRef.current + delta));
+    const onPointerMove = (e: PointerEvent | MouseEvent | TouchEvent) => {
+      let clientX: number | null = null;
+      if ("clientX" in e && typeof e.clientX === "number") {
+        clientX = e.clientX;
+      } else if ("touches" in e && e.touches?.[0]) {
+        clientX = e.touches[0].clientX;
+      }
+      if (clientX === null) return;
+
+      const delta = resizeStartXRef.current - clientX;
+      const maxW =
+        typeof window !== "undefined"
+          ? Math.max(450, Math.min(850, window.innerWidth - 480))
+          : 800;
+      const newWidth = Math.min(maxW, Math.max(320, resizeStartWidthRef.current + delta));
       setAiDockWidth(newWidth);
     };
 
@@ -737,11 +749,23 @@ export function AppShell({ children }: { children: ReactNode }) {
       setIsResizingAi(false);
     };
 
-    document.addEventListener("mousemove", onPointerMove);
-    document.addEventListener("mouseup", onPointerUp);
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
+    window.addEventListener("mousemove", onPointerMove);
+    window.addEventListener("mouseup", onPointerUp);
+    window.addEventListener("touchmove", onPointerMove, { passive: false });
+    window.addEventListener("touchend", onPointerUp);
+    window.addEventListener("touchcancel", onPointerUp);
     return () => {
-      document.removeEventListener("mousemove", onPointerMove);
-      document.removeEventListener("mouseup", onPointerUp);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
+      window.removeEventListener("mousemove", onPointerMove);
+      window.removeEventListener("mouseup", onPointerUp);
+      window.removeEventListener("touchmove", onPointerMove);
+      window.removeEventListener("touchend", onPointerUp);
+      window.removeEventListener("touchcancel", onPointerUp);
     };
   }, [isResizingAi]);
 
@@ -774,11 +798,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="h-screen w-full overflow-hidden bg-white dark:bg-background p-3 sm:p-3.5 text-[#111111] flex gap-3 sm:gap-3.5">
       {/* 1. Main Dashboard Container (Sidebar + Main Workspace) */}
-      <div className="flex-1 flex h-full min-w-0 overflow-hidden rounded-[28px] md:rounded-[32px] border border-[#DDD7CB] dark:border-border bg-[#FAF8F5] dark:bg-card text-[#111111] font-sans antialiased shadow-[0_14px_45px_-10px_rgba(0,0,0,0.13),0_6px_18px_-2px_rgba(0,0,0,0.06),0_1px_3px_rgba(0,0,0,0.05)]">
+      <div className="flex-1 flex h-full min-w-0 overflow-hidden rounded-[28px] md:rounded-[32px] border border-[#DDD7CB] dark:border-border bg-gradient-to-b from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] text-[#111111] font-sans antialiased shadow-[0_14px_45px_-10px_rgba(0,0,0,0.13),0_6px_18px_-2px_rgba(0,0,0,0.06),0_1px_3px_rgba(0,0,0,0.05)]">
         {/* Persistent Left Sidebar (Desktop) */}
         <aside
           className={cn(
-            "hidden md:flex flex-col h-full border-r border-[#E8E3D8] dark:border-border bg-[#FAF8F5] transition-[width,margin] duration-200 z-20 shrink-0",
+            "hidden md:flex flex-col h-full border-r border-[#E9E4DC] dark:border-border bg-gradient-to-b from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] transition-[width,margin] duration-200 z-20 shrink-0",
             ui.sidebarOpen ? "w-[275px]" : "w-0 -ml-[275px] overflow-hidden border-none",
           )}
         >
@@ -789,7 +813,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <Sheet open={ui.mobileNav} onOpenChange={ui.setMobileNav}>
           <SheetContent
             side="left"
-            className="w-[280px] max-w-[80vw] bg-[#FAF8F5] p-0 text-[#111111] border-r border-[#E8E3D8]"
+            className="w-[280px] max-w-[80vw] bg-gradient-to-b from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-0 text-[#111111] border-r border-[#E9E4DC]"
           >
             <SheetTitle className="sr-only">Navigation</SheetTitle>
             <SidebarNav
@@ -824,7 +848,14 @@ export function AppShell({ children }: { children: ReactNode }) {
               </header>
 
               <main className="flex-1 overflow-y-auto bg-white dark:bg-background no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-                <div className="mx-auto max-w-[1280px] px-4 py-6 md:px-8">{children}</div>
+                <div
+                  className={cn(
+                    "mx-auto max-w-[1280px] py-6 transition-all duration-200",
+                    showAiDock ? "px-3 sm:px-5 md:px-6" : "px-4 sm:px-6 md:px-8",
+                  )}
+                >
+                  {children}
+                </div>
               </main>
             </>
           )}
@@ -836,39 +867,72 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div
           style={{ width: `${aiDockWidth}px` }}
           className={cn(
-            "relative shrink-0 flex flex-col h-full rounded-[28px] md:rounded-[32px] border border-[#DDD7CB] dark:border-border bg-white dark:bg-card text-[#111111] font-sans antialiased shadow-[0_14px_45px_-10px_rgba(0,0,0,0.13),0_6px_18px_-2px_rgba(0,0,0,0.06),0_1px_3px_rgba(0,0,0,0.05)] overflow-hidden transition-none",
+            "relative shrink-0 flex flex-col h-full rounded-[28px] md:rounded-[32px] border border-[#DDD7CB] dark:border-border bg-white dark:bg-card text-[#111111] font-sans antialiased shadow-[0_14px_45px_-10px_rgba(0,0,0,0.13),0_6px_18px_-2px_rgba(0,0,0,0.06),0_1px_3px_rgba(0,0,0,0.05)] transition-none",
             isResizingAi && "select-none",
           )}
         >
-          {/* Draggable resize handle in the gap between the two containers */}
+          {/* Draggable resize handle in the gap & border area between the containers */}
           <div
             role="separator"
             aria-orientation="vertical"
             aria-label="Resize AI assistant panel"
-            className={cn(
-              "group absolute -left-3 sm:-left-3.5 top-0 bottom-0 w-3 sm:w-3.5 cursor-col-resize z-30 flex items-center justify-center transition-colors",
-              isResizingAi ? "cursor-col-resize" : "",
-            )}
-            onMouseDown={(e) => {
+            aria-valuenow={aiDockWidth}
+            aria-valuemin={320}
+            aria-valuemax={850}
+            tabIndex={0}
+            onPointerDown={(e) => {
               e.preventDefault();
               resizeStartXRef.current = e.clientX;
               resizeStartWidthRef.current = aiDockWidth;
               setIsResizingAi(true);
             }}
+            onTouchStart={(e) => {
+              if (e.touches && e.touches[0]) {
+                resizeStartXRef.current = e.touches[0].clientX;
+                resizeStartWidthRef.current = aiDockWidth;
+                setIsResizingAi(true);
+              }
+            }}
+            onDoubleClick={() => setAiDockWidth(380)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowLeft") {
+                const maxW = Math.max(450, Math.min(850, window.innerWidth - 480));
+                setAiDockWidth((w) => Math.min(maxW, w + 24));
+              } else if (e.key === "ArrowRight") {
+                setAiDockWidth((w) => Math.max(320, w - 24));
+              }
+            }}
+            className={cn(
+              "group absolute -left-3.5 sm:-left-4 top-0 bottom-0 w-5 sm:w-6 cursor-col-resize z-40 flex items-center justify-center touch-none select-none",
+              isResizingAi ? "cursor-col-resize" : "",
+            )}
+            title="Drag or touch to resize AI chat (double click to reset)"
           >
+            {/* Visual handle grab pill centered along the border */}
             <div
               className={cn(
-                "w-1 h-8 rounded-full bg-[#DDD7CB] dark:bg-muted-foreground/30 group-hover:bg-primary transition-colors",
-                isResizingAi && "bg-primary h-12",
+                "w-1 h-9 rounded-full bg-[#DDD7CB] dark:bg-muted-foreground/30 transition-all duration-150 group-hover:bg-[#008080] group-hover:h-14 group-hover:w-1.5 shadow-2xs",
+                isResizingAi && "bg-[#008080] h-20 w-1.5 shadow-[0_0_10px_rgba(0,128,128,0.5)]",
               )}
             />
           </div>
 
-          <AiPanel
-            onClose={() => ui.setAiOpen(false)}
-            className="h-full border-none shadow-none rounded-none bg-transparent"
-          />
+          {/* Inner rounded container with overflow-hidden for child content */}
+          <div className="flex-1 flex flex-col h-full overflow-hidden rounded-[27px] md:rounded-[31px]">
+            <AiPanel
+              onClose={() => ui.setAiOpen(false)}
+              className="h-full border-none shadow-none rounded-none bg-transparent"
+            />
+          </div>
         </div>
+      )}
+
+      {/* Global dragging overlay to ensure uninterrupted pointer tracking across the page */}
+      {isResizingAi && (
+        <div
+          className="fixed inset-0 z-50 cursor-col-resize select-none"
+          style={{ userSelect: "none", touchAction: "none" }}
+        />
       )}
 
       {/* Floating Bottom-Right AI Assistant Trigger Icon */}

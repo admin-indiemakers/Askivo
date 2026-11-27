@@ -491,35 +491,41 @@ export function NotesPage({
       {/* Header */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
+          <div className="mb-1 inline-flex items-center gap-1.5 rounded-full border border-emerald-200/60 bg-emerald-50/70 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+            <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            Notes Workspace
+          </div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-[22px] font-semibold tracking-tight text-[#111111]">Notes</h1>
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#171717]">Notes</h1>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50/90 px-2.5 py-0.5 text-[11px] font-medium text-emerald-800">
               <Lock className="size-3" />
               {me ? `Private to ${me.name}` : "Private profile space"}
             </span>
           </div>
-          <p className="mt-0.5 text-[13px] text-[#666666]">
+          <p className="mt-0.5 text-sm text-[#6B7280]">
             Personal markdown notes, meeting logs, and checklists — isolated to your signed-in
             profile.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="hidden items-center gap-1.5 rounded-xl border border-[#E6E2D8] bg-white px-3 py-1.5 text-xs text-[#666666] sm:flex">
+          <div className="hidden items-center gap-1.5 rounded-full border border-[#E9E4DC] bg-white px-3 py-1.5 text-xs text-[#6B7280] shadow-2xs sm:flex">
             {me && <MemberAvatar member={me} size="xs" />}
-            <span>{counts.active} active</span>
+            <span className="font-semibold text-[#171717]">{counts.active}</span>
+            <span>active</span>
             <span className="text-[#CCCCCC]">·</span>
-            <span>{counts.pinned} pinned</span>
+            <span className="font-semibold text-[#171717]">{counts.pinned}</span>
+            <span>pinned</span>
           </div>
 
           <Popover>
             <PopoverTrigger asChild>
-              <Button variant="outline" size="sm" className="h-9 gap-1.5 border-[#E6E2D8] bg-white">
-                <Sparkles className="size-3.5 text-emerald-700" />
+              <Button variant="outline" size="sm" className="h-9 gap-1.5 rounded-full border-[#E9E4DC] bg-white text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#FAF6EE]">
+                <Sparkles className="size-3.5 text-[#008080]" />
                 Templates
               </Button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-56 p-1.5">
+            <PopoverContent align="end" className="w-56 rounded-2xl border-[#E9E4DC] p-1.5 shadow-md">
               <p className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 Start from template
               </p>
@@ -528,9 +534,9 @@ export function NotesPage({
                   key={tpl.id}
                   type="button"
                   onClick={() => void handleCreateNote(tpl.id)}
-                  className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-[#F2EFE9]"
+                  className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-xs hover:bg-[#FAF6EE]"
                 >
-                  <span className="font-medium text-[#111111]">{tpl.label}</span>
+                  <span className="font-medium text-[#171717]">{tpl.label}</span>
                   <span className="text-[11px] text-muted-foreground">{tpl.folder}</span>
                 </button>
               ))}
@@ -540,7 +546,7 @@ export function NotesPage({
           <Button
             onClick={() => void handleCreateNote("blank")}
             disabled={state.notesSetupRequired}
-            className="h-9 gap-1.5 rounded-lg bg-[#111111] px-3.5 text-xs font-medium text-white hover:bg-[#222222]"
+            className="h-9 gap-1.5 rounded-full bg-[#008080] px-4 text-xs font-medium text-white shadow-2xs hover:bg-[#006666]"
           >
             <Plus className="size-4" />
             New Note
@@ -553,27 +559,27 @@ export function NotesPage({
       {/* Main Split Workspace */}
       <div className="grid min-h-[620px] grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Left Pane: Search, Filters & Note Cards */}
-        <section className="flex flex-col rounded-2xl border border-[#E6E2D8] bg-white p-3.5 shadow-2xs lg:col-span-4 xl:col-span-4">
+        <section className="flex flex-col rounded-[20px] border border-[#E9E4DC] bg-gradient-to-br from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-3.5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] lg:col-span-4 xl:col-span-4">
           <div className="space-y-2.5">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search title, markdown, or #tags..."
-                className="h-8.5 border-[#E6E2D8] bg-[#FAF8F5] pl-8 text-xs"
+                className="h-8.5 rounded-full border-[#E9E4DC] bg-white pl-8 text-xs font-medium text-[#171717] shadow-2xs"
               />
             </div>
 
             <Tabs value={scope} onValueChange={(v) => setScope(v as ScopeFilter)}>
-              <TabsList className="grid h-8 w-full grid-cols-3 bg-[#F3F0EA]">
-                <TabsTrigger value="active" className="text-xs">
+              <TabsList className="grid h-8 w-full grid-cols-3 rounded-full border border-[#E9E4DC] bg-white/80 p-0.5">
+                <TabsTrigger value="active" className="rounded-full text-xs data-[state=active]:bg-[#171717] data-[state=active]:text-white">
                   All ({counts.active})
                 </TabsTrigger>
-                <TabsTrigger value="pinned" className="text-xs">
+                <TabsTrigger value="pinned" className="rounded-full text-xs data-[state=active]:bg-[#171717] data-[state=active]:text-white">
                   Pinned ({counts.pinned})
                 </TabsTrigger>
-                <TabsTrigger value="archived" className="text-xs">
+                <TabsTrigger value="archived" className="rounded-full text-xs data-[state=active]:bg-[#171717] data-[state=active]:text-white">
                   Archive ({counts.archived})
                 </TabsTrigger>
               </TabsList>
@@ -581,7 +587,7 @@ export function NotesPage({
 
             <div className="grid grid-cols-2 gap-2">
               <Select value={folderFilter} onValueChange={setFolderFilter}>
-                <SelectTrigger className="h-8 border-[#E6E2D8] text-xs">
+                <SelectTrigger className="h-8 rounded-full border-[#E9E4DC] bg-white text-xs font-medium text-[#171717] shadow-2xs">
                   <Folder className="mr-1.5 size-3.5 text-muted-foreground" />
                   <SelectValue placeholder="Folder" />
                 </SelectTrigger>
@@ -596,7 +602,7 @@ export function NotesPage({
               </Select>
 
               <Select value={projectFilter} onValueChange={setProjectFilter}>
-                <SelectTrigger className="h-8 border-[#E6E2D8] text-xs">
+                <SelectTrigger className="h-8 rounded-full border-[#E9E4DC] bg-white text-xs font-medium text-[#171717] shadow-2xs">
                   <SelectValue placeholder="Project" />
                 </SelectTrigger>
                 <SelectContent>
@@ -757,13 +763,13 @@ export function NotesPage({
         {/* Right Pane: Rich Markdown Note Editor & Live Preview */}
         <section
           className={cn(
-            "flex flex-col rounded-2xl border shadow-2xs lg:col-span-8 xl:col-span-8",
-            activeNote ? cn(activeColor.tint, activeColor.border) : "border-[#E6E2D8] bg-white",
+            "flex flex-col rounded-[20px] border border-[#E9E4DC] shadow-[0_3px_12px_rgba(0,0,0,0.04)] lg:col-span-8 xl:col-span-8 overflow-hidden",
+            activeNote ? cn(activeColor.tint, activeColor.border) : "bg-white",
           )}
         >
           {!activeNote ? (
             <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
-              <div className="flex size-12 items-center justify-center rounded-2xl border border-[#E6E2D8] bg-[#FAF8F5] text-[#444444]">
+              <div className="flex size-12 items-center justify-center rounded-2xl border border-[#E9E4DC] bg-[#FAF8F5] text-[#444444]">
                 <StickyNote className="size-6" />
               </div>
               <h2 className="mt-4 text-base font-semibold text-[#111111]">
@@ -784,10 +790,10 @@ export function NotesPage({
                       size="sm"
                       onClick={() => void handleCreateNote(tpl.id)}
                       className={cn(
-                        "h-8 text-xs",
+                        "h-8 rounded-full text-xs font-medium",
                         tpl.id === "blank"
-                          ? "bg-[#111111] text-white hover:bg-[#222222]"
-                          : "border-[#E6E2D8] bg-white",
+                          ? "bg-[#008080] text-white hover:bg-[#006666]"
+                          : "border-[#E9E4DC] bg-white text-[#171717] hover:bg-[#FAF6EE]",
                       )}
                     >
                       <Plus className="mr-1 size-3.5" />

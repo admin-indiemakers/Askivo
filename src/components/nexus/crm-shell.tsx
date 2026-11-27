@@ -91,7 +91,7 @@ export function SalesCrmShell({
       return (
         <Button
           size="sm"
-          className="h-9 bg-emerald-600 text-white hover:bg-emerald-700"
+          className="h-9 rounded-full bg-[#008080] px-4 text-xs font-medium text-white shadow-2xs hover:bg-[#006666]"
           onClick={() => setCompanyOpen(true)}
         >
           <Plus className="size-4" />
@@ -103,7 +103,7 @@ export function SalesCrmShell({
       return (
         <Button
           size="sm"
-          className="h-9 bg-emerald-600 text-white hover:bg-emerald-700"
+          className="h-9 rounded-full bg-[#008080] px-4 text-xs font-medium text-white shadow-2xs hover:bg-[#006666]"
           onClick={() => setContactOpen(true)}
         >
           <Plus className="size-4" />
@@ -115,7 +115,7 @@ export function SalesCrmShell({
       return (
         <Button
           size="sm"
-          className="h-9 bg-emerald-600 text-white hover:bg-emerald-700"
+          className="h-9 rounded-full bg-[#008080] px-4 text-xs font-medium text-white shadow-2xs hover:bg-[#006666]"
           onClick={() => setActivityOpen(true)}
         >
           <Plus className="size-4" />
@@ -128,7 +128,7 @@ export function SalesCrmShell({
         <Button
           size="sm"
           variant="outline"
-          className="h-9"
+          className="h-9 rounded-full border-[#E9E4DC] bg-white px-3.5 text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#FAF6EE]"
           onClick={() => setDealModal({ open: true, kind: "lead" })}
         >
           <Plus className="size-4" />
@@ -136,7 +136,7 @@ export function SalesCrmShell({
         </Button>
         <Button
           size="sm"
-          className="h-9 bg-emerald-600 text-white hover:bg-emerald-700"
+          className="h-9 rounded-full bg-[#008080] px-4 text-xs font-medium text-white shadow-2xs hover:bg-[#006666]"
           onClick={() => setDealModal({ open: true, kind: "deal" })}
         >
           <Plus className="size-4" />
@@ -156,15 +156,21 @@ export function SalesCrmShell({
       <div className="space-y-5">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight md:text-[28px]">Sales CRM</h1>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <div className="mb-1 inline-flex items-center gap-1.5 rounded-full border border-emerald-200/60 bg-emerald-50/70 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+              <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              Sales & CRM Workspace
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#171717]">
+              Sales CRM
+            </h1>
+            <p className="mt-1 text-sm text-[#6B7280]">
               Manage leads, companies, deals, and conversions across projects.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Select value={projectId} onValueChange={setProjectId}>
               <SelectTrigger
-                className="h-9 min-w-44 bg-white dark:bg-card"
+                className="h-9 min-w-44 rounded-full border border-[#E9E4DC] bg-white text-xs font-medium text-[#171717] shadow-2xs"
                 aria-label="CRM project filter"
               >
                 <div className="flex items-center gap-2 truncate">
@@ -194,7 +200,7 @@ export function SalesCrmShell({
             </Select>
 
             <Select value={range} onValueChange={(v) => setRange(v as CrmDateRange)}>
-              <SelectTrigger className="h-9 w-38 bg-white dark:bg-card" aria-label="CRM date range">
+              <SelectTrigger className="h-9 w-38 rounded-full border border-[#E9E4DC] bg-white text-xs font-medium text-[#171717] shadow-2xs" aria-label="CRM date range">
                 <div className="flex items-center gap-1.5">
                   <CalendarDays className="size-3.5 text-muted-foreground" />
                   <SelectValue />
@@ -215,7 +221,7 @@ export function SalesCrmShell({
 
         <nav
           aria-label="Sales CRM sections"
-          className="flex items-center gap-6 overflow-x-auto border-b border-[#E8E3D8] dark:border-border"
+          className="inline-flex items-center gap-1 overflow-x-auto rounded-full border border-[#E9E4DC] bg-[#FAF6EE] p-1"
         >
           {CRM_TABS.map((tab) => {
             const active =
@@ -226,10 +232,10 @@ export function SalesCrmShell({
                 to={tab.to}
                 search={searchObj}
                 className={cn(
-                  "-mb-px whitespace-nowrap border-b-2 pb-2.5 text-sm transition-colors",
+                  "whitespace-nowrap rounded-full px-4 py-1.5 text-xs transition-colors",
                   active
-                    ? "border-emerald-600 font-semibold text-foreground"
-                    : "border-transparent text-muted-foreground hover:text-foreground",
+                    ? "bg-white font-semibold text-[#171717] shadow-2xs border border-[#E9E4DC]"
+                    : "text-[#6B7280] hover:text-[#171717] hover:bg-white/60",
                 )}
               >
                 {tab.label}

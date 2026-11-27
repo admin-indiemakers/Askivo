@@ -114,10 +114,10 @@ export function SalesContactsPage() {
         <CrmKpiCard label="Response Rate" value={`${kpis.responseRate}%`} />
       </div>
 
-      <Panel className="overflow-hidden border-[#E8E3D8] bg-white dark:border-border dark:bg-card">
-        <div className="flex flex-wrap items-center gap-2 border-b border-[#E8E3D8] px-4 py-3 dark:border-border">
+      <Panel className="overflow-hidden border-[#E9E4DC] bg-gradient-to-br from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-0 shadow-[0_3px_12px_rgba(0,0,0,0.04)]">
+        <div className="flex flex-wrap items-center gap-2 border-b border-[#E9E4DC] px-4 py-3">
           <div className="relative min-w-52 flex-1">
-            <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
               aria-label="Search contacts"
               value={q}
@@ -126,7 +126,7 @@ export function SalesContactsPage() {
                 setPage(1);
               }}
               placeholder="Search contacts…"
-              className="h-9 pl-8"
+              className="h-9 rounded-full border-[#E9E4DC] bg-white pl-8 text-xs font-medium text-[#171717] shadow-2xs"
             />
           </div>
           <Select
@@ -136,7 +136,7 @@ export function SalesContactsPage() {
               setPage(1);
             }}
           >
-            <SelectTrigger className="h-9 w-40" aria-label="Filter by company">
+            <SelectTrigger className="h-9 w-40 rounded-full border-[#E9E4DC] bg-white text-xs font-medium text-[#171717] shadow-2xs" aria-label="Filter by company">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -157,7 +157,7 @@ export function SalesContactsPage() {
               setPage(1);
             }}
           >
-            <SelectTrigger className="h-9 w-36" aria-label="Filter by role">
+            <SelectTrigger className="h-9 w-36 rounded-full border-[#E9E4DC] bg-white text-xs font-medium text-[#171717] shadow-2xs" aria-label="Filter by role">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -176,7 +176,7 @@ export function SalesContactsPage() {
               setPage(1);
             }}
           >
-            <SelectTrigger className="h-9 w-36" aria-label="Filter by status">
+            <SelectTrigger className="h-9 w-36 rounded-full border-[#E9E4DC] bg-white text-xs font-medium text-[#171717] shadow-2xs" aria-label="Filter by status">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

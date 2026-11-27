@@ -342,6 +342,114 @@ export async function updateTask(ctx: OpsContext, c: TaskChange): Promise<OpResu
   };
 }
 
+export interface ProjectChange {
+  projectId: string;
+  name?: string | null;
+  description?: string | null;
+  status?: ProjectStatus | null;
+  priority?: Priority | null;
+  deadline?: string | null;
+  color?: string | null;
+  icon?: string | null;
+}
+
+export async function updateProjectOp(ctx: OpsContext, c: ProjectChange): Promise<OpResult<Project>> {
+  if (!ctx.role || (ctx.role !== "admin" && ctx.role !== "manager")) {
+    return {
+      ok: false,
+      error: "Only workspace admins and managers can update project settings.",
+      auditId: await audit(ctx, "update_project", "failed", "Permission denied", c, { error: "unauthorized" }),
+    };
+  }
+
+  let prjRow: Database["public"]["Tables"]["projects"]["Row"] | null = null;
+  const { data: byId } = await ctx.sb.from("projects").select("*").eq("id", c.projectId).maybeSingle();
+  if (byId) {
+    prjRow = byId;
+  } else {
+    const { data: allPrjs } = await ctx.sb.from("projects").select("*");
+    const target = c.projectId.toLowerCase().trim();
+    prjRow =
+      allPrjs?.find((p) => p.name.toLowerCase() === target || p.name.toLowerCase().includes(target)) ??
+      null;
+  }
+
+  if (!prjRow) {
+    return {
+      ok: false,
+      error: `Project "${c.projectId}" not found in workspace.`,
+      auditId: await audit(ctx, "update_project", "failed", `Could not find project ${c.projectId}`, c, {
+        error: "not_found",
+      }),
+    };
+  }
+
+  const patch: Database["public"]["Tables"]["projects"]["Update"] = {};
+  const changesSummary: string[] = [];
+
+  if (c.name && c.name.trim()) {
+    patch.name = c.name.trim();
+    changesSummary.push(`name to "${patch.name}"`);
+  }
+  if (c.description !== undefined && c.description !== null) {
+    patch.description = c.description.trim();
+    changesSummary.push("description");
+  }
+  if (c.status) {
+    patch.status = normalizeProjectStatus(c.status);
+    changesSummary.push(`status to ${patch.status}`);
+  }
+  if (c.priority) {
+    patch.priority = c.priority;
+    changesSummary.push(`priority to ${c.priority}`);
+  }
+  if (c.deadline) {
+    patch.deadline = safeDateString(c.deadline, prjRow.deadline);
+    changesSummary.push(`deadline to ${patch.deadline}`);
+  }
+
+  const currentColor = prjRow.color || "primary";
+  const [existingBase, existingIcon] = currentColor.split("|");
+  const newBaseColor = c.color ? c.color.split("|")[0] : existingBase;
+
+  if (c.icon !== undefined && c.icon !== null) {
+    const cleanIcon = c.icon.trim();
+    patch.color = cleanIcon ? `${newBaseColor}|${cleanIcon}` : newBaseColor;
+    changesSummary.push(`logo/icon to ${cleanIcon || "none"}`);
+  } else if (c.color) {
+    patch.color = existingIcon ? `${newBaseColor}|${existingIcon}` : newBaseColor;
+    changesSummary.push(`color to ${newBaseColor}`);
+  }
+
+  const { data: updated, error } = await ctx.sb
+    .from("projects")
+    .update(patch)
+    .eq("id", prjRow.id)
+    .select()
+    .single();
+
+  if (error || !updated) {
+    const errMsg = error?.message || "Failed to update project";
+    return {
+      ok: false,
+      error: errMsg,
+      auditId: await audit(ctx, "update_project", "failed", `Could not update project ${prjRow.name}`, c, {
+        error: errMsg,
+      }),
+    };
+  }
+
+  const updatedProject = toProject(updated);
+  const summaryText = `Updated project “${prjRow.name}”: ${changesSummary.join(", ") || "saved changes"}`;
+  await logAi(ctx, `updated project “${updatedProject.name}”`, prjRow.id);
+
+  return {
+    ok: true,
+    data: updatedProject,
+    auditId: await audit(ctx, "update_project", "executed", summaryText, c, { projectId: prjRow.id }),
+  };
+}
+
 /** Bulk changes are only recorded as a pending proposal; the user must confirm them. */
 export async function proposeChanges(ctx: OpsContext, summary: string, changes: TaskChange[]) {
   const { data: rows } = await ctx.sb

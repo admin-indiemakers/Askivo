@@ -243,3 +243,164 @@
 [data-streamdown="table"] td {
   border-color: var(--color-border) !important;
 }
+
+/* Dashboard responsive container queries */
+.dashboard-root {
+  container-type: inline-size;
+  container-name: dashboard;
+}
+
+/* Projects & Tasks responsive container queries */
+.projects-root {
+  container-type: inline-size;
+  container-name: projects;
+}
+
+.tasks-root {
+  container-type: inline-size;
+  container-name: tasks;
+}
+
+/* Base / Narrow (< 640px) */
+.projects-overview-card,
+.tasks-overview-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 120px;
+  height: auto;
+}
+
+.projects-metrics-grid,
+.tasks-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.875rem;
+  width: 100%;
+}
+
+.projects-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: 1fr;
+}
+
+/* Medium Container (>= 580px): 2 columns of project cards, 4 metrics in 1 row */
+@container projects (min-width: 580px) {
+  .projects-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .projects-metrics-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem;
+  }
+}
+
+@container tasks (min-width: 580px) {
+  .tasks-metrics-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem;
+  }
+}
+
+/* Wide Container (>= 920px): 3 columns of project cards */
+@container projects (min-width: 920px) {
+  .projects-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Overview Banner horizontal layout (>= 1020px): Title on left, metrics on right */
+@container projects (min-width: 1020px) {
+  .projects-overview-card {
+    flex-direction: row;
+    align-items: center;
+    height: auto;
+    min-height: 124px;
+  }
+  .projects-metrics-grid {
+    width: auto;
+    max-width: 42rem;
+  }
+}
+
+@container tasks (min-width: 1020px) {
+  .tasks-overview-card {
+    flex-direction: row;
+    align-items: center;
+    height: auto;
+    min-height: 124px;
+  }
+  .tasks-metrics-grid {
+    width: auto;
+    max-width: 42rem;
+  }
+}
+
+/* Extra Wide Container (>= 1260px): 4 columns of project cards */
+@container projects (min-width: 1260px) {
+  .projects-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Base / Narrow (< 680px) */
+.dashboard-overview-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 120px;
+  height: auto;
+}
+
+.dashboard-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.875rem;
+  width: 100%;
+}
+
+.dashboard-bottom-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+}
+
+.dashboard-recent-activity {
+  grid-column: span 1;
+}
+
+/* Medium Container (680px - 1100px): 2 equal columns + full-width Recent Activity */
+@container dashboard (min-width: 680px) {
+  .dashboard-bottom-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dashboard-recent-activity {
+    grid-column: span 2;
+  }
+  .dashboard-metrics-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem;
+  }
+}
+
+/* Overview Banner horizontal layout (> 920px) */
+@container dashboard (min-width: 920px) {
+  .dashboard-overview-card {
+    flex-direction: row;
+    align-items: center;
+    height: auto;
+    min-height: 124px;
+  }
+}
+
+/* Wide Container (> 1120px): Normal view with 3 columns */
+@container dashboard (min-width: 1120px) {
+  .dashboard-bottom-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .dashboard-recent-activity {
+    grid-column: span 1;
+  }
+  .dashboard-overview-card {
+    height: 130px;
+  }
+}

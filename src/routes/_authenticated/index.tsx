@@ -1,20 +1,27 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { format, formatDistanceToNow } from "date-fns";
+import { format, formatDistanceToNow, parseISO } from "date-fns";
 import {
+  Activity,
   AlertCircle,
+  ArrowRight,
   Bot,
+  Calendar,
+  Check,
   CheckCircle2,
-  FolderKanban,
+  CheckSquare,
+  ChevronsUpDown,
+  Folder,
+  Layers,
   LayoutGrid,
   List,
-  ListChecks,
   Plus,
-  TrendingUp,
+  Search,
   UserPlus,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -22,12 +29,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useStore } from "@/lib/store";
+import { useActions, useStore } from "@/lib/store";
 import { daysUntil, isOverdue, memberById, projectById, workspaceKpis } from "@/lib/selectors";
 import { pageHead } from "@/lib/head";
-import { Bar, DueLabel, MemberAvatar, Panel, colorClass } from "@/components/nexus/bits";
 import { ProjectCard, ProjectRow } from "@/components/nexus/project-card";
-import { TaskTable } from "@/components/nexus/task-table";
 import type { ProjectStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -46,8 +51,11 @@ function greeting() {
 
 function Overview() {
   const { state, ui } = useStore();
+  const { updateTask } = useActions();
   const k = workspaceKpis(state);
   const me = memberById(state, state.meId);
+  const doneTasks = state.tasks.filter((t) => t.status === "done").length;
+
   const [view, setView] = useState<"grid" | "list">(() => {
     if (typeof window !== "undefined") {
       return (localStorage.getItem("nexus_overview_view") as "grid" | "list") || "list";
@@ -56,6 +64,7 @@ function Overview() {
   });
   const [filter, setFilter] = useState<"all" | ProjectStatus>("all");
   const [scope, setScope] = useState("all");
+  const [taskSearch, setTaskSearch] = useState("");
 
   const handleSetView = (newView: "grid" | "list") => {
     setView(newView);
@@ -67,9 +76,17 @@ function Overview() {
   const projects = state.projects.filter(
     (p) => (filter === "all" || p.status === filter) && (scope === "all" || p.id === scope),
   );
+
   const myTasks = state.tasks.filter(
     (t) => t.assigneeId === state.meId && (scope === "all" || t.projectId === scope),
   );
+
+  const filteredMyTasks = useMemo(() => {
+    if (!taskSearch.trim()) return myTasks;
+    const q = taskSearch.toLowerCase();
+    return myTasks.filter((t) => t.title.toLowerCase().includes(q));
+  }, [myTasks, taskSearch]);
+
   const deadlines = useMemo(
     () =>
       state.tasks
@@ -84,57 +101,26 @@ function Overview() {
     [state.tasks, scope],
   );
 
-  const kpis = [
-    {
-      label: "Active Projects",
-      value: k.activeProjects,
-      sub: `${k.nearing} nearing completion`,
-      icon: FolderKanban,
-      tone: "text-primary bg-primary-soft",
-    },
-    {
-      label: "My Tasks",
-      value: k.myTasks,
-      sub: `${k.dueWeek} due this week`,
-      icon: ListChecks,
-      tone: "text-chart-1 bg-info-soft",
-    },
-    {
-      label: "Completed",
-      value: `${k.completion}%`,
-      sub: "of all workspace tasks",
-      icon: CheckCircle2,
-      tone: "text-success bg-success-soft",
-      bar: k.completion,
-    },
-    {
-      label: "Overdue Tasks",
-      value: k.overdue,
-      sub: `Across ${k.overdueProjects} projects`,
-      icon: AlertCircle,
-      tone: "text-destructive bg-destructive-soft",
-    },
-  ];
-
   return (
-    <div className="space-y-6">
+    <div className="dashboard-root space-y-4">
+      {/* 1. Top Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 pb-1">
         <div>
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-[#F5F2EA] dark:bg-muted/60 px-3 py-1 text-xs font-medium text-[#777777] dark:text-muted-foreground">
-            <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#E9E4DC] bg-[#FFFFFF] px-3 py-1 text-xs font-medium text-[#6B7280] shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+            <span className="size-2 rounded-full bg-[#10B981] animate-pulse" />
             {format(new Date(), "EEEE, MMMM d")}
           </div>
-          <h1 className="mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-[#111111] dark:text-foreground">
+          <h1 className="mt-2 text-2xl sm:text-3xl font-extrabold tracking-tight text-[#171717]">
             {greeting()}, {me?.name.split(" ")[0]} 👋
           </h1>
-          <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
+          <p className="mt-1 text-xs sm:text-sm text-[#6B7280]">
             Here’s what’s happening across your workspace today.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Select value={scope} onValueChange={setScope}>
             <SelectTrigger
-              className="h-9 w-44 rounded-full border-[#DDD7CB] dark:border-border bg-white dark:bg-card text-xs font-medium shadow-2xs hover:bg-[#F9F7F4] cursor-pointer"
+              className="h-9 w-40 sm:w-44 rounded-full border-[#E9E4DC] bg-[#FFFFFF] text-xs font-medium text-[#171717] shadow-[0_1px_3px_rgba(0,0,0,0.03)] hover:bg-[#F5F2ED] cursor-pointer"
               aria-label="Project scope"
             >
               <SelectValue />
@@ -151,27 +137,27 @@ function Overview() {
           <Button
             variant="outline"
             size="sm"
-            className="h-9 rounded-full border-[#DDD7CB] dark:border-border bg-white dark:bg-card hover:bg-[#F9F7F4] text-xs font-medium shadow-2xs gap-1.5 cursor-pointer"
+            className="h-9 rounded-full border-[#E9E4DC] bg-[#FFFFFF] hover:bg-[#F5F2ED] text-xs font-semibold text-[#171717] shadow-[0_1px_3px_rgba(0,0,0,0.03)] gap-1.5 cursor-pointer px-4"
             onClick={() => {
               navigator.clipboard?.writeText(window.location.origin);
               toast.success("Invite link copied to clipboard");
             }}
           >
-            <UserPlus className="size-3.5 text-muted-foreground" />
+            <UserPlus className="size-3.5 text-[#6B7280]" />
             Invite
           </Button>
           <Button
             variant="outline"
             size="sm"
-            className="h-9 rounded-full border-[#DDD7CB] dark:border-border bg-white dark:bg-card hover:bg-[#F9F7F4] text-xs font-medium shadow-2xs gap-1.5 cursor-pointer text-[#111111] dark:text-foreground"
+            className="h-9 rounded-full border-[#E9E4DC] bg-[#FFFFFF] hover:bg-[#F5F2ED] text-xs font-semibold text-[#171717] shadow-[0_1px_3px_rgba(0,0,0,0.03)] gap-1.5 cursor-pointer px-4"
             onClick={() => ui.askAI("What should I focus on today?")}
           >
-            <Bot className="size-3.5 text-primary" />
+            <Bot className="size-3.5 text-[#008080]" />
             Ask AI
           </Button>
           <Button
             size="sm"
-            className="h-9 rounded-full bg-[#111111] hover:bg-[#222222] text-white shadow-2xs text-xs font-semibold gap-1.5 px-4 cursor-pointer"
+            className="h-9 rounded-full bg-[#008080] hover:bg-[#007070] text-white shadow-xs text-xs font-semibold gap-1.5 px-4 cursor-pointer"
             onClick={() => ui.setCreateProjectOpen(true)}
           >
             <Plus className="size-3.5 stroke-[2.5]" />
@@ -180,74 +166,176 @@ function Overview() {
         </div>
       </div>
 
-      {/* 4 Modern KPI Metrics Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {kpis.map((c) => (
-          <div
-            key={c.label}
-            className="group relative flex flex-col justify-between rounded-2xl border border-[#DDD7CB] dark:border-border bg-white dark:bg-card p-5 shadow-[0_2px_12px_rgba(0,0,0,0.03)] hover:shadow-[0_6px_24px_rgba(0,0,0,0.06)] hover:-translate-y-0.5 transition-all duration-200 overflow-hidden"
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold tracking-wider uppercase text-muted-foreground">
-                {c.label}
-              </span>
-              <span
-                className={cn(
-                  "flex size-8 items-center justify-center rounded-xl transition-transform group-hover:scale-105",
-                  c.tone,
-                )}
-              >
-                <c.icon className="size-4" />
-              </span>
+      {/* 2. Workspace Overview Card (Responsive Reflow) */}
+      <div
+        className={cn(
+          "dashboard-overview-card relative overflow-hidden rounded-[20px] border border-[#E9E4DC] bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] min-h-[120px] justify-between gap-4",
+          ui.aiOpen
+            ? "flex flex-col xl:flex-row xl:items-center"
+            : "flex flex-col lg:flex-row lg:items-center",
+        )}
+      >
+        {/* Subtle decorative background waves */}
+        <svg
+          className="pointer-events-none absolute right-0 top-0 h-full w-2/3 opacity-30 select-none"
+          viewBox="0 0 600 130"
+          fill="none"
+          preserveAspectRatio="none"
+        >
+          <path
+            d="M120,0 C220,110 340,25 460,80 C520,110 570,60 600,50 L600,0 Z"
+            fill="url(#wave-grad-1)"
+          />
+          <path
+            d="M0,130 C140,75 280,140 420,95 C500,65 560,105 600,115 L600,130 Z"
+            fill="url(#wave-grad-2)"
+          />
+          <defs>
+            <linearGradient id="wave-grad-1" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#EADECB" stopOpacity="0.4" />
+              <stop offset="100%" stopColor="#DFD2BC" stopOpacity="0.7" />
+            </linearGradient>
+            <linearGradient id="wave-grad-2" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#F5ECE0" stopOpacity="0.3" />
+              <stop offset="100%" stopColor="#EADECB" stopOpacity="0.5" />
+            </linearGradient>
+          </defs>
+        </svg>
+
+        {/* Left: Heading, Icon, Description */}
+        <div className="relative z-10 flex items-center gap-3.5 shrink-0">
+          <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-[#F7EFE2] text-[#8C6D3F] shadow-2xs">
+            <Layers className="size-5" />
+          </div>
+          <div>
+            <h2 className="text-base font-bold text-[#171717] tracking-tight">
+              Workspace Overview
+            </h2>
+            <p className="text-xs text-[#6B7280]">
+              Your projects, tasks, and progress at a glance.
+            </p>
+          </div>
+        </div>
+
+        {/* Right: Four metrics distributed with responsive reflow */}
+        <div
+          className={cn(
+            "dashboard-metrics-grid relative z-10 items-center flex-1",
+            ui.aiOpen
+              ? "grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 md:gap-5 w-full xl:max-w-2xl"
+              : "grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 md:gap-6 max-w-2xl",
+          )}
+        >
+          {/* 1. Active Projects */}
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 border-l border-[#E9E4DC]/80 pl-3 sm:pl-4">
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-[#F3EFEA] text-[#57534E]">
+              <Folder className="size-4" />
             </div>
-            <div className="mt-4">
-              <p className="text-3xl font-extrabold tabular-nums tracking-tight text-[#111111] dark:text-foreground">
-                {c.value}
+            <div className="min-w-0">
+              <p className="text-xl sm:text-2xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
+                {k.activeProjects}
               </p>
-              {c.bar !== undefined ? (
-                <div className="mt-2.5">
-                  <div className="h-1.5 w-full rounded-full bg-[#EFECE5] dark:bg-muted overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-emerald-500 transition-all duration-500"
-                      style={{ width: `${c.bar}%` }}
-                    />
-                  </div>
-                </div>
-              ) : null}
-              <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground font-medium">
-                {c.label === "Completed" && <TrendingUp className="size-3.5 text-emerald-600 dark:text-emerald-400" />}
-                {c.sub}
+              <p className="text-xs text-[#6B7280] font-medium mt-1 whitespace-nowrap">
+                Active Projects
               </p>
             </div>
           </div>
-        ))}
+
+          {/* 2. My Tasks */}
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 border-l border-[#E9E4DC]/80 pl-3 sm:pl-4">
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-[#F5EFE6] text-[#78716C]">
+              <Check className="size-4 stroke-[2.5]" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xl sm:text-2xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
+                {k.myTasks}
+              </p>
+              <p className="text-xs text-[#6B7280] font-medium mt-1 whitespace-nowrap">
+                My Tasks
+              </p>
+            </div>
+          </div>
+
+          {/* 3. Completed (Real Task Count) */}
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 border-l border-[#E9E4DC]/80 pl-3 sm:pl-4">
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-[#E8F5EE] text-[#15803D]">
+              <CheckCircle2 className="size-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xl sm:text-2xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
+                {doneTasks}
+              </p>
+              <p className="text-xs text-[#6B7280] font-medium mt-1 whitespace-nowrap">
+                Completed
+              </p>
+            </div>
+          </div>
+
+          {/* 4. Overdue Tasks */}
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 border-l border-[#E9E4DC]/80 pl-3 sm:pl-4">
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-[#FDE8E8] text-[#E11D48]">
+              <AlertCircle className="size-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xl sm:text-2xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
+                {k.overdue}
+              </p>
+              <p className="text-xs text-[#6B7280] font-medium mt-1 whitespace-nowrap">
+                Overdue Tasks
+              </p>
+            </div>
+          </div>
+        </div>
       </div>
 
-      <Panel
-        title="Your Projects"
-        action={
+      {/* 3. Your Projects Card */}
+      <div className="rounded-[20px] border border-[#E9E4DC] bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-5 md:p-6 shadow-[0_3px_12px_rgba(0,0,0,0.04)] overflow-hidden">
+        {/* Card Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
           <div className="flex items-center gap-2">
-            <div className="hidden gap-1 rounded-xl bg-[#F0EDE6] dark:bg-muted/70 p-1 sm:flex">
-              {(["all", "in_progress", "planning", "completed", "at_risk"] as const).map((f) => (
-                <button
-                  key={f}
-                  onClick={() => setFilter(f)}
-                  className={cn(
-                    "rounded-lg px-2.5 py-1 text-xs font-medium capitalize text-muted-foreground transition-all cursor-pointer",
-                    filter === f && "bg-white dark:bg-card font-semibold text-foreground shadow-2xs",
-                  )}
-                >
-                  {f.replace("_", " ")}
-                </button>
-              ))}
+            <Folder className="size-4.5 text-[#171717]" />
+            <h2 className="text-base font-bold text-[#171717] tracking-tight">Your Projects</h2>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {/* Status Filter Tabs */}
+            <div className="hidden sm:flex items-center gap-0.5 rounded-full bg-[#FFFFFF] p-1 border border-[#E9E4DC] shadow-2xs">
+              {(["all", "in_progress", "planning", "completed", "at_risk"] as const).map((f) => {
+                const labels: Record<string, string> = {
+                  all: "All",
+                  in_progress: "In Progress",
+                  planning: "Planning",
+                  completed: "Completed",
+                  at_risk: "At Risk",
+                };
+                const active = filter === f;
+                return (
+                  <button
+                    key={f}
+                    onClick={() => setFilter(f)}
+                    className={cn(
+                      "rounded-full px-3 py-1 text-xs font-medium transition-all cursor-pointer",
+                      active
+                        ? "bg-[#FAF6EE] text-[#171717] font-semibold shadow-2xs border border-[#E9E4DC]/60"
+                        : "text-[#6B7280] hover:text-[#171717]",
+                    )}
+                  >
+                    {labels[f]}
+                  </button>
+                );
+              })}
             </div>
-            <div className="flex gap-0.5 rounded-xl bg-[#F0EDE6] dark:bg-muted/70 p-1">
+
+            {/* View Toggle */}
+            <div className="flex items-center gap-0.5 rounded-full bg-[#FFFFFF] p-1 border border-[#E9E4DC] shadow-2xs">
               <button
                 aria-label="Grid view"
                 onClick={() => handleSetView("grid")}
                 className={cn(
-                  "rounded-lg p-1.5 text-muted-foreground transition-all cursor-pointer",
-                  view === "grid" && "bg-white dark:bg-card text-foreground shadow-2xs",
+                  "rounded-full p-1.5 transition-all cursor-pointer",
+                  view === "grid"
+                    ? "bg-[#FAF6EE] text-[#171717] shadow-2xs border border-[#E9E4DC]/60"
+                    : "text-[#6B7280] hover:text-[#171717]",
                 )}
               >
                 <LayoutGrid className="size-3.5" />
@@ -256,132 +344,272 @@ function Overview() {
                 aria-label="List view"
                 onClick={() => handleSetView("list")}
                 className={cn(
-                  "rounded-lg p-1.5 text-muted-foreground transition-all cursor-pointer",
-                  view === "list" && "bg-white dark:bg-card text-foreground shadow-2xs",
+                  "rounded-full p-1.5 transition-all cursor-pointer",
+                  view === "list"
+                    ? "bg-[#FAF6EE] text-[#171717] shadow-2xs border border-[#E9E4DC]/60"
+                    : "text-[#6B7280] hover:text-[#171717]",
                 )}
               >
                 <List className="size-3.5" />
               </button>
             </div>
           </div>
-        }
-      >
+        </div>
+
+        {/* Projects List / Grid */}
         {projects.length === 0 ? (
-          <p className="p-8 text-center text-sm text-muted-foreground">
-            No projects in this filter.
-          </p>
+          <p className="p-8 text-center text-xs text-[#6B7280]">No projects in this filter.</p>
         ) : view === "grid" ? (
-          <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+          <div className="grid gap-3.5 p-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
             {projects.slice(0, 8).map((p) => (
               <ProjectCard key={p.id} project={p} />
             ))}
           </div>
         ) : (
-          <div>
-            <div className="hidden md:grid md:grid-cols-[2fr_1fr_140px_100px_110px] items-center gap-4 border-b border-[#E8E3D8] dark:border-border bg-[#F5F2EC] dark:bg-muted/40 px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              <span>Project</span>
-              <span>Team</span>
-              <span>Progress</span>
-              <span>Health</span>
-              <span>Status</span>
+          <div className="overflow-x-auto min-w-0">
+            <div className="hidden md:grid md:grid-cols-[minmax(180px,2fr)_1fr_120px_90px_100px] items-center gap-3 bg-[#FFFFFF] border border-[#E9E4DC]/80 rounded-xl px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-[#6B7280] mb-1.5 min-w-[540px] shadow-2xs">
+              <span className="flex items-center gap-1">
+                PROJECT <ChevronsUpDown className="size-3 text-[#6B7280]" />
+              </span>
+              <span>TEAM</span>
+              <span>PROGRESS</span>
+              <span>HEALTH</span>
+              <span>STATUS</span>
             </div>
-            {projects.map((p) => (
-              <ProjectRow key={p.id} project={p} />
-            ))}
+            <div className="min-w-[540px]">
+              {projects.map((p) => (
+                <ProjectRow key={p.id} project={p} />
+              ))}
+            </div>
           </div>
         )}
-      </Panel>
+      </div>
 
-      <div className="grid gap-6 xl:grid-cols-[1fr_340px]">
-        <Panel
-          title="My Tasks"
-          action={
-            <Link to="/tasks" className="text-xs text-primary hover:underline">
-              View all
+      {/* 4. Bottom Section: Reflow Layout (3 cols on wide, 2 cols + full width Recent Activity with AI dock open) */}
+      <div
+        className={cn(
+          "dashboard-bottom-grid grid gap-4",
+          ui.aiOpen
+            ? "grid-cols-1 md:grid-cols-2"
+            : "grid-cols-1 md:grid-cols-2 lg:grid-cols-3",
+        )}
+      >
+        {/* Card 1: My Tasks */}
+        <div className="rounded-[20px] border border-[#E9E4DC] bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] flex flex-col min-w-0">
+          <div className="flex items-center justify-between pb-3.5">
+            <div className="flex items-center gap-2">
+              <CheckSquare className="size-4 text-[#171717]" />
+              <h3 className="text-sm sm:text-base font-bold text-[#171717] tracking-tight">
+                My Tasks
+              </h3>
+            </div>
+            <Link
+              to="/tasks"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#008080] hover:text-[#006e6e] transition-colors"
+            >
+              View all <ArrowRight className="size-3.5" />
             </Link>
-          }
-        >
-          <TaskTable tasks={myTasks} compact />
-        </Panel>
-        <div className="space-y-6">
-          <Panel title="Upcoming deadlines">
-            <ul>
-              {deadlines.map((t) => (
-                <li key={t.id}>
-                  <button
-                    onClick={() => ui.setOpenTaskId(t.id)}
-                    className={cn(
-                      "flex w-full items-center gap-3 border-b px-4 py-2.5 text-left last:border-0 hover:bg-muted/40",
-                      isOverdue(t) && "bg-destructive-soft/40",
-                    )}
-                  >
-                    <span
+          </div>
+
+          {/* Pill Search */}
+          <div className="relative mb-3.5">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-[#9CA3AF]" />
+            <Input
+              value={taskSearch}
+              onChange={(e) => setTaskSearch(e.target.value)}
+              placeholder="Search tasks..."
+              className="h-8 w-full rounded-full border-[#E9E4DC] bg-[#FFFFFF] pl-8 pr-3 text-xs placeholder:text-[#9CA3AF] text-[#171717] focus-visible:ring-1 focus-visible:ring-[#008080] shadow-2xs"
+            />
+          </div>
+
+          {/* Compact Task Rows */}
+          <div className="space-y-2">
+            {filteredMyTasks.slice(0, 5).map((t) => {
+              const p = projectById(state, t.projectId);
+              const isDone = t.status === "done";
+              return (
+                <div
+                  key={t.id}
+                  onClick={() => ui.setOpenTaskId(t.id)}
+                  className="flex items-center justify-between gap-2.5 rounded-xl p-2 hover:bg-[#FFFFFF]/70 transition-colors cursor-pointer group"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        updateTask(
+                          t.id,
+                          { status: isDone ? "todo" : "done" },
+                          isDone ? "reopened" : "completed",
+                        );
+                      }}
                       className={cn(
-                        "h-8 w-1 shrink-0 rounded-full",
-                        colorClass(projectById(state, t.projectId)?.color ?? ""),
+                        "flex size-4 shrink-0 items-center justify-center rounded-md border transition-colors",
+                        isDone
+                          ? "border-[#008080] bg-[#008080] text-white"
+                          : "border-[#D1D5DB] bg-white hover:border-[#9CA3AF]",
                       )}
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">{t.title}</span>
-                      <span className="block truncate text-[11px] text-muted-foreground">
-                        {projectById(state, t.projectId)?.name}
-                      </span>
-                    </span>
-                    <span className="flex flex-col items-end gap-1">
-                      <DueLabel date={t.dueDate} />
-                      <MemberAvatar member={memberById(state, t.assigneeId)} size="xs" />
-                    </span>
-                  </button>
-                </li>
-              ))}
-              {deadlines.length === 0 && (
-                <li className="p-6 text-center text-xs text-muted-foreground">
-                  Nothing due this week.
-                </li>
-              )}
-            </ul>
-          </Panel>
-          <Panel title="Recent activity">
-            <ul className="space-y-3 p-4">
-              {state.activity.slice(0, 6).map((a) => {
-                const m = a.actorId === "ai" ? null : memberById(state, a.actorId);
-                const p = projectById(state, a.projectId);
-                return (
-                  <li key={a.id} className="flex gap-2.5">
-                    {m ? (
-                      <MemberAvatar member={m} size="sm" />
-                    ) : (
-                      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
-                        <Bot className="size-3.5" />
-                      </span>
-                    )}
-                    <div className="min-w-0 text-xs">
-                      <p>
-                        <span className="font-medium">{m?.name.split(" ")[0] ?? "Askivo AI"}</span>{" "}
-                        <span className="text-muted-foreground">{a.text}</span>
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-muted-foreground">
-                        {formatDistanceToNow(new Date(a.createdAt), { addSuffix: true })}
-                        {p && (
-                          <>
-                            {" "}
-                            ·{" "}
-                            <Link
-                              to="/projects/$projectId"
-                              params={{ projectId: p.id }}
-                              className="hover:text-foreground hover:underline"
-                            >
-                              {p.name}
-                            </Link>
-                          </>
+                    >
+                      {isDone && <Check className="size-2.5 stroke-[3]" />}
+                    </button>
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className={cn(
+                          "truncate text-xs font-semibold text-[#171717] group-hover:text-[#008080] transition-colors",
+                          isDone && "line-through text-[#9CA3AF]",
                         )}
+                      >
+                        {t.title}
+                      </p>
+                      <p className="truncate text-[11px] text-[#6B7280]">
+                        {p?.name ?? "No Project"} ·{" "}
+                        {t.priority
+                          ? t.priority.charAt(0).toUpperCase() + t.priority.slice(1)
+                          : "Medium"}
                       </p>
                     </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </Panel>
+                  </div>
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#FEF3C7] border border-[#FDE68A] px-2 py-0.5 text-[11px] font-medium text-[#92400E]">
+                    <Calendar className="size-3 text-[#B45309]" />
+                    {format(parseISO(t.dueDate), "MMM d")}
+                  </span>
+                </div>
+              );
+            })}
+            {filteredMyTasks.length === 0 && (
+              <p className="py-6 text-center text-xs text-[#9CA3AF]">No tasks found.</p>
+            )}
+          </div>
+        </div>
+
+        {/* Card 2: Upcoming Deadlines */}
+        <div className="rounded-[20px] border border-[#E9E4DC] bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] flex flex-col min-w-0">
+          <div className="flex items-center justify-between pb-3.5">
+            <div className="flex items-center gap-2">
+              <Calendar className="size-4 text-[#171717]" />
+              <h3 className="text-sm sm:text-base font-bold text-[#171717] tracking-tight">
+                Upcoming Deadlines
+              </h3>
+            </div>
+            <Link
+              to="/tasks"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#008080] hover:text-[#006e6e] transition-colors"
+            >
+              View all <ArrowRight className="size-3.5" />
+            </Link>
+          </div>
+
+          <div className="space-y-2">
+            {deadlines.slice(0, 5).map((t, idx) => {
+              const p = projectById(state, t.projectId);
+              const barColor = idx % 2 === 0 ? "bg-[#008080]" : "bg-[#F59E0B]";
+              return (
+                <button
+                  key={t.id}
+                  onClick={() => ui.setOpenTaskId(t.id)}
+                  className="w-full text-left flex items-center justify-between gap-2.5 p-2 rounded-xl hover:bg-[#FFFFFF]/70 transition-colors group cursor-pointer"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <span
+                      className={cn(
+                        "w-1 h-7 rounded-full shrink-0",
+                        isOverdue(t) ? "bg-[#F43F5E]" : barColor,
+                      )}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-semibold text-[#171717] group-hover:text-[#008080] transition-colors">
+                        {t.title}
+                      </p>
+                      <p className="truncate text-[11px] text-[#6B7280]">
+                        {p?.name ?? "No Project"}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#FEE2E2] border border-[#FECACA] px-2 py-0.5 text-[11px] font-medium text-[#B91C1C]">
+                    <Calendar className="size-3 text-[#DC2626]" />
+                    {format(parseISO(t.dueDate), "MMM d")}
+                  </span>
+                </button>
+              );
+            })}
+            {deadlines.length === 0 && (
+              <p className="py-6 text-center text-xs text-[#9CA3AF]">Nothing due this week.</p>
+            )}
+          </div>
+        </div>
+
+        {/* Card 3: Recent Activity (Spans Full Width in 2-col mode) */}
+        <div
+          className={cn(
+            "dashboard-recent-activity rounded-[20px] border border-[#E9E4DC] bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] flex flex-col min-w-0",
+            ui.aiOpen ? "col-span-full md:col-span-2" : "",
+          )}
+        >
+          <div className="flex items-center justify-between pb-3.5">
+            <div className="flex items-center gap-2">
+              <Activity className="size-4 text-[#171717]" />
+              <h3 className="text-sm sm:text-base font-bold text-[#171717] tracking-tight">
+                Recent Activity
+              </h3>
+            </div>
+            <Link
+              to="/timeline"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#008080] hover:text-[#006e6e] transition-colors"
+            >
+              View all <ArrowRight className="size-3.5" />
+            </Link>
+          </div>
+
+          <div
+            className={cn(
+              "relative pl-1 space-y-3.5 before:absolute before:left-[15px] before:top-3 before:bottom-3 before:w-[1px] before:bg-[#E9E4DC]",
+              ui.aiOpen && "space-y-3",
+            )}
+          >
+            {state.activity.slice(0, 4).map((a) => {
+              const m = a.actorId === "ai" ? null : memberById(state, a.actorId);
+              const p = projectById(state, a.projectId);
+              return (
+                <div key={a.id} className="relative flex items-start gap-3">
+                  <span className="relative z-10 flex size-6 shrink-0 items-center justify-center rounded-full bg-[#FFFFFF] border border-[#E9E4DC] text-[#6B7280] shadow-2xs">
+                    {a.actorId === "ai" || !m ? (
+                      <Bot className="size-3.5 text-[#57534E]" />
+                    ) : (
+                      <span className="text-[9px] font-bold text-[#171717]">{m.initials}</span>
+                    )}
+                  </span>
+                  <div className="min-w-0 flex-1 pt-0.5 text-xs">
+                    <p className="text-[#171717] leading-snug">
+                      <span className="font-semibold text-[#171717]">
+                        {m?.name.split(" ")[0] ?? "Askivo AI"}
+                      </span>{" "}
+                      {a.text}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#6B7280]">
+                      {formatDistanceToNow(new Date(a.createdAt), { addSuffix: true })}
+                      {p && (
+                        <>
+                          {" "}
+                          ·{" "}
+                          <Link
+                            to="/projects/$projectId"
+                            params={{ projectId: p.id }}
+                            className="hover:underline hover:text-[#171717] font-medium"
+                          >
+                            {p.name}
+                          </Link>
+                        </>
+                      )}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+            {state.activity.length === 0 && (
+              <p className="py-6 text-center text-xs text-[#9CA3AF]">No activity yet.</p>
+            )}
+          </div>
         </div>
       </div>
     </div>

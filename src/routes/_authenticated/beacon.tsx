@@ -55,11 +55,12 @@ function BeaconPage() {
       <PageHeader
         title="Beacon"
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {state.myRole === "admin" && (
               <>
                 <Button
                   size="sm"
+                  className="h-9 gap-1.5 rounded-full bg-[#008080] px-4 text-xs font-medium text-white shadow-2xs hover:bg-[#006666]"
                   onClick={() => {
                     setEditingId(undefined);
                     setConfigOpen(true);
@@ -72,6 +73,7 @@ function BeaconPage() {
                   <Button
                     variant="outline"
                     size="sm"
+                    className="h-9 gap-1.5 rounded-full border-[#E9E4DC] bg-white px-3.5 text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#FAF6EE]"
                     onClick={() => {
                       setEditingId(connectionId);
                       setConfigOpen(true);
@@ -86,6 +88,7 @@ function BeaconPage() {
             <Button
               variant="outline"
               size="sm"
+              className="h-9 gap-1.5 rounded-full border-[#E9E4DC] bg-white px-3.5 text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#FAF6EE]"
               disabled={result.isFetching}
               onClick={() => {
                 void connections.refetch();
@@ -112,17 +115,17 @@ function BeaconPage() {
           }}
         />
       )}
-      <p className="text-sm text-muted-foreground">
+      <p className="text-sm text-[#6B7280]">
         Live issues from your connected Beacon projects. Open an issue in Beacon to manage it.
       </p>
       {!!connections.data?.length && (
-        <div className="space-y-2">
-          <label htmlFor="beacon-project" className="text-sm font-medium">
+        <div className="space-y-1.5">
+          <label htmlFor="beacon-project" className="text-xs font-medium text-[#171717]">
             Beacon project
           </label>
           <select
             id="beacon-project"
-            className="block w-full max-w-md rounded-md border bg-background p-2 text-sm"
+            className="block w-full max-w-md rounded-full border border-[#E9E4DC] bg-white px-4 py-2 text-xs font-medium text-[#171717] shadow-2xs outline-none"
             value={connectionId ?? ""}
             onChange={(event) => {
               setSelectedId(event.target.value);
@@ -149,6 +152,7 @@ function BeaconPage() {
             </p>
             <Button
               variant="outline"
+              className="rounded-full border-[#E9E4DC] bg-white text-xs font-medium hover:bg-[#FAF6EE]"
               onClick={() => {
                 void connections.refetch();
                 if (connectionId) void result.refetch();
@@ -179,7 +183,7 @@ function BeaconPage() {
           <>
             <Panel>
               <div className="flex flex-wrap items-center gap-4 p-5">
-                <RadioTower className="size-8 text-primary" />
+                <RadioTower className="size-8 text-[#008080]" />
                 <div className="min-w-0 flex-1">
                   <p className="text-xs text-muted-foreground">{data.project.key}</p>
                   <h2 className="text-lg font-semibold">{data.project.name}</h2>
@@ -190,7 +194,7 @@ function BeaconPage() {
                     {data.project._count.issues} issues · {data.project._count.members} members
                   </p>
                 </div>
-                <Button variant="outline" asChild>
+                <Button variant="outline" className="rounded-full border-[#E9E4DC] bg-white text-xs font-medium hover:bg-[#FAF6EE]" asChild>
                   <a href={data.projectUrl} target="_blank" rel="noopener noreferrer">
                     Open Beacon
                     <ExternalLink className="size-4" />
@@ -203,7 +207,7 @@ function BeaconPage() {
       )}
       {data && !result.isError && (
         <form
-          className="flex flex-wrap gap-2"
+          className="flex flex-wrap items-center gap-2"
           onSubmit={(e) => {
             e.preventDefault();
             setQuery(search.trim());
@@ -211,7 +215,7 @@ function BeaconPage() {
           }}
         >
           <Input
-            className="max-w-sm"
+            className="h-9 max-w-sm rounded-full border-[#E9E4DC] bg-white px-4 text-xs font-medium text-[#171717] shadow-2xs"
             aria-label="Search Beacon issues"
             placeholder="Search issues…"
             maxLength={500}
@@ -220,7 +224,7 @@ function BeaconPage() {
           />
           <select
             aria-label="Filter by status"
-            className="h-9 rounded-md border bg-background px-3 text-sm"
+            className="h-9 rounded-full border border-[#E9E4DC] bg-white px-4 text-xs font-medium text-[#171717] shadow-2xs outline-none"
             value={status}
             onChange={(e) => {
               setStatus(e.target.value);
@@ -234,7 +238,7 @@ function BeaconPage() {
               </option>
             ))}
           </select>
-          <Button type="submit" variant="outline">
+          <Button type="submit" variant="outline" className="h-9 rounded-full border-[#E9E4DC] bg-white px-4 text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#FAF6EE]">
             Search
           </Button>
         </form>

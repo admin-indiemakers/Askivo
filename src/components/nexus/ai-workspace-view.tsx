@@ -101,50 +101,41 @@ export function AiWorkspaceView({ routeThreadId }: AiWorkspaceViewProps) {
   const remove = useServerFn(deleteThread);
   const threadsQuery = useQuery({ queryKey: ["ai-threads"], queryFn: () => list() });
 
-  const [activeThreadId, setActiveThreadId] = useState<string | null>(() => {
-    if (routeThreadId) return routeThreadId;
-    if (typeof window !== "undefined") {
-      return localStorage.getItem("nexus_active_ai_thread");
-    }
-    return null;
-  });
+  const activeThreadId = routeThreadId ?? ui.activeAiThreadId;
   const [sarvamCallOpen, setSarvamCallOpen] = useState(false);
   const [newChatSessionCounter, setNewChatSessionCounter] = useState(0);
 
-  // Sync routeThreadId if changed via URL
+  // Sync routeThreadId with global store if changed via URL
   useEffect(() => {
     if (routeThreadId) {
-      setActiveThreadId(routeThreadId);
-      localStorage.setItem("nexus_active_ai_thread", routeThreadId);
-    } else {
-      setActiveThreadId(null);
+      ui.setActiveAiThreadId(routeThreadId);
     }
-  }, [routeThreadId]);
+  }, [routeThreadId, ui]);
 
-  // Auto-restore previous active thread when refreshing /ai if saved in localStorage
+  // Auto-restore / redirect to previous active thread when visiting /ai
   useEffect(() => {
     if (routeThreadId) return;
 
     if (!threadsQuery.data || threadsQuery.data.length === 0) return;
 
-    const savedId = localStorage.getItem("nexus_active_ai_thread");
-    const threadExists = savedId && threadsQuery.data.some((t) => t.id === savedId);
+    const targetId =
+      ui.activeAiThreadId ??
+      (typeof window !== "undefined" ? localStorage.getItem("nexus_active_ai_thread") : null);
+    const threadExists = targetId && threadsQuery.data.some((t) => t.id === targetId);
 
-    if (threadExists && savedId) {
-      setActiveThreadId(savedId);
-      void navigate({ to: "/ai/$threadId", params: { threadId: savedId }, replace: true });
+    if (threadExists && targetId) {
+      ui.setActiveAiThreadId(targetId);
+      void navigate({ to: "/ai/$threadId", params: { threadId: targetId }, replace: true });
     }
-  }, [threadsQuery.data, routeThreadId, navigate]);
+  }, [threadsQuery.data, routeThreadId, ui, navigate]);
 
   const openThread = (id: string) => {
-    localStorage.setItem("nexus_active_ai_thread", id);
-    setActiveThreadId(id);
+    ui.setActiveAiThreadId(id);
     void navigate({ to: "/ai/$threadId", params: { threadId: id } });
   };
 
   const handleNewChat = () => {
-    localStorage.removeItem("nexus_active_ai_thread");
-    setActiveThreadId(null);
+    ui.setActiveAiThreadId(null);
     setNewChatSessionCounter((c) => c + 1);
     void navigate({ to: "/ai" });
   };
@@ -155,8 +146,7 @@ export function AiWorkspaceView({ routeThreadId }: AiWorkspaceViewProps) {
       await remove({ data: { id } });
       await qc.invalidateQueries({ queryKey: ["ai-threads"] });
       if (id === activeThreadId) {
-        localStorage.removeItem("nexus_active_ai_thread");
-        setActiveThreadId(null);
+        ui.setActiveAiThreadId(null);
         setNewChatSessionCounter((c) => c + 1);
         void navigate({ to: "/ai" });
       }
@@ -187,8 +177,7 @@ export function AiWorkspaceView({ routeThreadId }: AiWorkspaceViewProps) {
           threadId={activeThreadId}
           sessionCounter={newChatSessionCounter}
           onThreadCreated={(newId) => {
-            localStorage.setItem("nexus_active_ai_thread", newId);
-            setActiveThreadId(newId);
+            ui.setActiveAiThreadId(newId);
             window.history.replaceState(null, "", `/ai/${newId}`);
             void qc.invalidateQueries({ queryKey: ["ai-threads"] });
           }}
@@ -583,7 +572,7 @@ function WorkspaceChatSession({
   initialMessages,
   onThreadCreated,
 }: WorkspaceChatSessionProps) {
-  const { state, refresh } = useStore();
+  const { state, ui, refresh } = useStore();
   const me = memberById(state, state.meId);
   const qc = useQueryClient();
   const create = useServerFn(createThread);
@@ -749,6 +738,9 @@ function WorkspaceChatSession({
     onFinish: ({ message }) => {
       void refresh();
       void qc.invalidateQueries({ queryKey: ["ai-threads"] });
+      if (threadId) {
+        void qc.invalidateQueries({ queryKey: ["ai-thread", threadId] });
+      }
       textareaRef.current?.focus();
       if (autoPlay && message) {
         const text = message.parts
@@ -816,6 +808,7 @@ function WorkspaceChatSession({
       }
     }
 
+    ui.setAiOpen(true);
     void sendMessage({ text });
   };
 
@@ -825,9 +818,10 @@ function WorkspaceChatSession({
 
   useEffect(() => {
     if (messages.length > 0) {
+      ui.setAiOpen(true);
       messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }
-  }, [messages, busy]);
+  }, [messages.length, busy, ui]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {

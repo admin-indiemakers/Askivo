@@ -12,6 +12,7 @@ import {
   ExternalLink,
   Sliders,
   Zap,
+  Compass,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -25,6 +26,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -194,7 +196,16 @@ export interface AiConfigPanelProps {
 
 /** Reusable panel for entering API key, selecting model, and viewing/resetting limits */
 export function AiConfigPanel({ embedded = false, onSaved, onReset, onCancel }: AiConfigPanelProps) {
-  const { config, stats, isConnected, saveConfig, clearConfig, resetUsage } = useUserAiConfig();
+  const {
+    config,
+    stats,
+    isConnected,
+    autoNavigate,
+    setAutoNavigate,
+    saveConfig,
+    clearConfig,
+    resetUsage,
+  } = useUserAiConfig();
 
   const [provider, setProvider] = useState<AiProvider>("openrouter");
   const [providerKeys, setProviderKeys] = useState<Record<AiProvider, string>>({
@@ -587,6 +598,24 @@ export function AiConfigPanel({ embedded = false, onSaved, onReset, onCancel }: 
             ))}
           </SelectContent>
         </Select>
+      </div>
+
+      {/* Auto-navigate Tabs Setting */}
+      <div className="flex items-center justify-between rounded-lg border bg-muted/40 p-3 gap-3">
+        <div className="space-y-0.5 min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+            <Compass className="size-3.5 text-primary shrink-0" />
+            <span>Auto-switch workspace tabs</span>
+          </div>
+          <p className="text-[11px] text-muted-foreground leading-normal">
+            Automatically switches the main view to the relevant tab (Tasks, Projects, CRM, Calendar, etc.) when you ask Askivo AI about it.
+          </p>
+        </div>
+        <Switch
+          checked={autoNavigate}
+          onCheckedChange={setAutoNavigate}
+          aria-label="Toggle auto-switch tabs"
+        />
       </div>
 
       {/* Personal Limit & Usage Section */}

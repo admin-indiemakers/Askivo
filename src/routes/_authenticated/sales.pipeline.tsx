@@ -130,17 +130,17 @@ export function SalesPipelinePage() {
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-52 flex-1 sm:max-w-xs">
-          <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             aria-label="Search deals"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search deals, companies, projects…"
-            className="h-9 bg-white pl-8 dark:bg-card"
+            className="h-9 rounded-full border border-[#E9E4DC] bg-white pl-8 text-xs font-medium text-[#171717] shadow-2xs"
           />
         </div>
         <Select value={kindFilter} onValueChange={setKindFilter}>
-          <SelectTrigger className="h-9 w-36 bg-white dark:bg-card" aria-label="Filter record type">
+          <SelectTrigger className="h-9 w-36 rounded-full border border-[#E9E4DC] bg-white text-xs font-medium text-[#171717] shadow-2xs" aria-label="Filter record type">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -150,7 +150,7 @@ export function SalesPipelinePage() {
           </SelectContent>
         </Select>
         <Select value={assigneeFilter} onValueChange={setAssigneeFilter}>
-          <SelectTrigger className="h-9 w-40 bg-white dark:bg-card" aria-label="Filter owner">
+          <SelectTrigger className="h-9 w-40 rounded-full border border-[#E9E4DC] bg-white text-xs font-medium text-[#171717] shadow-2xs" aria-label="Filter owner">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -164,7 +164,7 @@ export function SalesPipelinePage() {
         </Select>
       </div>
 
-      <Panel className="overflow-hidden border-[#E8E3D8] bg-white p-3 dark:border-border dark:bg-card">
+      <Panel className="overflow-hidden border-[#E9E4DC] bg-gradient-to-br from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-4 shadow-[0_3px_12px_rgba(0,0,0,0.04)]">
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           {CRM_PIPELINE_STAGES.map((col) => {
             const theme = STAGE_THEME[col.id];

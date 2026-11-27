@@ -72,19 +72,19 @@ export function CrmKpiCard({
   sub?: string | undefined;
 }) {
   return (
-    <div className="rounded-2xl border border-[#E8E3D8] bg-white px-4 py-3.5 shadow-card dark:border-border dark:bg-card">
-      <p className="text-xs font-medium text-muted-foreground">{label}</p>
+    <div className="rounded-[20px] border border-[#E9E4DC] bg-gradient-to-br from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] px-4 py-3.5 shadow-[0_3px_12px_rgba(0,0,0,0.04)]">
+      <p className="text-xs font-medium text-[#6B7280]">{label}</p>
       <div className="mt-1.5 flex items-baseline gap-2">
-        <span className="text-2xl font-bold tracking-tight tabular-nums text-foreground">
+        <span className="text-2xl font-bold tracking-tight tabular-nums text-[#171717]">
           {value}
         </span>
         {badge && (
-          <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400">
+          <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
             {badge}
           </span>
         )}
       </div>
-      {sub && <p className="mt-1 text-[11px] text-muted-foreground">{sub}</p>}
+      {sub && <p className="mt-1 text-[11px] text-[#6B7280]">{sub}</p>}
     </div>
   );
 }

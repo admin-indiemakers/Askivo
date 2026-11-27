@@ -22,6 +22,7 @@ vi.mock("@tanstack/react-router", () => ({
       {children}
     </a>
   ),
+  useNavigate: () => vi.fn(),
 }));
 
 vi.mock("@/lib/store", () => ({
@@ -473,5 +474,37 @@ describe("Askivo AI Unified Single Response UI", () => {
     // Ordinary prose numbers remain intact
     const prose = "In 2026. Next year we will launch our v2.0 product.";
     expect(normalizeMarkdownText(prose)).toBe(prose);
+  });
+
+  it("extracts and renders navigate_to_view tool output as a navigation pill", () => {
+    const parts = [
+      {
+        type: "tool-navigate_to_view",
+        toolCallId: "call-nav-1",
+        state: "output-available",
+        input: { tab: "tasks", label: "My Tasks" },
+        output: { navigated: true, tab: "tasks", label: "My Tasks" },
+      },
+      {
+        type: "text",
+        text: "Here are your tasks for today.",
+      },
+    ] as unknown as UIMessage["parts"];
+
+    const data = extractUnifiedResponseData(parts);
+    expect(data.navigationAction).toEqual({
+      tab: "tasks",
+      projectId: null,
+      label: "My Tasks",
+    });
+
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AiUnifiedResponse messageId="msg-nav" parts={parts} />
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByText("My Tasks")).toBeDefined();
+    expect(screen.getByText(/Switched view to/i)).toBeDefined();
   });
 });

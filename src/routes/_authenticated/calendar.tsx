@@ -258,7 +258,7 @@ function CalendarPage() {
         actions={
           <>
             <Select value={proj} onValueChange={setProj}>
-              <SelectTrigger className="h-9 w-40" aria-label="Project filter">
+              <SelectTrigger className="h-9 w-40 rounded-full border-[#E9E4DC] bg-[#FFFFFF] text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#FAF6EE] cursor-pointer" aria-label="Project filter">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -272,7 +272,7 @@ function CalendarPage() {
             </Select>
 
             <Select value={who} onValueChange={setWho}>
-              <SelectTrigger className="h-9 w-40" aria-label="Assignee filter">
+              <SelectTrigger className="h-9 w-40 rounded-full border-[#E9E4DC] bg-[#FFFFFF] text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#FAF6EE] cursor-pointer" aria-label="Assignee filter">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -289,26 +289,30 @@ function CalendarPage() {
               size="sm"
               variant="outline"
               onClick={() => handleOpenCreateMeeting()}
-              className="gap-1.5 border-[#E6E2D8] bg-white text-xs"
+              className="h-9 rounded-full border-[#E9E4DC] bg-[#FFFFFF] hover:bg-[#FAF6EE] text-xs font-semibold text-[#171717] shadow-2xs gap-1.5 px-4 cursor-pointer"
             >
               <Video className="size-3.5 text-purple-600" />
               Meeting
             </Button>
 
-            <Button size="sm" onClick={() => ui.setCreateTaskOpen({})}>
-              <Plus className="size-4" />
+            <Button
+              size="sm"
+              onClick={() => ui.setCreateTaskOpen({})}
+              className="h-9 rounded-full bg-[#008080] hover:bg-[#007070] text-white shadow-xs text-xs font-semibold gap-1.5 px-4 cursor-pointer"
+            >
+              <Plus className="size-3.5 stroke-[2.5]" />
               Task
             </Button>
           </>
         }
       />
 
-      <div className="mb-3 flex items-center justify-between">
-        <div className="flex items-center gap-1">
+      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5">
           <Button
             variant="outline"
             size="icon"
-            className="size-8"
+            className="size-8 rounded-full border-[#E9E4DC] bg-[#FFFFFF] hover:bg-[#FAF6EE] text-[#171717] shadow-2xs cursor-pointer"
             aria-label="Previous"
             onClick={() => step(-1)}
           >
@@ -317,7 +321,7 @@ function CalendarPage() {
           <Button
             variant="outline"
             size="sm"
-            className="h-8 text-xs"
+            className="h-8 rounded-full border-[#E9E4DC] bg-[#FFFFFF] hover:bg-[#FAF6EE] text-xs font-semibold text-[#171717] px-3 shadow-2xs cursor-pointer"
             onClick={() => setCursor(new Date())}
           >
             Today
@@ -325,24 +329,26 @@ function CalendarPage() {
           <Button
             variant="outline"
             size="icon"
-            className="size-8"
+            className="size-8 rounded-full border-[#E9E4DC] bg-[#FFFFFF] hover:bg-[#FAF6EE] text-[#171717] shadow-2xs cursor-pointer"
             aria-label="Next"
             onClick={() => step(1)}
           >
             <ChevronRight className="size-4" />
           </Button>
-          <h2 className="ml-2 text-sm font-semibold">
+          <h2 className="ml-2 text-sm sm:text-base font-bold text-[#171717] tracking-tight">
             {format(cursor, mode === "day" ? "EEEE, MMMM d, yyyy" : "MMMM yyyy")}
           </h2>
         </div>
-        <div className="flex gap-0.5 rounded-lg bg-muted p-0.5">
+        <div className="flex items-center gap-0.5 rounded-full bg-[#FFFFFF] p-1 border border-[#E9E4DC] shadow-2xs">
           {(["month", "week", "day"] as const).map((m) => (
             <button
               key={m}
               onClick={() => setMode(m)}
               className={cn(
-                "rounded-md px-2.5 py-1 text-xs capitalize",
-                mode === m ? "bg-card font-medium shadow-card" : "text-muted-foreground",
+                "rounded-full px-3 py-1 text-xs font-medium capitalize transition-all cursor-pointer",
+                mode === m
+                  ? "bg-[#FAF6EE] text-[#171717] font-semibold shadow-2xs border border-[#E9E4DC]/60"
+                  : "text-[#6B7280] hover:text-[#171717]",
               )}
             >
               {m}
@@ -351,11 +357,11 @@ function CalendarPage() {
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-2xl border bg-card shadow-card">
+      <div className="overflow-hidden rounded-[20px] border border-[#E9E4DC] bg-[#FFFFFF] shadow-[0_3px_12px_rgba(0,0,0,0.04)]">
         {mode !== "day" && (
-          <div className="grid grid-cols-7 border-b bg-muted/40">
+          <div className="grid grid-cols-7 border-b border-[#E9E4DC] bg-[#FAF6EE]">
             {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
-              <div key={d} className="px-2 py-1.5 text-[11px] font-medium text-muted-foreground">
+              <div key={d} className="px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
                 {d}
               </div>
             ))}

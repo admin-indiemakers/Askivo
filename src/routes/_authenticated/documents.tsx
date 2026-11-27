@@ -490,13 +490,18 @@ export function DocsPage({
               size="sm"
               variant="outline"
               onClick={() => fileInputRef.current?.click()}
-              className="border-[#E6E2D8] bg-white"
+              className="h-9 rounded-full border-[#E9E4DC] bg-[#FFFFFF] hover:bg-[#FAF6EE] text-xs font-semibold text-[#171717] px-4 shadow-2xs cursor-pointer gap-1.5"
             >
-              <Upload className="mr-1.5 size-3.5" />
+              <Upload className="size-3.5" />
               Upload files
             </Button>
-            <Button type="button" size="sm" onClick={() => setCreateDialogOpen(true)}>
-              <Plus className="mr-1 size-4" />
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setCreateDialogOpen(true)}
+              className="h-9 rounded-full bg-[#008080] hover:bg-[#007070] text-white shadow-xs text-xs font-semibold gap-1.5 px-4 cursor-pointer"
+            >
+              <Plus className="size-3.5 stroke-[2.5]" />
               New document
             </Button>
           </div>
@@ -541,35 +546,35 @@ export function DocsPage({
           }
         }}
         className={cn(
-          "flex cursor-pointer flex-col items-center justify-between gap-3 rounded-2xl border-2 border-dashed px-5 py-4 transition-colors sm:flex-row",
+          "flex cursor-pointer flex-col items-center justify-between gap-3 rounded-[20px] border-2 border-dashed px-5 py-4 transition-all sm:flex-row shadow-[0_3px_12px_rgba(0,0,0,0.03)]",
           dragActive
-            ? "border-primary bg-emerald-50/70"
-            : "border-[#DED8CB] bg-[#FAF8F5]/80 hover:border-[#BEB6A5] hover:bg-[#FAF8F5]",
+            ? "border-[#008080] bg-emerald-50/70"
+            : "border-[#E9E4DC] bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] hover:border-[#008080]",
         )}
       >
-        <div className="flex items-center gap-3 text-left">
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+        <div className="flex items-center gap-3.5 text-left">
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#FFFFFF] border border-[#E9E4DC] text-[#008080] shadow-2xs">
             <Upload className="size-4" />
           </div>
           <div>
-            <p className="text-sm font-medium text-[#111111]">
+            <p className="text-sm font-bold text-[#171717]">
               Drag &amp; drop files here, or click to upload documents
             </p>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-[#6B7280]">
               Supports PDF, DOCX, XLSX, CSV, PNG/JPG, Markdown, TXT, JSON, and ZIP (up to 50 MB per
               file).
             </p>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-          <Badge variant="outline" className="border-[#E6E2D8] bg-white font-normal">
+        <div className="flex shrink-0 items-center gap-2 text-xs text-[#6B7280]">
+          <Badge variant="outline" className="border-[#E9E4DC] bg-white font-medium rounded-full shadow-2xs">
             {stats.total} total
           </Badge>
-          <Badge variant="outline" className="border-[#E6E2D8] bg-white font-normal">
+          <Badge variant="outline" className="border-[#E9E4DC] bg-white font-medium rounded-full shadow-2xs">
             {stats.files} uploaded
           </Badge>
           {stats.bytes > 0 && (
-            <Badge variant="outline" className="border-[#E6E2D8] bg-white font-normal">
+            <Badge variant="outline" className="border-[#E9E4DC] bg-white font-medium rounded-full shadow-2xs">
               {formatFileSize(stats.bytes)}
             </Badge>
           )}
@@ -579,12 +584,12 @@ export function DocsPage({
       {/* Search & Filters */}
       <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
         <div className="relative flex-1 lg:max-w-sm">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-[#9CA3AF]" />
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search documents by title, filename, project..."
-            className="h-9 border-[#E6E2D8] bg-white pl-8 text-xs"
+            className="h-9 rounded-full border-[#E9E4DC] bg-white pl-8 pr-3 text-xs text-[#171717] shadow-2xs focus-visible:ring-1 focus-visible:ring-[#008080]"
           />
         </div>
 
@@ -593,11 +598,11 @@ export function DocsPage({
             value={typeFilter}
             onValueChange={(v) => setTypeFilter(v as "all" | "file" | "doc")}
           >
-            <TabsList className="h-8 bg-[#F3F0EA]">
-              <TabsTrigger value="all" className="text-xs">
+            <TabsList className="h-9 rounded-full bg-white p-1 border border-[#E9E4DC] shadow-2xs">
+              <TabsTrigger value="all" className="rounded-full text-xs data-[state=active]:bg-[#FAF6EE] data-[state=active]:text-[#171717] data-[state=active]:font-semibold data-[state=active]:shadow-2xs data-[state=active]:border data-[state=active]:border-[#E9E4DC]/60">
                 All ({stats.total})
               </TabsTrigger>
-              <TabsTrigger value="file" className="text-xs">
+              <TabsTrigger value="file" className="rounded-full text-xs data-[state=active]:bg-[#FAF6EE] data-[state=active]:text-[#171717] data-[state=active]:font-semibold data-[state=active]:shadow-2xs data-[state=active]:border data-[state=active]:border-[#E9E4DC]/60">
                 Files ({stats.files})
               </TabsTrigger>
               <TabsTrigger value="doc" className="text-xs">

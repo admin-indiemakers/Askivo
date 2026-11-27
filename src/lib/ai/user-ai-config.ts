@@ -117,6 +117,7 @@ export interface UserAiConfig {
   apiKey: string;
   model: string;
   customDailyLimit: number;
+  autoNavigate?: boolean;
   connectedAt?: string;
   providerKeys?: Partial<Record<AiProvider, string>>;
 }
@@ -129,8 +130,22 @@ interface StoredUsage {
 
 const STORAGE_KEY_CONFIG = "nexus_ai_user_config";
 const STORAGE_KEY_USAGE = "nexus_ai_user_usage";
+const STORAGE_KEY_AUTO_NAVIGATE = "nexus_ai_auto_navigate";
 const EVENT_NAME = "nexus-ai-config-changed";
 const EVENT_OPEN_DIALOG = "open-nexus-ai-config";
+
+export function isAutoNavigateEnabled(): boolean {
+  if (typeof window === "undefined") return true;
+  const val = localStorage.getItem(STORAGE_KEY_AUTO_NAVIGATE);
+  if (val === null) return true; // Default ON
+  return val === "true";
+}
+
+export function setAutoNavigateEnabled(enabled: boolean) {
+  if (typeof window === "undefined") return;
+  localStorage.setItem(STORAGE_KEY_AUTO_NAVIGATE, String(enabled));
+  window.dispatchEvent(new Event(EVENT_NAME));
+}
 
 export function openAiConfigDialog() {
   if (typeof window !== "undefined") {
@@ -246,10 +261,17 @@ export interface LimitStats {
 export function useUserAiConfig() {
   const [config, setConfig] = useState<UserAiConfig | null>(() => getUserAiConfig());
   const [usage, setUsage] = useState<StoredUsage>(() => getStoredUsage());
+  const [autoNavigate, setAutoNavigateState] = useState<boolean>(() => isAutoNavigateEnabled());
 
   const refresh = useCallback(() => {
     setConfig(getUserAiConfig());
     setUsage(getStoredUsage());
+    setAutoNavigateState(isAutoNavigateEnabled());
+  }, []);
+
+  const setAutoNavigate = useCallback((enabled: boolean) => {
+    setAutoNavigateEnabled(enabled);
+    setAutoNavigateState(enabled);
   }, []);
 
   useEffect(() => {
@@ -300,6 +322,8 @@ export function useUserAiConfig() {
     usage,
     stats,
     isConnected,
+    autoNavigate,
+    setAutoNavigate,
     saveConfig: saveUserAiConfig,
     clearConfig: clearUserAiConfig,
     resetUsage: resetAiUsage,

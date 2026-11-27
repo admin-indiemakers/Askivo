@@ -136,25 +136,25 @@ export function SalesActivitiesPage() {
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[1fr_340px]">
-        <Panel className="overflow-hidden border-[#E8E3D8] bg-white dark:border-border dark:bg-card">
-          <div className="flex flex-wrap items-center gap-2 border-b border-[#E8E3D8] px-4 py-3 dark:border-border">
+        <Panel className="overflow-hidden border-[#E9E4DC] bg-gradient-to-br from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-0 shadow-[0_3px_12px_rgba(0,0,0,0.04)]">
+          <div className="flex flex-wrap items-center gap-2 border-b border-[#E9E4DC] px-4 py-3">
             <div className="relative min-w-44 flex-1">
-              <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 aria-label="Search activities"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Search calls, meetings, companies…"
-                className="h-8 pl-8 text-xs"
+                className="h-8.5 rounded-full border-[#E9E4DC] bg-white pl-8 text-xs font-medium text-[#171717] shadow-2xs"
               />
             </div>
-            <div className="flex flex-wrap gap-1 rounded-lg bg-muted p-0.5">
+            <div className="flex flex-wrap gap-1 rounded-full border border-[#E9E4DC] bg-white p-0.5 shadow-2xs">
               <button
                 type="button"
                 onClick={() => setTypeFilter("all")}
                 className={cn(
-                  "rounded-md px-2 py-1 text-xs",
-                  typeFilter === "all" ? "bg-card font-medium shadow-xs" : "text-muted-foreground",
+                  "rounded-full px-2.5 py-1 text-xs transition-colors",
+                  typeFilter === "all" ? "bg-[#171717] font-semibold text-white" : "text-[#6B7280] hover:text-[#171717]",
                 )}
               >
                 All
@@ -165,25 +165,25 @@ export function SalesActivitiesPage() {
                   type="button"
                   onClick={() => setTypeFilter(t.id)}
                   className={cn(
-                    "rounded-md px-2 py-1 text-xs",
-                    typeFilter === t.id ? "bg-card font-medium shadow-xs" : "text-muted-foreground",
+                    "rounded-full px-2.5 py-1 text-xs transition-colors",
+                    typeFilter === t.id ? "bg-[#171717] font-semibold text-white" : "text-[#6B7280] hover:text-[#171717]",
                   )}
                 >
                   {t.label}
                 </button>
               ))}
             </div>
-            <div className="flex gap-1 rounded-lg bg-muted p-0.5">
+            <div className="flex gap-1 rounded-full border border-[#E9E4DC] bg-white p-0.5 shadow-2xs">
               {(["all", "open", "completed"] as const).map((s) => (
                 <button
                   key={s}
                   type="button"
                   onClick={() => setCompletionFilter(s)}
                   className={cn(
-                    "rounded-md px-2 py-1 text-xs capitalize",
+                    "rounded-full px-2.5 py-1 text-xs capitalize transition-colors",
                     completionFilter === s
-                      ? "bg-card font-medium shadow-xs"
-                      : "text-muted-foreground",
+                      ? "bg-[#171717] font-semibold text-white"
+                      : "text-[#6B7280] hover:text-[#171717]",
                   )}
                 >
                   {s}

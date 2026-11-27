@@ -139,10 +139,10 @@ export function SalesCompaniesPage() {
         <CrmKpiCard label="Conversion" value={`${kpis.conversion}%`} />
       </div>
 
-      <Panel className="overflow-hidden border-[#E8E3D8] bg-white dark:border-border dark:bg-card">
-        <div className="flex flex-wrap items-center gap-2 border-b border-[#E8E3D8] px-4 py-3 dark:border-border">
+      <Panel className="overflow-hidden border-[#E9E4DC] bg-gradient-to-br from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-0 shadow-[0_3px_12px_rgba(0,0,0,0.04)]">
+        <div className="flex flex-wrap items-center gap-2 border-b border-[#E9E4DC] px-4 py-3">
           <div className="relative min-w-52 flex-1">
-            <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
               aria-label="Search companies"
               value={q}
@@ -151,7 +151,7 @@ export function SalesCompaniesPage() {
                 setPage(1);
               }}
               placeholder="Search companies…"
-              className="h-9 pl-8"
+              className="h-9 rounded-full border-[#E9E4DC] bg-white pl-8 text-xs font-medium text-[#171717] shadow-2xs"
             />
           </div>
           <Select
@@ -161,7 +161,7 @@ export function SalesCompaniesPage() {
               setPage(1);
             }}
           >
-            <SelectTrigger className="h-9 w-36" aria-label="Filter company status">
+            <SelectTrigger className="h-9 w-36 rounded-full border-[#E9E4DC] bg-white text-xs font-medium text-[#171717] shadow-2xs" aria-label="Filter company status">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -180,7 +180,7 @@ export function SalesCompaniesPage() {
               setPage(1);
             }}
           >
-            <SelectTrigger className="h-9 w-36" aria-label="Filter company size">
+            <SelectTrigger className="h-9 w-36 rounded-full border-[#E9E4DC] bg-white text-xs font-medium text-[#171717] shadow-2xs" aria-label="Filter company size">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -193,7 +193,7 @@ export function SalesCompaniesPage() {
             </SelectContent>
           </Select>
           <Select value={sortBy} onValueChange={(v) => setSortBy(v as typeof sortBy)}>
-            <SelectTrigger className="h-9 w-38" aria-label="Sort companies">
+            <SelectTrigger className="h-9 w-38 rounded-full border-[#E9E4DC] bg-white text-xs font-medium text-[#171717] shadow-2xs" aria-label="Sort companies">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -203,12 +203,12 @@ export function SalesCompaniesPage() {
               <SelectItem value="name">Sort: Name</SelectItem>
             </SelectContent>
           </Select>
-          <div className="ml-auto flex gap-0.5 rounded-lg bg-muted p-0.5">
+          <div className="ml-auto flex gap-0.5 rounded-full border border-[#E9E4DC] bg-white p-0.5 shadow-2xs">
             <button
               type="button"
               aria-label="Grid view"
               onClick={() => setView("grid")}
-              className={cn("rounded-md p-1.5", view === "grid" && "bg-card shadow-xs")}
+              className={cn("rounded-full p-1.5 transition-colors", view === "grid" ? "bg-[#171717] text-white" : "text-[#6B7280] hover:text-[#171717]")}
             >
               <LayoutGrid className="size-3.5" />
             </button>
@@ -216,7 +216,7 @@ export function SalesCompaniesPage() {
               type="button"
               aria-label="List view"
               onClick={() => setView("table")}
-              className={cn("rounded-md p-1.5", view === "table" && "bg-card shadow-xs")}
+              className={cn("rounded-full p-1.5 transition-colors", view === "table" ? "bg-[#171717] text-white" : "text-[#6B7280] hover:text-[#171717]")}
             >
               <List className="size-3.5" />
             </button>
