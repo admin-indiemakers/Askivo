@@ -34,7 +34,7 @@ export function generateGoogleCalendarUrl(input: CalendarEventLinkInput): string
   const detailsParts: string[] = [];
   if (input.description) detailsParts.push(input.description);
   if (input.meetingUrl) detailsParts.push(`Video call link: ${input.meetingUrl}`);
-  detailsParts.push("Scheduled via NEXUS Workspace");
+  detailsParts.push("Scheduled via Askivo Workspace");
 
   const params = new URLSearchParams({
     action: "TEMPLATE",
@@ -57,7 +57,7 @@ export function generateOutlookCalendarUrl(input: CalendarEventLinkInput): strin
   const detailsParts: string[] = [];
   if (input.description) detailsParts.push(input.description);
   if (input.meetingUrl) detailsParts.push(`Video call link: ${input.meetingUrl}`);
-  detailsParts.push("Scheduled via NEXUS Workspace");
+  detailsParts.push("Scheduled via Askivo Workspace");
 
   const params = new URLSearchParams({
     path: "/calendar/action/compose",
@@ -79,7 +79,7 @@ export function generateIcsContent(input: CalendarEventLinkInput): string {
   const start = toDate(input.startTime);
   const end = toDate(input.endTime);
   const now = new Date();
-  const uid = `nexus-${Date.now()}-${Math.random().toString(36).slice(2, 9)}@nexus.workspace`;
+  const uid = `askivo-${Date.now()}-${Math.random().toString(36).slice(2, 9)}@askivo.workspace`;
 
   const detailsParts: string[] = [];
   if (input.description) detailsParts.push(input.description.replace(/\n/g, "\\n"));
@@ -88,7 +88,7 @@ export function generateIcsContent(input: CalendarEventLinkInput): string {
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//NEXUS Workspace//Calendar Events//EN",
+    "PRODID:-//Askivo Workspace//Calendar Events//EN",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     "BEGIN:VEVENT",

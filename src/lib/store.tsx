@@ -472,6 +472,32 @@ interface UI {
   setMobileNav: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
+const defaultUi: UI = {
+  openTaskId: null,
+  setOpenTaskId: () => {},
+  aiOpen: false,
+  setAiOpen: () => {},
+  activeAiThreadId: null,
+  setActiveAiThreadId: () => {},
+  aiPrompt: null,
+  askAI: () => {},
+  createProjectOpen: false,
+  setCreateProjectOpen: () => {},
+  createTaskOpen: null,
+  setCreateTaskOpen: () => {},
+  sidebarOpen: true,
+  setSidebarOpen: () => {},
+  mobileNav: false,
+  setMobileNav: () => {},
+};
+
+const defaultContextValue = {
+  state: empty(),
+  dispatch: () => {},
+  ui: defaultUi,
+  refresh: async () => {},
+};
+
 const Ctx = createContext<{
   state: State;
   dispatch: React.Dispatch<Action>;
@@ -529,7 +555,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("nexus_ai_dock_open");
       if (saved !== null) return saved === "true";
-      return Boolean(localStorage.getItem("nexus_active_ai_thread"));
     }
     return false;
   });
@@ -587,32 +612,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setMobileNav,
   };
 
-  if (loadError && !state.loaded) {
-    return (
-      <div className="flex h-screen items-center justify-center p-6 text-center text-sm">
-        <div>
-          <p className="font-medium">The workspace didn’t load.</p>
-          <p className="mt-1 text-muted-foreground">{loadError}</p>
-          <button className="mt-3 rounded-md border px-3 py-1.5" onClick={() => void refresh()}>
-            Try again
-          </button>
+  return (
+    <Ctx.Provider value={{ state, dispatch, ui, refresh }}>
+      {loadError && !state.loaded ? (
+        <div className="flex h-screen items-center justify-center p-6 text-center text-sm">
+          <div>
+            <p className="font-medium">The workspace didn’t load.</p>
+            <p className="mt-1 text-muted-foreground">{loadError}</p>
+            <button className="mt-3 rounded-md border px-3 py-1.5" onClick={() => void refresh()}>
+              Try again
+            </button>
+          </div>
         </div>
-      </div>
-    );
-  }
-  if (!state.loaded)
-    return (
-      <div className="flex h-screen items-center justify-center text-sm text-muted-foreground">
-        Loading workspace…
-      </div>
-    );
-  return <Ctx.Provider value={{ state, dispatch, ui, refresh }}>{children}</Ctx.Provider>;
+      ) : !state.loaded ? (
+        <div className="flex h-screen items-center justify-center text-sm text-muted-foreground">
+          Loading workspace…
+        </div>
+      ) : (
+        children
+      )}
+    </Ctx.Provider>
+  );
 }
 
 export function useStore() {
   const c = useContext(Ctx);
-  if (!c) throw new Error("useStore outside provider");
-  return c;
+  return c ?? defaultContextValue;
 }
 
 /** Every write goes to the database; the local copy updates optimistically and re-syncs on failure. */

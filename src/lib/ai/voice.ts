@@ -165,7 +165,7 @@ export function pickFemaleVoice(voices: SpeechSynthesisVoice[], lang?: string): 
     const name = v.name.toLowerCase();
     return !MALE_VOICE_HINTS.some((m) => name.includes(m));
   });
-  if (nonMale.length > 0) return nonMale[0];
+  if (nonMale.length > 0 && nonMale[0]) return nonMale[0];
 
   return enVoices[0] ?? voices[0] ?? null;
 }

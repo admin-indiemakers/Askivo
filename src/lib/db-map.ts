@@ -165,8 +165,9 @@ export function projectPatchToRow(p: Partial<Project>): Tables["projects"]["Upda
   if (p.startDate !== undefined) o.start_date = p.startDate;
   if (p.deadline !== undefined) o.deadline = p.deadline;
   if (p.color !== undefined || p.icon !== undefined) {
-    const baseColor = p.color ? p.color.split("|")[0] : (p.color ?? "primary");
-    o.color = p.icon !== undefined ? (p.icon ? `${baseColor}|${p.icon}` : baseColor) : p.color;
+    const baseColor = p.color ? (p.color.split("|")[0] || "primary") : "primary";
+    const resolvedColor = p.icon !== undefined ? (p.icon ? `${baseColor}|${p.icon}` : baseColor) : (p.color ?? baseColor);
+    o.color = resolvedColor;
   }
   if (p.milestones !== undefined) o.milestones = p.milestones as never;
   return o;

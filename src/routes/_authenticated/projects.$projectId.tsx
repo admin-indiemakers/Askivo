@@ -1,7 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { format, formatDistanceToNow, parseISO } from "date-fns";
-import { Bot, MoreHorizontal, Plus, Share2 } from "lucide-react";
+import { Bot, Camera, MoreHorizontal, Plus, Share2 } from "lucide-react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
 import { Bar as RBar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -83,13 +85,69 @@ function ProjectPage() {
   const icon = getProjectIcon(p);
   const isImg = icon && (icon.startsWith("http://") || icon.startsWith("https://") || icon.startsWith("data:"));
 
+  const logoInputRef = useRef<HTMLInputElement>(null);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !p) return;
+    setUploadingLogo(true);
+    const toastId = toast.loading(`Uploading "${file.name}"...`);
+    try {
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const storagePath = `logos/${p.id}-${Date.now()}-${safeName}`;
+      let publicImageUrl = "";
+
+      const { error: uploadErr } = await supabase.storage
+        .from("workspace-docs")
+        .upload(storagePath, file, {
+          contentType: file.type || "image/jpeg",
+          upsert: true,
+        });
+
+      if (!uploadErr) {
+        const { data } = supabase.storage.from("workspace-docs").getPublicUrl(storagePath);
+        publicImageUrl = data?.publicUrl || "";
+      }
+
+      if (!publicImageUrl) {
+        publicImageUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as string);
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+      }
+
+      const base = p.color ? p.color.split("|")[0] : "primary";
+      updateProject(p.id, { color: `${base}|${publicImageUrl}` });
+      toast.success("Project logo updated successfully!", { id: toastId });
+    } catch (err: unknown) {
+      toast.error(`Could not upload logo: ${(err as Error)?.message || "Failed to process image"}`, { id: toastId });
+    } finally {
+      setUploadingLogo(false);
+      if (e.target) e.target.value = "";
+    }
+  };
+
   return (
     <div>
+      <input
+        type="file"
+        ref={logoInputRef}
+        onChange={handleLogoUpload}
+        accept="image/png,image/jpeg,image/jpg,image/webp,image/svg+xml"
+        className="hidden"
+      />
       <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 gap-3">
-          <span
+          <button
+            type="button"
+            onClick={() => logoInputRef.current?.click()}
+            disabled={uploadingLogo}
+            title="Click to change project logo"
             className={cn(
-              "flex size-11 shrink-0 items-center justify-center rounded-xl text-lg font-bold text-primary-foreground overflow-hidden",
+              "group/avatar relative flex size-11 shrink-0 items-center justify-center rounded-xl text-lg font-bold text-primary-foreground overflow-hidden cursor-pointer transition-all hover:scale-105 shadow-2xs",
               isImg ? "bg-white p-0.5 border border-[#E9E4DC]" : colorClass(p.color),
             )}
           >
@@ -100,7 +158,10 @@ function ProjectPage() {
             ) : (
               p.name[0]
             )}
-          </span>
+            <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/avatar:opacity-100 flex items-center justify-center transition-opacity text-white rounded-xl">
+              <Camera className="size-4" />
+            </div>
+          </button>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-semibold tracking-tight">{p.name}</h1>
@@ -163,6 +224,13 @@ function ProjectPage() {
                   Mark as {st.label}
                 </DropdownMenuItem>
               ))}
+              <DropdownMenuItem
+                onClick={() => logoInputRef.current?.click()}
+                className="cursor-pointer"
+              >
+                <Camera className="size-4 mr-1.5" />
+                Upload project logo
+              </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => {
                   navigator.clipboard?.writeText(window.location.href);

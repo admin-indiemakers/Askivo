@@ -11,11 +11,15 @@ export const Route = createFileRoute("/_authenticated")({
     } = await supabase.auth.getSession();
     if (!session?.user) throw redirect({ to: "/auth", search: { redirect: location.pathname } });
   },
-  component: () => (
+  component: AuthenticatedLayout,
+});
+
+function AuthenticatedLayout() {
+  return (
     <StoreProvider>
       <AppShell>
         <Outlet />
       </AppShell>
     </StoreProvider>
-  ),
-});
+  );
+}

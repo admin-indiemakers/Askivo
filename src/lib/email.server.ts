@@ -67,7 +67,7 @@ function buildHtmlTemplate(input: SendMeetingInviteInput): string {
     <!-- Header -->
     <div style="background:#111827;padding:20px 24px;border-bottom:1px solid #e5e7eb;">
       <div style="display:flex;align-items:center;">
-        <span style="color:#ffffff;font-size:16px;font-weight:700;letter-spacing:0.5px;">NEXUS WORKSPACE</span>
+        <span style="color:#ffffff;font-size:16px;font-weight:700;letter-spacing:0.5px;">ASKIVO WORKSPACE</span>
         <span style="display:inline-block;margin-left:8px;background:#374151;color:#9ca3af;font-size:11px;padding:2px 8px;border-radius:4px;text-transform:uppercase;">Meeting Invite</span>
       </div>
     </div>
@@ -193,7 +193,7 @@ export async function sendMeetingInviteEmail(
   if (smtpUser && smtpPass) {
     const smtpHost = process.env["SMTP_HOST"]?.trim() || "smtp.gmail.com";
     const smtpPort = parseInt(process.env["SMTP_PORT"]?.trim() || "465", 10);
-    const smtpFrom = process.env["SMTP_FROM"]?.trim() || `NEXUS Workspace <${smtpUser}>`;
+    const smtpFrom = process.env["SMTP_FROM"]?.trim() || `Askivo Workspace <${smtpUser}>`;
 
     try {
       const transporter = nodemailer.createTransport({
@@ -244,7 +244,7 @@ export async function sendMeetingInviteEmail(
   // 2. Fallback to Resend API if configured
   const resendKey = process.env["RESEND_API_KEY"]?.trim();
   if (resendKey) {
-    const fromEmail = process.env["RESEND_FROM_EMAIL"]?.trim() || "NEXUS <onboarding@resend.dev>";
+    const fromEmail = process.env["RESEND_FROM_EMAIL"]?.trim() || "Askivo <onboarding@resend.dev>";
     try {
       const res = await fetch("https://api.resend.com/emails", {
         method: "POST",
@@ -342,12 +342,12 @@ function buildMemberInviteHtml(input: SendMemberInviteInput): string {
 <body>
   <div class="container">
     <div class="header">
-      <h1>NEXUS WORKSPACE</h1>
+      <h1>ASKIVO WORKSPACE</h1>
     </div>
     <div class="content">
       <h2 class="title">Welcome to the team, ${input.name}!</h2>
       <p class="body-text">
-        <strong>${input.inviterName}</strong> has invited you to join the team in the <strong>NEXUS Workspace</strong>.
+        <strong>${input.inviterName}</strong> has invited you to join the team in the <strong>Askivo Workspace</strong>.
       </p>
       <div class="role-card">
         <div class="role-label">Your Role</div>
@@ -365,7 +365,7 @@ function buildMemberInviteHtml(input: SendMemberInviteInput): string {
       </p>
     </div>
     <div class="footer">
-      Sent by NEXUS Workspace
+      Sent by Askivo Workspace
     </div>
   </div>
 </body>
@@ -385,7 +385,7 @@ export async function sendMemberInviteEmail(
     return { ok: false, sentCount: 0, skippedCount: 1, error: "Invalid email" };
   }
 
-  const subject = `You're invited to join NEXUS Workspace by ${input.inviterName}`;
+  const subject = `You're invited to join Askivo Workspace by ${input.inviterName}`;
   const html = buildMemberInviteHtml(input);
 
   // 1. Try Gmail SMTP (Nodemailer)
@@ -394,7 +394,7 @@ export async function sendMemberInviteEmail(
   if (smtpUser && smtpPass) {
     const smtpHost = process.env["SMTP_HOST"]?.trim() || "smtp.gmail.com";
     const smtpPort = parseInt(process.env["SMTP_PORT"]?.trim() || "465", 10);
-    const smtpFrom = process.env["SMTP_FROM"]?.trim() || `NEXUS Workspace <${smtpUser}>`;
+    const smtpFrom = process.env["SMTP_FROM"]?.trim() || `Askivo Workspace <${smtpUser}>`;
 
     try {
       const transporter = nodemailer.createTransport({
@@ -421,7 +421,7 @@ export async function sendMemberInviteEmail(
   // 2. Resend fallback
   const resendKey = process.env["RESEND_API_KEY"]?.trim();
   if (resendKey) {
-    const fromEmail = process.env["RESEND_FROM_EMAIL"]?.trim() || "NEXUS <onboarding@resend.dev>";
+    const fromEmail = process.env["RESEND_FROM_EMAIL"]?.trim() || "Askivo <onboarding@resend.dev>";
     try {
       const res = await fetch("https://api.resend.com/emails", {
         method: "POST",

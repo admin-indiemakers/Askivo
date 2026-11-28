@@ -11,12 +11,12 @@ export async function requireBeaconAdmin(client: Client, userId: string) {
     .select("role")
     .eq("user_id", userId)
     .maybeSingle();
-  if (error || data?.role !== "admin") throw new Error("Only Nexus admins can configure Beacon.");
+  if (error || data?.role !== "admin") throw new Error("Only Askivo admins can configure Beacon.");
 }
 export function connectionError(code?: string): never {
   if (code === "42P01" || code === "PGRST205" || code === "42703")
     throw new Error(
-      "Beacon database setup is required. Run the Beacon connection migration in the Nexus Supabase SQL Editor.",
+      "Beacon database setup is required. Run the Beacon connection migration in the Askivo Supabase SQL Editor.",
     );
   throw new Error("Could not access Beacon settings. Please try again.");
 }

@@ -137,7 +137,7 @@ export function TaskTable({
           </Select>
         </div>
       )}
-      <div className="overflow-x-auto min-w-0">
+      <div className="overflow-x-auto overscroll-contain min-w-0">
         <table className="w-full min-w-[540px] text-sm">
           <thead>
             <tr className="border border-[#E9E4DC]/80 bg-[#FFFFFF] rounded-xl shadow-2xs">

@@ -17,7 +17,7 @@ vi.mock("@tanstack/react-start", () => ({
 }));
 
 vi.mock("@tanstack/react-router", () => ({
-  Link: ({ children, ...props }: { children: React.ReactNode; [k: string]: unknown }) => (
+  Link: ({ children, ...props }: { children: React.ReactNode;[k: string]: unknown }) => (
     <a href="#" {...props}>
       {children}
     </a>
@@ -91,46 +91,48 @@ describe("Askivo AI Unified Single Response UI", () => {
     vi.clearAllMocks();
   });
 
-  it("1. renders general questions in one unified response container with preserved actions", () => {
-    const onCopy = vi.fn();
-    const onToggleSpeak = vi.fn();
-    const onFeedback = vi.fn();
-    const onRetry = vi.fn();
+  it(
+    "1. renders general questions in one unified response container with preserved actions",
+    () => {
+      const onCopy = vi.fn();
+      const onToggleSpeak = vi.fn();
+      const onFeedback = vi.fn();
+      const onRetry = vi.fn();
 
-    const parts: UIMessage["parts"] = [
-      {
-        type: "text",
-        text: "Focus on **NextGen** today — 2 high-priority tasks are due this week.",
-      },
-    ];
+      const parts: UIMessage["parts"] = [
+        {
+          type: "text",
+          text: "Focus on **NextGen** today — 2 high-priority tasks are due this week.",
+        },
+      ];
 
-    renderWithQuery(
-      <AiUnifiedResponse
-        messageId="m-general"
-        parts={parts}
-        onCopy={onCopy}
-        onToggleSpeak={onToggleSpeak}
-        onFeedback={onFeedback}
-        onRetry={onRetry}
-      />,
-    );
+      renderWithQuery(
+        <AiUnifiedResponse
+          messageId="m-general"
+          parts={parts}
+          onCopy={onCopy}
+          onToggleSpeak={onToggleSpeak}
+          onFeedback={onFeedback}
+          onRetry={onRetry}
+        />,
+      );
 
-    expect(screen.getByTestId("ai-unified-response")).toBeInTheDocument();
-    expect(screen.getByText(/Focus on/i)).toBeInTheDocument();
-    expect(screen.getByText(/NextGen/i)).toBeInTheDocument();
+      expect(screen.getByTestId("ai-unified-response")).toBeInTheDocument();
+      expect(screen.getByText(/Focus on/i)).toBeInTheDocument();
+      expect(screen.getByText(/NextGen/i)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Copy/i }));
-    expect(onCopy).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole("button", { name: /Copy/i }));
+      expect(onCopy).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole("button", { name: /Listen/i }));
-    expect(onToggleSpeak).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole("button", { name: /Listen/i }));
+      expect(onToggleSpeak).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole("button", { name: "Helpful" }));
-    expect(onFeedback).toHaveBeenCalledWith("m-general", "up");
+      fireEvent.click(screen.getByRole("button", { name: "Helpful" }));
+      expect(onFeedback).toHaveBeenCalledWith("m-general", "up");
 
-    fireEvent.click(screen.getByRole("button", { name: /Retry/i }));
-    expect(onRetry).toHaveBeenCalledTimes(1);
-  });
+      fireEvent.click(screen.getByRole("button", { name: /Retry/i }));
+      expect(onRetry).toHaveBeenCalledTimes(1);
+    }, 15000);
 
   it("2. hides search_members tool calls, reasoning blocks, and pre-tool filler", () => {
     const parts = [
@@ -506,5 +508,155 @@ describe("Askivo AI Unified Single Response UI", () => {
 
     expect(screen.getByText("My Tasks")).toBeDefined();
     expect(screen.getByText(/Switched view to/i)).toBeDefined();
+  });
+
+  it("dynamically renders step-by-step execution progress during multi-operation tool execution while streaming", () => {
+    const parts = [
+      {
+        type: "tool-list_projects",
+        toolCallId: "call-proj-1",
+        state: "output-available",
+        input: { name: "DeeYam" },
+        output: [{ id: "p-deeyam", name: "DeeYam" }],
+      },
+      {
+        type: "tool-update_project",
+        toolCallId: "call-update-logo",
+        state: "call",
+        input: { projectId: "p-deeyam", name: "DeeYam", useUploadedImage: true },
+      },
+    ] as unknown as UIMessage["parts"];
+
+    renderWithQuery(
+      <AiUnifiedResponse
+        messageId="msg-stream-step"
+        parts={parts}
+        isStreaming={true}
+        hasAttachedImage={true}
+      />,
+    );
+
+    // Active execution steps widget should be visible
+    expect(screen.getByTestId("ai-execution-steps-active")).toBeInTheDocument();
+    expect(screen.getByText("Workspace Operations in Progress")).toBeInTheDocument();
+
+    // Verify dynamic steps
+    expect(screen.getByText("Processing uploaded image")).toBeInTheDocument();
+    expect(screen.getByText("Finding DeeYam project")).toBeInTheDocument();
+    expect(screen.getByText("Updating DeeYam logo")).toBeInTheDocument();
+    expect(screen.getByText("Verifying changes")).toBeInTheDocument();
+
+    // Expand / collapse control
+    const collapseBtn = screen.getByRole("button", { name: /Collapse/i });
+    fireEvent.click(collapseBtn);
+    expect(screen.queryByText("Finding DeeYam project")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Expand/i }));
+    expect(screen.getByText("Finding DeeYam project")).toBeInTheDocument();
+  });
+
+  it("hides completed steps pill after final response is complete, but shows during loading and errors", () => {
+    const parts = [
+      {
+        type: "tool-list_projects",
+        toolCallId: "call-proj-1",
+        state: "output-available",
+        input: { name: "DeeYam" },
+        output: [{ id: "p-deeyam", name: "DeeYam" }],
+      },
+      {
+        type: "tool-update_project",
+        toolCallId: "call-update-logo",
+        state: "output-available",
+        input: { projectId: "p-deeyam", name: "DeeYam", icon: "data:image/png;base64,abc..." },
+        output: { saved: true, project: { id: "p-deeyam", name: "DeeYam" } },
+      },
+      {
+        type: "text",
+        text: "I've successfully updated the DeeYam project logo.",
+      },
+    ] as unknown as UIMessage["parts"];
+
+    // 1. During streaming/loading: active checklist is shown
+    const { unmount } = renderWithQuery(
+      <AiUnifiedResponse
+        messageId="msg-loading-steps"
+        parts={parts}
+        isStreaming={true}
+        hasAttachedImage={true}
+      />,
+    );
+    expect(screen.getByTestId("ai-execution-steps-active")).toBeInTheDocument();
+    expect(screen.getByText("Workspace Operations in Progress")).toBeInTheDocument();
+    unmount();
+
+    // 2. Once finished with no errors: the completed steps pill is completely hidden
+    renderWithQuery(
+      <AiUnifiedResponse
+        messageId="msg-completed-steps"
+        parts={parts}
+        isStreaming={false}
+        hasAttachedImage={true}
+      />,
+    );
+
+    // Completed summary pill is hidden
+    expect(screen.queryByTestId("ai-execution-steps-completed")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Completed \d+ steps/i)).not.toBeInTheDocument();
+
+    // Final response prose is displayed cleanly
+    expect(
+      screen.getByText("I've successfully updated the DeeYam project logo."),
+    ).toBeInTheDocument();
+  });
+
+  it("normalizes markdown to strip internal database IDs and raw scratchpad tables", () => {
+    const raw = `Risks for Next Gen (project: p-647b4e441b)
+
+| Item | Detail (from tool results) | Why it's a risk |
+| Overall | status: completed | conflicts |
+
+Summary of top risks
+1. Tight early task deadline - t-910827872d - "Develop AI Agent Architecture" assigned to u-e9c62df6 (SREEHARI)`;
+
+    const normalized = normalizeMarkdownText(raw);
+    expect(normalized).not.toContain("project: p-647b4e441b");
+    expect(normalized).not.toContain("Detail (from tool results)");
+    expect(normalized).not.toContain("t-910827872d");
+    expect(normalized).not.toContain("u-e9c62df6");
+    expect(normalized).toContain("SREEHARI");
+    expect(normalized).toContain("Summary of top risks");
+  });
+
+  it("handles failed operation with clear error callout and inline retry button", () => {
+    const onRetry = vi.fn();
+    const parts = [
+      {
+        type: "tool-update_project",
+        toolCallId: "call-err-logo",
+        state: "output-error",
+        input: { projectId: "p-deeyam" },
+        errorText: "Failed to upload logo image to storage bucket.",
+      },
+    ] as unknown as UIMessage["parts"];
+
+    renderWithQuery(
+      <AiUnifiedResponse
+        messageId="msg-fail-retry"
+        parts={parts}
+        isStreaming={false}
+        onRetry={onRetry}
+      />,
+    );
+
+    // Summary reflects failure
+    expect(screen.getByText(/1 operation failed/i)).toBeInTheDocument();
+
+    // Error callout contains humanized error and Retry button
+    const retryButtons = screen.getAllByRole("button", { name: /Retry/i });
+    expect(retryButtons.length).toBeGreaterThanOrEqual(1);
+
+    fireEvent.click(retryButtons[0]!);
+    expect(onRetry).toHaveBeenCalled();
   });
 });

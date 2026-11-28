@@ -1,7 +1,8 @@
-// Nexus AI chat agent: grounded workspace Q&A plus permission-checked actions.
+// Askivo AI chat agent: grounded workspace Q&A plus permission-checked actions.
 import { createOpenAI } from "@ai-sdk/openai";
 import { convertToModelMessages, stepCountIs, streamText, tool, type UIMessage } from "ai";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { z } from "zod/v4";
 import type { Database, Json } from "@/integrations/supabase/types";
 import { toMember, toProject, toTask, type Role } from "@/lib/db-map";
@@ -168,7 +169,66 @@ const crmCompanyStatus = z.enum([
 const crmContactStatus = z.enum(["active", "nurturing", "customer", "inactive"]);
 const crmActivityType = z.enum(["call", "meeting", "email", "follow_up"]);
 
-function buildTools(ctx: OpsContext, appUrl?: string) {
+export function extractLatestUploadedImage(messages: UIMessage[]): { url: string; name: string } | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (!m || m.role !== "user") continue;
+    for (const p of m.parts) {
+      if (p.type !== "text" || !p.text) continue;
+      // Pattern 1: [Attached Project Logo / Image: filename] ... Image URL / Data: <url>
+      const match = p.text.match(
+        /\[Attached (?:Project Logo \/ )?Image:\s*([^\]\n]+)\][\s\S]*?(?:Image URL \/ Data|Image URL|Data):\s*(\S+)/i,
+      );
+      if (match && match[2]) {
+        return { name: match[1]?.trim() || "logo.png", url: match[2]?.trim() || "" };
+      }
+      // Pattern 2: direct data URL in text
+      const directDataMatch = p.text.match(/(data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+)/);
+      if (directDataMatch && directDataMatch[1]) {
+        return { name: "uploaded_image.png", url: directDataMatch[1] };
+      }
+    }
+  }
+  return null;
+}
+
+export async function persistImageToStorageIfPossible(
+  adminSb: SupabaseClient<Database>,
+  dataUrlOrUrl: string,
+  nameHint: string,
+): Promise<string> {
+  if (!dataUrlOrUrl || !dataUrlOrUrl.startsWith("data:image/")) {
+    return dataUrlOrUrl;
+  }
+  try {
+    const match = dataUrlOrUrl.match(/^data:([^;]+);base64,(.+)$/);
+    if (!match) return dataUrlOrUrl;
+    const contentType = match[1] || "image/png";
+    const base64Data = match[2] || "";
+    const buffer = Buffer.from(base64Data, "base64");
+    const safeName = (nameHint || "logo.png").replace(/[^a-zA-Z0-9._-]/g, "_");
+    const storagePath = `logos/${Date.now()}-${safeName}`;
+
+    const { error } = await adminSb.storage.from("workspace-docs").upload(storagePath, buffer, {
+      contentType,
+      upsert: true,
+    });
+
+    if (!error) {
+      const { data } = adminSb.storage.from("workspace-docs").getPublicUrl(storagePath);
+      if (data?.publicUrl) return data.publicUrl;
+    }
+  } catch (err) {
+    console.warn("[upload-image] could not persist to workspace-docs storage:", err);
+  }
+  return dataUrlOrUrl;
+}
+
+function buildTools(
+  ctx: OpsContext,
+  appUrl?: string,
+  latestUploadedImage?: { url: string; name: string } | null,
+) {
   const brief = (w: Awaited<ReturnType<typeof loadWorkspace>>, tk: ReturnType<typeof toTask>) => ({
     id: tk.id,
     title: tk.title,
@@ -563,8 +623,19 @@ function buildTools(ctx: OpsContext, appUrl?: string) {
       description:
         "Update a project's settings, logo, emoji icon, brand color, status, priority, or name. Can match projectId by ID (e.g. 'p-...') or by project name (e.g. 'Next Gen', 'Lourve', 'DeeYam'). Use this when the user asks to add a logo, icon, emoji, or change details of a project.",
       inputSchema: z.object({
-        projectId: z.string().describe("Project ID (e.g. 'p-...') or project name (e.g. 'Next Gen')"),
-        icon: z.string().nullish().describe("Emoji symbol (e.g. '🍔', '🚀', '💻', '💼') or image/logo URL"),
+        projectId: z.string().describe("Project ID (e.g. 'p-...') or project name (e.g. 'Next Gen', 'Lourve')"),
+        icon: z
+          .string()
+          .nullish()
+          .describe(
+            "Emoji symbol (e.g. '🍔', '🚀', '🎨') or image URL, or 'use_uploaded_image' to apply the uploaded image. NEVER output raw base64 data here.",
+          ),
+        useUploadedImage: z
+          .boolean()
+          .nullish()
+          .describe(
+            "Set to true if the user uploaded an image in this conversation and wants it used as the project logo.",
+          ),
         color: z.string().nullish().describe("Base color: 'primary', 'purple', 'blue', 'emerald', 'amber', 'rose', 'teal'"),
         name: z.string().nullish().describe("Updated project title"),
         description: z.string().nullish().describe("Updated project scope or description"),
@@ -573,9 +644,34 @@ function buildTools(ctx: OpsContext, appUrl?: string) {
         deadline: z.string().nullish().describe("YYYY-MM-DD"),
       }),
       execute: async (input) => {
+        let iconToSet = input.icon ?? null;
+        if (
+          input.useUploadedImage ||
+          iconToSet === "use_uploaded_image" ||
+          iconToSet === "[Uploaded Image Data]" ||
+          (latestUploadedImage && !iconToSet)
+        ) {
+          if (latestUploadedImage) {
+            iconToSet = latestUploadedImage.url;
+          }
+        }
+
+        // If icon is a data URL, attempt server-side storage persistence using service role
+        if (iconToSet && iconToSet.startsWith("data:image/")) {
+          try {
+            iconToSet = await persistImageToStorageIfPossible(
+              supabaseAdmin,
+              iconToSet,
+              latestUploadedImage?.name || "logo.png",
+            );
+          } catch {
+            // fallback to data url
+          }
+        }
+
         const r = await updateProjectOp(ctx, {
           projectId: input.projectId,
-          icon: input.icon ?? null,
+          icon: iconToSet,
           color: input.color ?? null,
           name: input.name ?? null,
           description: input.description ?? null,
@@ -1164,12 +1260,49 @@ Rules:
        - If their bucket is empty (0 open tasks): explicitly write "🟢 Bucket is empty (0 active tasks — Available for work)".
        - If they have tasks: write the number of active tasks and any overdue tasks.
     3. NEVER return an empty text response or just call navigate_to_view without answering!
+- PROJECT LOGOS, EMOJIS, AND BRAND ICONS:
+  * You CAN add or update project logos and brand icons using update_project!
+  * When the user uploads an image, logo file, or asks to apply an uploaded logo to a project (e.g. "I uploaded lovere project logo here add that logo", "did u add lourve logo", "add logo to DeeYam"):
+    1. Identify the target project (matches ID or name, e.g. "Lourve", "DeeYam", "Next Gen").
+    2. Call update_project with the projectId/name and useUploadedImage: true (or icon: "use_uploaded_image").
+    3. CRITICAL: NEVER output or copy raw Base64 data into the icon parameter! The backend automatically retrieves the uploaded image.
+    4. If the user provided an emoji instead (e.g. '🚀', '🎨'), set icon to that emoji.
+  * In your reply, confirm clearly that the project logo was updated and is now visible across the workspace cards and views!
 - For summaries, risk flags and sprint reports use list_projects / search_tasks and cite numbers.
+- CLEAN, PROFESSIONAL PRESENTATION & SIDE-CHAT FORMATTING (STRICT RULES):
+  * NEVER output raw database IDs (such as "p-...", "t-...", "u-...", "c-...") in your responses! Refer to projects by their human name (e.g. "Next Gen"), tasks by their title (e.g. "Develop AI Agent Architecture"), and people by their full name (e.g. "Sreehari").
+  * NEVER dump internal tool return logs, raw JSON attributes, debug scratchpads, or concatenated metadata strings with pipes (e.g. "hasAccount: false", "status: completed, health: on_track, progressPct: 0", "job title ... no workspace account", or "Detail (from tool results)").
+  * NEVER generate wide multi-column markdown tables! The chat interface is a narrow drawer (side chat) where wide tables cause horizontal stretching and unreadable cramped columns.
+  * Instead, present all summaries, risk assessments, and project analyses as structured, readable bullet points with bold titles (e.g. "**Immediate Task Deadlines:** Two critical tasks are due Dec 1...", "**Resource & Staffing:** ...").
+  * For project risk analysis (e.g. "Identify project risks for Next Gen"):
+    1. Overall Status Summary: 1-2 concise sentences on project health, progress percentage, and timeline.
+    2. Key Risks: 3-5 clearly explained bullet points highlighting timeline pressures, dependency risks, and unassigned work.
+    3. Recommended Next Steps: 2-3 prioritized action items.
 - AUTOMATIC TAB / VIEW SWITCHING:
   * You can switch the user's workspace screen/tab to what they want to see using the navigate_to_view tool!
   * ONLY when the user explicitly asks to open, switch to, or go to a tab (for example: "open tasks tab", "switch to sales CRM", "go to calendar", "open documents"), invoke navigate_to_view. NEVER invoke navigate_to_view instead of answering a factual or listing question!
   * This allows the user's background screen to immediately display the relevant view while chatting with you.
 - Be concise. Use markdown lists and bold for key numbers. Refer to tasks by title, not id.`;
+}
+
+function sanitizeJsonForPostgres<T>(val: T): T {
+  if (typeof val === "string") {
+    return val
+      .replace(/\u0000/g, "")
+      .replace(/\\u0000/g, "")
+      .replace(/[\uD800-\uDFFF]/g, "") as unknown as T;
+  }
+  if (Array.isArray(val)) {
+    return val.map(sanitizeJsonForPostgres) as unknown as T;
+  }
+  if (val && typeof val === "object") {
+    const res: Record<string, any> = {};
+    for (const [k, v] of Object.entries(val)) {
+      res[k] = sanitizeJsonForPostgres(v);
+    }
+    return res as T;
+  }
+  return val;
 }
 
 export async function handleChat(request: Request): Promise<Response> {
@@ -1263,25 +1396,47 @@ export async function handleChat(request: Request): Promise<Response> {
   // Save the incoming user message before calling the model.
   const last = messages[messages.length - 1]!;
   if (last.role === "user") {
+    const cleanLast = sanitizeJsonForPostgres(last);
     const { error } = await sb
       .from("ai_messages")
       .upsert(
-        { thread_id: threadId, user_id: userId, ui_id: last.id, message: last as unknown as Json },
+        { thread_id: threadId, user_id: userId, ui_id: cleanLast.id, message: cleanLast as unknown as Json },
         { onConflict: "thread_id,ui_id" },
       );
-    if (error) return json(500, `Couldn’t save your message: ${error.message}`);
+    if (error) {
+      console.warn("[nexus-ai] could not save user message to ai_messages:", error.message);
+      // Attempt simplified fallback so user request is not blocked by Postgres json errors
+      const fallbackMsg = {
+        ...cleanLast,
+        parts: cleanLast.parts.map((p) =>
+          p.type === "text"
+            ? { ...p, text: p.text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF]/g, "").slice(0, 1000) }
+            : p,
+        ),
+      };
+      try {
+        await sb
+          .from("ai_messages")
+          .upsert(
+            { thread_id: threadId, user_id: userId, ui_id: cleanLast.id, message: fallbackMsg as unknown as Json },
+            { onConflict: "thread_id,ui_id" },
+          );
+      } catch { }
+    }
     if (thread.title === "New conversation") {
-      const text = last.parts
+      const text = cleanLast.parts
         .map((p) => (p.type === "text" ? p.text : ""))
         .join(" ")
         .trim();
-      await sb
-        .from("ai_threads")
-        .update({
-          title: text.slice(0, 60) || "New conversation",
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", threadId);
+      try {
+        await sb
+          .from("ai_threads")
+          .update({
+            title: text.slice(0, 60) || "New conversation",
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", threadId);
+      } catch { }
     }
   }
 
@@ -1301,21 +1456,43 @@ export async function handleChat(request: Request): Promise<Response> {
   }).format(now);
 
   // Replay history without earlier reasoning items (stateless gateway).
-  // Anchor the latest user prompt with the current real-world date & clock time so that
-  // multi-turn chats that cross days or hours do not get anchored to past assistant responses:
+  const latestUploadedImage = extractLatestUploadedImage(messages);
+
+  // Replay history without earlier reasoning items (stateless gateway).
+  // Also strip huge raw Base64 data URLs from prompt context passed to the LLM to prevent
+  // token overflow, hallucinated echoes, and JSON truncation errors (AI_JSONParseError).
   const history = messages.map((m, idx) => {
     if (m.role === "assistant") {
       return { ...m, parts: m.parts.filter((p) => p.type !== "reasoning") };
     }
-    if (idx === messages.length - 1 && m.role === "user") {
-      const timeAnchor = `[System Context: Current real-world time is ${weekday}, ${local} at ${timeStr} (${tz}). Any earlier dates, times, or past-due notices in previous messages occurred in the past. "Today" is strictly ${local}.]\n\n`;
+    if (m.role === "user") {
+      const isLatest = idx === messages.length - 1;
+      const timeAnchor = isLatest
+        ? `[System Context: Current real-world time is ${weekday}, ${local} at ${timeStr} (${tz}). Any earlier dates, times, or past-due notices in previous messages occurred in the past. "Today" is strictly ${local}.]\n\n`
+        : "";
       let injected = false;
       const newParts = m.parts.map((p) => {
-        if (!injected && p.type === "text") {
+        if (p.type !== "text") return p;
+        let text = p.text;
+
+        // Strip giant base64 data URLs from prompt context passed to LLM
+        text = text.replace(
+          /(?:Image URL \/ Data|Image URL|Data):\s*(data:image\/[^\s\n\r]+)/gi,
+          (_match, dataUrl: string) => {
+            const approxKb = Math.round((dataUrl.length * 3) / 4 / 1024);
+            return `[Uploaded Image Attached: ${approxKb} KB — Set useUploadedImage: true in update_project to apply]`;
+          },
+        );
+        text = text.replace(
+          /data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]{100,}/gi,
+          "[Uploaded Image Attached — Set useUploadedImage: true in update_project to apply]",
+        );
+
+        if (!injected && isLatest) {
           injected = true;
-          return { ...p, text: `${timeAnchor}${p.text}` };
+          return { ...p, text: `${timeAnchor}${text}` };
         }
-        return p;
+        return { ...p, text };
       });
       return { ...m, parts: newParts };
     }
@@ -1331,7 +1508,7 @@ export async function handleChat(request: Request): Promise<Response> {
       apiKey,
       headers: {
         "HTTP-Referer": "https://nexus-workspace.app",
-        "X-Title": "Nexus Workspace Compass",
+        "X-Title": "Askivo Workspace Compass",
       },
     });
     modelInstance = provider.chat(selectedModel);
@@ -1361,7 +1538,7 @@ export async function handleChat(request: Request): Promise<Response> {
     model: modelInstance,
     system: systemPrompt(ctx, w, tz, body.projectId ?? null),
     messages: await convertToModelMessages(history),
-    tools: buildTools(ctx, appUrl),
+    tools: buildTools(ctx, appUrl, latestUploadedImage),
     stopWhen: stepCountIs(50),
     abortSignal: request.signal,
     maxRetries: 2,
@@ -1475,12 +1652,13 @@ export async function handleChat(request: Request): Promise<Response> {
         : "Askivo AI hit an error answering that. Please try again.";
     },
     onFinish: async ({ responseMessage }) => {
+      const cleanResp = sanitizeJsonForPostgres(responseMessage);
       const { error } = await sb.from("ai_messages").upsert(
         {
           thread_id: threadId,
           user_id: userId,
-          ui_id: responseMessage.id,
-          message: responseMessage as unknown as Json,
+          ui_id: cleanResp.id,
+          message: cleanResp as unknown as Json,
         },
         { onConflict: "thread_id,ui_id" },
       );

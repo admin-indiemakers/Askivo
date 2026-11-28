@@ -89,10 +89,12 @@ const NAV = [
 
 function SidebarNav({
   collapsed,
+  onToggleCollapse,
   onNavigate,
   onSearch,
 }: {
   collapsed?: boolean;
+  onToggleCollapse?: () => void;
   onNavigate?: () => void;
   onSearch?: () => void;
 }) {
@@ -144,61 +146,108 @@ function SidebarNav({
   };
 
   return (
-    <div className="flex h-full flex-col select-none bg-gradient-to-b from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7]">
-      {/* Workspace Branding / Switcher */}
+    <div className="flex h-full flex-col select-none touch-none bg-gradient-to-b from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7]">
+      {/* Workspace Branding / Switcher & Minimize Toggle */}
       <div
-        className={cn("flex items-center gap-2 px-3 pb-2 pt-3", collapsed && "justify-center px-2")}
+        className={cn(
+          "flex items-center px-3 pb-2 pt-3",
+          collapsed ? "flex-col items-center gap-1.5 px-2 pb-2 pt-2.5" : "justify-between gap-1.5",
+        )}
       >
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            className={cn(
-              "flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1.5 text-left hover:bg-[#EFECE5] transition-colors cursor-pointer",
-              collapsed && "flex-none p-1",
+        {collapsed ? (
+          <>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                className="flex size-9 items-center justify-center rounded-xl p-1 hover:bg-white/80 transition-all cursor-pointer border border-transparent hover:border-[#E9E4DC] hover:shadow-2xs shrink-0"
+                title="Acme Inc. workspace"
+              >
+                <img
+                  src={askivoMark}
+                  alt="Askivo"
+                  className="size-7 rounded-lg object-contain"
+                />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="right" align="start" className="w-56 bg-[#FAF8F5] border border-[#E8E3D8]">
+                <DropdownMenuLabel>Workspaces</DropdownMenuLabel>
+                <DropdownMenuItem>Acme Inc. ✓</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => toast.info("Multiple workspaces are coming soon.")}>
+                  + Create workspace
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
+            {onToggleCollapse && (
+              <button
+                type="button"
+                onClick={onToggleCollapse}
+                className="flex size-9 items-center justify-center rounded-xl text-[#666666] hover:text-[#111111] bg-white/70 hover:bg-white border border-[#E9E4DC] shadow-2xs transition-all cursor-pointer shrink-0"
+                title="Expand sidebar"
+                aria-label="Expand sidebar"
+              >
+                <PanelLeftOpen className="size-4" />
+              </button>
             )}
-          >
-            <img
-              src={askivoMark}
-              alt="Askivo"
-              className="size-7 rounded-lg object-contain"
-            />
-            {!collapsed && (
-              <>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-bold tracking-tight text-[#111111]">
+          </>
+        ) : (
+          <>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                className="flex min-w-0 flex-1 items-center gap-2 rounded-xl p-1.5 text-left hover:bg-[#EFECE5] transition-colors cursor-pointer"
+              >
+                <img
+                  src={askivoMark}
+                  alt="Askivo"
+                  className="size-7 rounded-lg object-contain shrink-0"
+                />
+                <span className="min-w-0 flex-1 whitespace-nowrap overflow-hidden">
+                  <span className="block text-sm font-bold tracking-tight text-[#111111] whitespace-nowrap">
                     ASKIVO
                   </span>
-                  <span className="block truncate text-[11px] text-[#777777]">
+                  <span className="block truncate text-[11px] text-[#777777] whitespace-nowrap">
                     Acme Inc. workspace
                   </span>
                 </span>
-                <ChevronsUpDown className="size-3.5 text-[#888888]" />
-              </>
+                <ChevronsUpDown className="size-3.5 text-[#888888] shrink-0" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-56 bg-[#FAF8F5] border border-[#E8E3D8]">
+                <DropdownMenuLabel>Workspaces</DropdownMenuLabel>
+                <DropdownMenuItem>Acme Inc. ✓</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => toast.info("Multiple workspaces are coming soon.")}>
+                  + Create workspace
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
+            {onToggleCollapse && (
+              <button
+                type="button"
+                onClick={onToggleCollapse}
+                className="flex size-8 items-center justify-center rounded-xl text-[#777777] hover:text-[#111111] hover:bg-[#EFECE5] transition-colors cursor-pointer shrink-0 ml-1"
+                title="Minimize sidebar"
+                aria-label="Minimize sidebar"
+              >
+                <PanelLeftClose className="size-4" />
+              </button>
             )}
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-56 bg-[#FAF8F5] border border-[#E8E3D8]">
-            <DropdownMenuLabel>Workspaces</DropdownMenuLabel>
-            <DropdownMenuItem>Acme Inc. ✓</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => toast.info("Multiple workspaces are coming soon.")}>
-              + Create workspace
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+          </>
+        )}
       </div>
 
       {/* "+ New" Action Button */}
-      <div className={cn("px-3 pb-2", collapsed && "px-2")}>
+      <div className={cn("px-3 pb-2", collapsed && "px-0 flex justify-center")}>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
               size="sm"
               className={cn(
-                "w-full bg-[#111111] text-white hover:bg-[#222222] text-xs font-medium h-9 rounded-lg gap-2 cursor-pointer shadow-2xs",
-                collapsed && "size-9 p-0",
+                "bg-[#111111] text-white hover:bg-[#222222] text-xs font-medium h-9 rounded-xl cursor-pointer shadow-2xs shrink-0 transition-all",
+                collapsed ? "size-9 p-0 flex items-center justify-center" : "w-full gap-2",
               )}
               aria-label="New"
+              title={collapsed ? "New (Task, Project, Document...)" : undefined}
             >
-              <Plus className="size-4" />
-              {!collapsed && <span>New</span>}
+              <Plus className="size-4 shrink-0" />
+              {!collapsed && <span className="whitespace-nowrap truncate">New</span>}
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-48 bg-white border border-[#E9E4DC] rounded-xl shadow-md p-1">
@@ -227,7 +276,7 @@ function SidebarNav({
       </div>
 
       {/* Search Bar beneath "+ New" button */}
-      <div className={cn("px-3 pb-2", collapsed && "px-2")}>
+      <div className={cn("px-3 pb-2", collapsed && "px-0 flex justify-center")}>
         <button
           type="button"
           onClick={() => {
@@ -235,8 +284,8 @@ function SidebarNav({
             onSearch?.();
           }}
           className={cn(
-            "flex h-9 w-full items-center gap-2 rounded-full border border-[#E9E4DC] bg-white hover:bg-[#FFFFFF]/90 px-3 text-xs text-muted-foreground shadow-2xs transition-all cursor-pointer group",
-            collapsed && "justify-center px-0 size-9",
+            "flex h-9 items-center rounded-xl border border-[#E9E4DC] bg-white hover:bg-[#FAF8F5] text-xs text-muted-foreground shadow-2xs transition-all cursor-pointer group shrink-0",
+            collapsed ? "size-9 p-0 justify-center" : "w-full px-3 gap-2",
           )}
           title={collapsed ? "Search projects, tasks, people… (⌘K)" : undefined}
           aria-label="Search projects, tasks, people"
@@ -244,10 +293,10 @@ function SidebarNav({
           <Search className="size-3.5 shrink-0 text-[#777777] group-hover:text-[#111111] transition-colors" />
           {!collapsed && (
             <>
-              <span className="flex-1 text-left font-normal truncate text-[11px] text-[#666666] group-hover:text-[#111111] transition-colors">
+              <span className="flex-1 text-left font-normal truncate text-[11px] text-[#666666] group-hover:text-[#111111] transition-colors whitespace-nowrap">
                 Search projects, tasks…
               </span>
-              <kbd className="rounded-full border border-[#E9E4DC] bg-[#FAF8F5] px-2 py-0.5 text-[9px] font-medium text-[#777777]">
+              <kbd className="rounded-full border border-[#E9E4DC] bg-[#FAF8F5] px-2 py-0.5 text-[9px] font-medium text-[#777777] whitespace-nowrap shrink-0">
                 ⌘K
               </kbd>
             </>
@@ -255,9 +304,12 @@ function SidebarNav({
         </button>
       </div>
 
+      {/* Rail Mode Subtle Divider */}
+      {collapsed && <div className="w-8 h-px bg-[#E8E3D8] mx-auto mb-2 shrink-0" />}
+
       {/* Main Nav Items */}
       <nav
-        className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-3 no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+        className="flex-1 space-y-1 overflow-y-auto px-2 pb-3 no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
         aria-label="Main"
       >
         {NAV.map((n) => {
@@ -269,21 +321,26 @@ function SidebarNav({
               onClick={onNavigate}
               title={collapsed ? n.label : undefined}
               className={cn(
-                "flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-xs transition-colors",
+                "relative flex h-9 items-center rounded-xl text-xs transition-colors shrink-0",
                 active
-                  ? "bg-[#FFFFFF] font-semibold text-[#171717] shadow-2xs border border-[#E9E4DC]"
-                  : "text-[#6B7280] hover:bg-[#FFFFFF]/70 hover:text-[#171717]",
-                collapsed && "justify-center px-0",
+                  ? "bg-white font-semibold text-[#111111] shadow-2xs border border-[#E9E4DC]"
+                  : "text-[#6B7280] hover:bg-white/70 hover:text-[#111111]",
+                collapsed ? "size-9 mx-auto justify-center p-0" : "w-full px-2.5 gap-2.5",
               )}
             >
               <n.icon
                 className={cn("size-4 shrink-0", active ? "text-[#111111]" : "text-[#777777]")}
               />
-              {!collapsed && <span className="flex-1 truncate">{n.label}</span>}
+              {!collapsed && (
+                <span className="flex-1 truncate whitespace-nowrap text-xs">{n.label}</span>
+              )}
               {!collapsed && n.to === "/notifications" && unread > 0 && (
-                <span className="rounded-full bg-emerald-600 px-1.5 text-[10px] font-semibold text-white">
+                <span className="rounded-full bg-emerald-600 px-1.5 text-[10px] font-semibold text-white whitespace-nowrap shrink-0">
                   {unread}
                 </span>
+              )}
+              {collapsed && n.to === "/notifications" && unread > 0 && (
+                <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-emerald-600" />
               )}
             </Link>
           );
@@ -385,11 +442,11 @@ function SidebarNav({
             <PopoverTrigger asChild>
               <button
                 type="button"
-                className="flex size-8 mx-auto items-center justify-center rounded-lg text-[#777777] hover:bg-[#F2EFE9] hover:text-[#111111] transition-colors cursor-pointer mt-2"
+                className="flex size-9 mx-auto items-center justify-center rounded-xl text-[#777777] hover:bg-white/80 hover:text-[#111111] transition-all cursor-pointer mt-1"
                 title={`Favorites (${favs.length})`}
                 aria-label="Favorites drawer"
               >
-                <Star className="size-4" />
+                <Star className="size-4 shrink-0" />
               </button>
             </PopoverTrigger>
             <PopoverContent side="right" align="start" className="w-56 p-1.5 bg-[#FAF8F5] border-[#E8E3D8]">
@@ -423,11 +480,11 @@ function SidebarNav({
             <PopoverTrigger asChild>
               <button
                 type="button"
-                className="flex size-8 mx-auto items-center justify-center rounded-lg text-[#777777] hover:bg-[#F2EFE9] hover:text-[#111111] transition-colors cursor-pointer mt-1"
+                className="flex size-9 mx-auto items-center justify-center rounded-xl text-[#777777] hover:bg-white/80 hover:text-[#111111] transition-all cursor-pointer mt-0.5"
                 title={`Recent Projects (${recent.length})`}
                 aria-label="Recent projects drawer"
               >
-                <Clock className="size-4" />
+                <Clock className="size-4 shrink-0" />
               </button>
             </PopoverTrigger>
             <PopoverContent side="right" align="start" className="w-56 p-1.5 bg-[#FAF8F5] border-[#E8E3D8]">
@@ -458,26 +515,29 @@ function SidebarNav({
       </nav>
 
       {/* User Profile Footer */}
-      <div className="border-t border-[#E8E3D8] p-2">
+      <div className="border-t border-[#E8E3D8] p-2 shrink-0">
         <DropdownMenu>
           <DropdownMenuTrigger
             className={cn(
-              "flex w-full items-center gap-2.5 rounded-lg p-1.5 text-left hover:bg-[#EFECE5] transition-colors cursor-pointer",
-              collapsed && "justify-center",
+              "flex items-center rounded-xl hover:bg-[#EFECE5] transition-colors cursor-pointer",
+              collapsed ? "size-9 mx-auto justify-center p-0" : "w-full gap-2.5 p-1.5 text-left",
             )}
+            title={collapsed ? `${me?.name || "User"} (${me?.role || "Member"})` : undefined}
           >
-            <MemberAvatar member={me} size="md" />
+            <MemberAvatar member={me} size="sm" />
             {!collapsed && (
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-xs font-semibold text-[#111111]">
-                  {me?.name}
+              <>
+                <span className="min-w-0 flex-1 whitespace-nowrap overflow-hidden">
+                  <span className="block truncate text-xs font-semibold text-[#111111] whitespace-nowrap">
+                    {me?.name}
+                  </span>
+                  <span className="block truncate text-[11px] text-[#777777] whitespace-nowrap">
+                    {me?.role} · {state.myRole ? ROLE_LABEL[state.myRole] : "Member"}
+                  </span>
                 </span>
-                <span className="block truncate text-[11px] text-[#777777]">
-                  {me?.role} · {state.myRole ? ROLE_LABEL[state.myRole] : "Member"}
-                </span>
-              </span>
+                <ChevronsUpDown className="size-3.5 text-[#888888] shrink-0" />
+              </>
             )}
-            {!collapsed && <ChevronsUpDown className="size-3.5 text-[#888888]" />}
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-52 bg-[#FAF8F5] border border-[#E8E3D8]">
             <DropdownMenuItem asChild>
@@ -699,6 +759,29 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [voice, setVoice] = useState(false);
   const [wide, setWide] = useState(true);
 
+  // Collapsible Left Navigation Sidebar (slim icon rail mode)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("askivo_sidebar_collapsed");
+      return saved !== null ? saved === "true" : false;
+    }
+    return false;
+  });
+
+  const toggleSidebarCollapse = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined") {
+        try {
+          localStorage.setItem("askivo_sidebar_collapsed", String(next));
+        } catch {
+          // ignore
+        }
+      }
+      return next;
+    });
+  };
+
   // Resizable AI Assistant dock width
   const [aiDockWidth, setAiDockWidth] = useState(() => {
     if (typeof window !== "undefined") {
@@ -793,20 +876,47 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const path = useRouterState({ select: (r) => r.location.pathname });
   const isAiPage = path === "/ai" || path.startsWith("/ai/");
+
+  // When switching from full page AI chat to another page, do not auto-open side AI chat
+  const prevPathRef = useRef(path);
+  useEffect(() => {
+    const wasAi = prevPathRef.current === "/ai" || prevPathRef.current.startsWith("/ai/");
+    const isNowOther = path !== "/ai" && !path.startsWith("/ai/");
+    if (wasAi && isNowOther) {
+      ui.setAiOpen(false);
+    }
+    prevPathRef.current = path;
+  }, [path, ui]);
+
   const showAiDock = wide && ui.aiOpen && !isAiPage;
 
   return (
-    <div className="h-screen w-full overflow-hidden bg-white dark:bg-background p-3 sm:p-3.5 text-[#111111] flex gap-3 sm:gap-3.5">
+    <div className="fixed inset-0 h-screen w-screen overflow-hidden overscroll-none touch-pan-y bg-white dark:bg-background p-3 sm:p-3.5 text-[#111111] flex gap-3 sm:gap-3.5 select-none">
       {/* 1. Main Dashboard Container (Sidebar + Main Workspace) */}
-      <div className="flex-1 flex h-full min-w-0 overflow-hidden rounded-[28px] md:rounded-[32px] border border-[#DDD7CB] dark:border-border bg-gradient-to-b from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] text-[#111111] font-sans antialiased shadow-[0_14px_45px_-10px_rgba(0,0,0,0.13),0_6px_18px_-2px_rgba(0,0,0,0.06),0_1px_3px_rgba(0,0,0,0.05)]">
+      <div className="flex-1 flex h-full min-w-0 overflow-hidden overscroll-none rounded-[28px] md:rounded-[32px] border border-[#DDD7CB] dark:border-border bg-gradient-to-b from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] text-[#111111] font-sans antialiased shadow-[0_14px_45px_-10px_rgba(0,0,0,0.13),0_6px_18px_-2px_rgba(0,0,0,0.06),0_1px_3px_rgba(0,0,0,0.05)]">
         {/* Persistent Left Sidebar (Desktop) */}
         <aside
           className={cn(
-            "hidden md:flex flex-col h-full border-r border-[#E9E4DC] dark:border-border bg-gradient-to-b from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] transition-[width,margin] duration-200 z-20 shrink-0",
-            ui.sidebarOpen ? "w-[275px]" : "w-0 -ml-[275px] overflow-hidden border-none",
+            "hidden md:flex flex-col h-full overflow-hidden overscroll-none border-r border-[#E9E4DC] dark:border-border bg-gradient-to-b from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] transition-[width] duration-300 ease-[cubic-bezier(0.2,0,0,1)] z-20 shrink-0 select-none",
+            !ui.sidebarOpen
+              ? "w-0 border-none"
+              : sidebarCollapsed
+                ? "w-[68px]"
+                : "w-[275px]",
           )}
         >
-          <SidebarNav onSearch={() => setSearch(true)} />
+          <div
+            className={cn(
+              "h-full flex flex-col shrink-0 overflow-hidden overscroll-none transition-[width] duration-300 ease-[cubic-bezier(0.2,0,0,1)]",
+              sidebarCollapsed ? "w-[68px]" : "w-[275px]",
+            )}
+          >
+            <SidebarNav
+              collapsed={sidebarCollapsed}
+              onToggleCollapse={toggleSidebarCollapse}
+              onSearch={() => setSearch(true)}
+            />
+          </div>
         </aside>
 
         {/* Mobile Navigation Drawer */}
@@ -827,7 +937,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </Sheet>
 
         {/* Right-Hand Main Workspace Area */}
-        <div className="flex-1 flex flex-col h-full min-w-0 bg-white dark:bg-background relative overflow-hidden">
+        <div className="flex-1 flex flex-col h-full min-w-0 bg-white dark:bg-background relative overflow-hidden overscroll-none">
           {isAiPage ? (
             /* AI Assistant Page occupies right content with its WorkspaceHeader and chat canvas */
             children
@@ -847,7 +957,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </Button>
               </header>
 
-              <main className="flex-1 overflow-y-auto bg-white dark:bg-background no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+              <main className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain bg-white dark:bg-background no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden select-text">
                 <div
                   className={cn(
                     "mx-auto max-w-[1280px] py-6 transition-all duration-200",

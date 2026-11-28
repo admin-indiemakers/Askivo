@@ -206,6 +206,7 @@ export function ProjectRow({ project }: { project: Project }) {
   const members = rawMembers.length > 0 ? rawMembers : [memberById(state, project.ownerId)!].filter(Boolean);
   const progressPercent = project.status === "completed" ? 100 : s.progress;
   const icon = getProjectIcon(project);
+  const isImg = icon && (icon.startsWith("http://") || icon.startsWith("https://") || icon.startsWith("data:"));
 
   return (
     <Link
@@ -214,7 +215,9 @@ export function ProjectRow({ project }: { project: Project }) {
       className="grid grid-cols-[minmax(180px,2fr)_auto] md:grid-cols-[minmax(180px,2fr)_1fr_120px_90px_100px] items-center gap-3 border-b border-[#E9E4DC]/60 last:border-0 px-4 h-[44px] min-h-[44px] hover:bg-[#FFFFFF]/70 transition-colors"
     >
       <span className="flex min-w-0 items-center gap-2.5">
-        {icon ? (
+        {isImg ? (
+          <img src={icon} alt="" className="size-4.5 rounded-full object-cover shrink-0 border border-[#E9E4DC]" />
+        ) : icon ? (
           <span className="text-sm select-none shrink-0">{icon}</span>
         ) : (
           <span className={cn("size-2 shrink-0 rounded-full", colorClass(project.color))} />

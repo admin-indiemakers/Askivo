@@ -169,6 +169,16 @@
     background: var(--primary-soft);
   }
 
+  html,
+  body {
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+    overscroll-behavior-x: none;
+    touch-action: pan-y;
+  }
+
   body {
     font-family: var(--font-sans);
     font-feature-settings: "cv11", "ss01";

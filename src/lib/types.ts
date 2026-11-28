@@ -63,7 +63,7 @@ export interface Project {
   deadline: string;
   color: string;
   milestones: Milestone[];
-  icon?: string;
+  icon?: string | undefined;
 }
 
 export interface Activity {

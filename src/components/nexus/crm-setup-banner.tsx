@@ -52,7 +52,7 @@ export function CrmSetupBanner() {
               Sales CRM database setup required
             </h2>
             <p className="text-xs text-muted-foreground">
-              Run the Sales CRM migration once in your Nexus Supabase SQL Editor to create{" "}
+              Run the Sales CRM migration once in your Askivo Supabase SQL Editor to create{" "}
               <code>crm_companies</code>, <code>crm_contacts</code>, <code>crm_deals</code>, and{" "}
               <code>crm_activities</code> with Row-Level Security and Realtime enabled.
             </p>

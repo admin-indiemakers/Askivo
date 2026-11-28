@@ -11,6 +11,7 @@ import {
   Copy,
   FileText,
   History,
+  Image as ImageIcon,
   Languages,
   Loader2,
   Menu,
@@ -53,7 +54,7 @@ import {
   AiUnifiedResponse,
   groupAssistantMessages,
 } from "./ai-unified-response";
-import { UserMessageBubble } from "./user-message-bubble";
+import { formatBytes, parseUserAttachedText, UserMessageBubble } from "./user-message-bubble";
 import { extractText } from "unpdf";
 import { SarvamVoiceModal } from "./sarvam-voice-modal";
 import {
@@ -585,17 +586,58 @@ function WorkspaceChatSession({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isExtractingDoc, setIsExtractingDoc] = useState(false);
   const [attachedDocs, setAttachedDocs] = useState<
-    Array<{ name: string; size: number; text: string }>
+    Array<{ name: string; size: number; text: string; isImage?: boolean }>
   >([]);
 
   const handleDocumentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setIsExtractingDoc(true);
-    const toastId = toast.loading(`Parsing "${file.name}"...`);
+    const toastId = toast.loading(`Processing "${file.name}"...`);
     try {
+      const isImage = file.type.startsWith("image/") || /\.(jpe?g|png|webp|svg|gif)$/i.test(file.name);
+      const isPdf = file.name.toLowerCase().endsWith(".pdf");
+      const isTextDoc = /\.(txt|md|csv|json)$/i.test(file.name);
+
+      if (isImage) {
+        let imageUrl = "";
+        try {
+          const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+          const storagePath = `logos/${Date.now()}-${safeName}`;
+          const { error: uploadErr } = await supabase.storage
+            .from("workspace-docs")
+            .upload(storagePath, file, {
+              contentType: file.type || "image/jpeg",
+              upsert: true,
+            });
+          if (!uploadErr) {
+            const { data } = supabase.storage.from("workspace-docs").getPublicUrl(storagePath);
+            imageUrl = data?.publicUrl || "";
+          }
+        } catch {
+          // fallback to data url
+        }
+
+        if (!imageUrl) {
+          imageUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result as string);
+            reader.onerror = reject;
+            reader.readAsDataURL(file);
+          });
+        }
+
+        setAttachedDocs((prev) => [
+          ...prev,
+          { name: file.name, size: file.size, text: imageUrl, isImage: true },
+        ]);
+        toast.success(`Attached image "${file.name}"! Click send or type instructions.`, { id: toastId });
+        textareaRef.current?.focus();
+        return;
+      }
+
       let extractedText = "";
-      if (file.name.toLowerCase().endsWith(".pdf")) {
+      if (isPdf) {
         const arrayBuffer = await file.arrayBuffer();
         const res = await extractText(new Uint8Array(arrayBuffer), { mergePages: true });
         extractedText =
@@ -604,11 +646,14 @@ function WorkspaceChatSession({
             : Array.isArray(res.text)
               ? (res.text as string[]).join("\n")
               : "";
-      } else {
+      } else if (isTextDoc) {
         extractedText = await file.text();
+      } else {
+        toast.error(`Unsupported file type for "${file.name}". Please upload a PDF, image (PNG, JPG), or text file.`, { id: toastId });
+        return;
       }
 
-      const trimmed = extractedText.trim();
+      const trimmed = extractedText.replace(/\u0000/g, "").trim();
       if (!trimmed) {
         toast.error(`Could not extract readable text from "${file.name}".`, { id: toastId });
         return;
@@ -689,10 +734,10 @@ function WorkspaceChatSession({
             projectId: ctxRef.current === "workspace" ? null : ctxRef.current,
             ...(userCfg?.apiKey
               ? {
-                  userApiKey: userCfg.apiKey,
-                  userModel: userCfg.model,
-                  userProvider: userCfg.provider,
-                }
+                userApiKey: userCfg.apiKey,
+                userModel: userCfg.model,
+                userProvider: userCfg.provider,
+              }
               : {}),
           };
         },
@@ -723,10 +768,9 @@ function WorkspaceChatSession({
   const [chatSessionId] = useState(
     () =>
       threadId ||
-      `session-${
-        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-          ? crypto.randomUUID()
-          : Math.random().toString(36).slice(2) + Date.now().toString(36)
+      `session-${typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : Math.random().toString(36).slice(2) + Date.now().toString(36)
       }`,
   );
 
@@ -765,14 +809,17 @@ function WorkspaceChatSession({
     let text = textToSend.trim();
     if (attachedDocs.length > 0) {
       const docPayloads = attachedDocs
-        .map(
-          (d) =>
-            `[Attached Document: ${d.name}]\n--- Document Content ---\n${d.text}\n--- End Document ---`,
-        )
+        .map((d) => {
+          const sizeStr = d.size ? ` (${formatBytes(d.size)})` : "";
+          if (d.isImage) {
+            return `[Attached Project Logo / Image: ${d.name}${sizeStr}]\nImage URL / Data: ${d.text}\nPlease use this image URL or data to update the project logo/icon using the update_project tool.`;
+          }
+          return `[Attached Document: ${d.name}${sizeStr}]\n--- Document Content ---\n${d.text}\n--- End Document ---`;
+        })
         .join("\n\n");
       text = text
         ? `${text}\n\n${docPayloads}`
-        : `Please analyze the attached document(s) and set up our workspace onboarding for all members, projects, and duties:\n\n${docPayloads}`;
+        : `Please process the attached file(s):\n\n${docPayloads}`;
       setAttachedDocs([]);
     }
 
@@ -808,7 +855,6 @@ function WorkspaceChatSession({
       }
     }
 
-    ui.setAiOpen(true);
     void sendMessage({ text });
   };
 
@@ -818,10 +864,9 @@ function WorkspaceChatSession({
 
   useEffect(() => {
     if (messages.length > 0) {
-      ui.setAiOpen(true);
       messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }
-  }, [messages.length, busy, ui]);
+  }, [messages.length, busy]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -847,7 +892,7 @@ function WorkspaceChatSession({
         type="file"
         ref={fileInputRef}
         onChange={handleDocumentUpload}
-        accept=".pdf,.txt,.md,.csv,.json"
+        accept=".pdf,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp,.svg"
         className="hidden"
       />
 
@@ -871,13 +916,18 @@ function WorkspaceChatSession({
                     key={idx}
                     className="inline-flex items-center gap-2 rounded-lg border border-[#E5E5E5] bg-[#F9F9FA] px-2.5 py-1 text-xs text-[#111111] shadow-2xs"
                   >
-                    <div className="flex size-5 items-center justify-center rounded bg-red-100 text-red-700 shrink-0">
-                      <FileText className="size-3" />
+                    <div
+                      className={cn(
+                        "flex size-5 items-center justify-center rounded shrink-0",
+                        doc.isImage ? "bg-teal-100 text-teal-700" : "bg-red-100 text-red-700",
+                      )}
+                    >
+                      {doc.isImage ? <ImageIcon className="size-3" /> : <FileText className="size-3" />}
                     </div>
                     <div className="flex flex-col min-w-0 max-w-[200px] sm:max-w-[260px]">
                       <span className="truncate font-medium text-[11px] leading-tight">{doc.name}</span>
                       <span className="text-[9px] text-[#888888] leading-tight">
-                        {(doc.size / 1024).toFixed(0)} KB • Ready for AI
+                        {doc.isImage ? "Image • Ready for AI" : `${(doc.size / 1024).toFixed(0)} KB • Ready for AI`}
                       </span>
                     </div>
                     <button
@@ -1082,12 +1132,25 @@ function WorkspaceChatSession({
                   );
                 }
 
+                const prevMsg = groupedMessages[idx - 1];
+                const prevUserText =
+                  prevMsg?.role === "user"
+                    ? prevMsg.parts
+                        .filter((p) => p.type === "text" && Boolean((p as { text?: string }).text))
+                        .map((p) => (p as { text?: string }).text || "")
+                        .join("\n")
+                    : "";
+                const { images: prevImages, docs: prevDocs } = parseUserAttachedText(prevUserText);
+
                 return (
                   <AiUnifiedResponse
                     key={m.id}
                     messageId={m.id}
                     parts={m.parts}
                     isStreaming={isLast && busy}
+                    userPrompt={prevUserText}
+                    hasAttachedImage={prevImages.length > 0}
+                    hasAttachedDoc={prevDocs.length > 0}
                     copiedId={copiedId}
                     onCopy={handleCopy}
                     currentSpeakingId={currentSpeakingId}
@@ -1103,9 +1166,9 @@ function WorkspaceChatSession({
                     onRetry={
                       isLast && !busy
                         ? () => {
-                            setErrorDismissed(false);
-                            void regenerate();
-                          }
+                          setErrorDismissed(false);
+                          void regenerate();
+                        }
                         : undefined
                     }
                   />
@@ -1113,7 +1176,17 @@ function WorkspaceChatSession({
               })}
 
               {/* Clean unified loading state before any assistant parts have arrived */}
-              {busy && !lastIsAssistant && <AiUnifiedLoading />}
+              {busy && !lastIsAssistant && (
+                <AiUnifiedLoading
+                  statusMessage={
+                    attachedDocs.some((d) => d.isImage)
+                      ? "Processing uploaded image..."
+                      : attachedDocs.length > 0
+                        ? "Processing attached document..."
+                        : undefined
+                  }
+                />
+              )}
 
               {error && !busy && !errorDismissed && (
                 <div className="p-3.5 rounded-xl border border-red-200 bg-red-50/70 text-xs text-red-600 max-w-3xl mx-auto shadow-2xs flex items-start justify-between gap-3 animate-in fade-in">
@@ -1145,13 +1218,18 @@ function WorkspaceChatSession({
                         key={idx}
                         className="inline-flex items-center gap-2 rounded-lg border border-[#E5E5E5] bg-white px-2 py-1 text-xs text-[#111111] shadow-2xs"
                       >
-                        <div className="flex size-4.5 items-center justify-center rounded bg-red-100 text-red-700 shrink-0">
-                          <FileText className="size-3" />
+                        <div
+                          className={cn(
+                            "flex size-4.5 items-center justify-center rounded shrink-0",
+                            doc.isImage ? "bg-teal-100 text-teal-700" : "bg-red-100 text-red-700",
+                          )}
+                        >
+                          {doc.isImage ? <ImageIcon className="size-3" /> : <FileText className="size-3" />}
                         </div>
                         <div className="flex flex-col min-w-0 max-w-[180px] sm:max-w-[240px]">
                           <span className="truncate font-medium text-[11px] leading-tight">{doc.name}</span>
                           <span className="text-[9px] text-[#888888] leading-tight">
-                            {(doc.size / 1024).toFixed(0)} KB • Ready for AI
+                            {doc.isImage ? "Image • Ready for AI" : `${(doc.size / 1024).toFixed(0)} KB • Ready for AI`}
                           </span>
                         </div>
                         <button

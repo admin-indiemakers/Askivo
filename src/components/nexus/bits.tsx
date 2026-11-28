@@ -27,7 +27,7 @@ export const colorClass = (c?: string) => {
 export function getProjectIcon(project: { name: string; color?: string; icon?: string }): string | null {
   if (project.icon) return project.icon;
   if (project.color && project.color.includes("|")) {
-    const icon = project.color.split("|")[1];
+    const icon = project.color.split("|").slice(1).join("|");
     if (icon) return icon;
   }
   const match = project.name.match(/^(\p{Extended_Pictographic}|\p{Emoji_Presentation})/u);

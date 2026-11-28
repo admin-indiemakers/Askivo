@@ -5,9 +5,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays, formatISO } from "date-fns";
 import type { Database, Json } from "@/integrations/supabase/types";
-import { toCalendarEvent, toMember, toTask, type Role } from "@/lib/db-map";
+import { toCalendarEvent, toMember, toProject, toTask, type Role } from "@/lib/db-map";
 import { canAssignTo, canDeleteMember, canEditTask, canManage, ROLE_LABEL } from "@/lib/permissions";
-import type { CalendarEvent, Member, Priority, Status, Task, ProjectStatus } from "@/lib/types";
+import type { CalendarEvent, Member, Priority, Project, Status, Task, ProjectStatus } from "@/lib/types";
 import { generateInstantMeetingUrl } from "@/lib/calendar-links";
 import { sendMeetingInviteEmail, sendMemberInviteEmail } from "@/lib/email.server";
 
@@ -369,9 +369,19 @@ export async function updateProjectOp(ctx: OpsContext, c: ProjectChange): Promis
   } else {
     const { data: allPrjs } = await ctx.sb.from("projects").select("*");
     const target = c.projectId.toLowerCase().trim();
+    const cleanTarget = target.replace(/[^a-z0-9]/g, "");
     prjRow =
-      allPrjs?.find((p) => p.name.toLowerCase() === target || p.name.toLowerCase().includes(target)) ??
-      null;
+      allPrjs?.find((p) => {
+        const pName = p.name.toLowerCase().trim();
+        const cleanP = pName.replace(/[^a-z0-9]/g, "");
+        return (
+          pName === target ||
+          pName.includes(target) ||
+          target.includes(pName) ||
+          cleanP === cleanTarget ||
+          (cleanP.length >= 4 && cleanTarget.length >= 4 && (cleanP.includes(cleanTarget) || cleanTarget.includes(cleanP)))
+        );
+      }) ?? null;
   }
 
   if (!prjRow) {
@@ -409,8 +419,9 @@ export async function updateProjectOp(ctx: OpsContext, c: ProjectChange): Promis
   }
 
   const currentColor = prjRow.color || "primary";
-  const [existingBase, existingIcon] = currentColor.split("|");
-  const newBaseColor = c.color ? c.color.split("|")[0] : existingBase;
+  const existingBase = currentColor.split("|")[0] || "primary";
+  const existingIcon = currentColor.includes("|") ? currentColor.split("|").slice(1).join("|") : "";
+  const newBaseColor = (c.color ? c.color.split("|")[0] : existingBase) || existingBase;
 
   if (c.icon !== undefined && c.icon !== null) {
     const cleanIcon = c.icon.trim();

@@ -69,7 +69,7 @@ describe("Beacon admin authorization", () => {
     } as unknown as SupabaseClient<Database>;
     const result = requireBeaconAdmin(client, "authenticated-user");
     if (role === "admin") await expect(result).resolves.toBeUndefined();
-    else await expect(result).rejects.toThrow("Only Nexus admins");
+    else await expect(result).rejects.toThrow("Only Askivo admins");
     expect(client.from).toHaveBeenCalledWith("user_roles");
     expect(eq).toHaveBeenCalledWith("user_id", "authenticated-user");
   });

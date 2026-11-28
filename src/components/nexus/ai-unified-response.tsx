@@ -1,13 +1,16 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { getToolName, isToolUIPart, type TextUIPart, type UIMessage } from "ai";
 import {
   AlertCircle,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Compass,
   Copy,
   ExternalLink,
+  Loader2,
   RotateCcw,
   Sparkles,
   ThumbsDown,
@@ -154,6 +157,10 @@ interface RawToolOut {
     createdProjects?: number;
     createdTasks?: number;
     emailsSent?: number;
+    deletedProjects?: number;
+    deletedMembers?: number;
+    deletedTasks?: number;
+    preservedProjects?: string[];
   };
 }
 
@@ -223,37 +230,225 @@ export function humanizeError(raw: string): string {
   return clean;
 }
 
+function getToolArgs(part: any): any {
+  return part?.args ?? part?.input ?? {};
+}
+
+export function getHumanToolStep(toolName: string, args?: any): string {
+  const safeArgs = args || {};
+  switch (toolName) {
+    case "update_project": {
+      const projName = safeArgs.name || safeArgs.projectId;
+      if (safeArgs.icon || safeArgs.useUploadedImage) {
+        return projName ? `Updating ${projName} logo` : "Updating project logo";
+      }
+      if (safeArgs.status) {
+        return projName ? `Updating ${projName} status` : "Updating project status";
+      }
+      return projName ? `Updating project "${projName}"` : "Updating project details";
+    }
+    case "list_projects": {
+      const proj = safeArgs.name || safeArgs.projectId;
+      return proj ? `Finding ${proj} project` : "Finding projects in workspace";
+    }
+    case "search_tasks":
+      return safeArgs.query ? `Finding tasks matching "${safeArgs.query}"` : "Searching workspace tasks";
+    case "create_task":
+      return safeArgs.title ? `Creating task "${safeArgs.title}"` : "Creating task";
+    case "update_task":
+      return safeArgs.title ? `Updating task "${safeArgs.title}"` : "Updating task details";
+    case "propose_bulk_changes":
+      return "Preparing bulk task updates";
+    case "propose_project_plan":
+      return "Drafting project plan";
+    case "search_members":
+      return safeArgs.query ? `Finding team member "${safeArgs.query}"` : "Looking up team members";
+    case "get_team_workload":
+      return "Reviewing team workload and availability";
+    case "add_team_member":
+      return safeArgs.name ? `Adding team member "${safeArgs.name}"` : "Adding team member";
+    case "list_crm_pipeline":
+      return "Loading Sales CRM deals";
+    case "list_crm_companies":
+      return "Loading CRM companies";
+    case "list_crm_contacts":
+      return "Loading CRM contacts";
+    case "list_crm_activities":
+      return "Loading CRM activities";
+    case "create_crm_deal":
+    case "update_crm_deal":
+      return safeArgs.title ? `Updating CRM deal "${safeArgs.title}"` : "Updating CRM deal";
+    case "create_crm_company":
+      return safeArgs.name ? `Saving company "${safeArgs.name}"` : "Saving company record";
+    case "create_crm_contact":
+      return safeArgs.name ? `Saving contact "${safeArgs.name}"` : "Saving contact record";
+    case "log_crm_activity":
+    case "complete_crm_activity":
+      return safeArgs.title ? `Logging CRM activity "${safeArgs.title}"` : "Logging CRM activity";
+    case "schedule_meeting":
+    case "propose_meeting":
+      return safeArgs.title ? `Scheduling meeting "${safeArgs.title}"` : "Scheduling team meeting";
+    case "clean_and_seed_candidates":
+    case "remove_hardcoded_data":
+      return "Updating workspace demo data";
+    case "navigate_to_view":
+      return safeArgs.tab ? `Switching view to ${safeArgs.tab}` : "Switching workspace view";
+    default:
+      return humanizeError(toolName);
+  }
+}
+
+export interface ExecutionStep {
+  id: string;
+  title: string;
+  status: "completed" | "active" | "pending" | "failed";
+  error?: string | undefined;
+}
+
+export function extractExecutionSteps(
+  parts: UIMessage["parts"],
+  options?: {
+    isStreaming?: boolean;
+    userPrompt?: string | undefined;
+    hasAttachedImage?: boolean | undefined;
+    hasAttachedDoc?: boolean | undefined;
+  },
+): ExecutionStep[] {
+  const steps: ExecutionStep[] = [];
+  const isStreaming = Boolean(options?.isStreaming);
+
+  // Check if user attached an image or doc or tool called with icon
+  const hasImage =
+    Boolean(options?.hasAttachedImage) ||
+    parts.some(
+      (p) =>
+        isToolUIPart(p) &&
+        getToolName(p) === "update_project" &&
+        (Boolean(getToolArgs(p)?.icon) || Boolean(getToolArgs(p)?.useUploadedImage)),
+    );
+  const hasDoc = Boolean(options?.hasAttachedDoc);
+
+  if (hasImage) {
+    steps.push({
+      id: "step-image-upload",
+      title: "Processing uploaded image",
+      status: "completed",
+    });
+  } else if (hasDoc) {
+    steps.push({
+      id: "step-doc-upload",
+      title: "Processing attached document",
+      status: "completed",
+    });
+  }
+
+  let hasActiveTool = false;
+  let toolCount = 0;
+
+  parts.forEach((p, idx) => {
+    if (!isToolUIPart(p)) return;
+    toolCount++;
+    const name = getToolName(p);
+    const args = getToolArgs(p);
+    const title = getHumanToolStep(name, args);
+
+    let status: ExecutionStep["status"] = "completed";
+    let error: string | undefined = undefined;
+
+    if (p.state === "output-error") {
+      status = "failed";
+      error = humanizeError((p as any).errorText || "Action could not be completed.");
+    } else if ((p.state as string) === "call") {
+      status = "active";
+      hasActiveTool = true;
+    } else if (p.state === "output-available") {
+      const out = (p as any).output;
+      if (out && typeof out === "object" && (out.saved === false || out.ok === false) && out.error) {
+        status = "failed";
+        error = humanizeError(String(out.error));
+      } else {
+        status = "completed";
+      }
+    }
+
+    steps.push({
+      id: (p as any).toolCallId || `step-tool-${idx}`,
+      title,
+      status,
+      error,
+    });
+  });
+
+  if (isStreaming && toolCount > 0) {
+    if (hasActiveTool) {
+      steps.push({
+        id: "step-pending-verify",
+        title: "Verifying changes",
+        status: "pending",
+      });
+    } else {
+      steps.push({
+        id: "step-active-verify",
+        title: "Verifying changes",
+        status: "active",
+      });
+    }
+  }
+
+  return steps;
+}
+
 export function normalizeMarkdownText(raw: string): string {
   let text = raw.replace(/\r\n/g, "\n");
 
-  // 1. Break before Week / Phase / Milestone / Sprint headers that introduce a section:
+  // 1. Strip raw database IDs from headers and parentheticals:
+  // e.g. "Risks for Next Gen (project: p-647b4e441b)" -> "Risks for Next Gen"
+  text = text.replace(/\s*\((?:project|task|user|member):\s*[a-z0-9_-]+\)/gi, "");
+  // e.g. "- t-910827872d - "Develop..." -> "- "Develop..."
+  text = text.replace(/([*-]\s+)[ptuc]-[a-f0-9]{8,12}\s*[-—–:]\s*/gi, "$1");
+  // e.g. "assignee u-e9c62df6 (SREEHARI)" -> "assigned to Sreehari"
+  text = text.replace(/assignee\s+[ptuc]-[a-f0-9]{8,12}\s*\(([^)]+)\)/gi, (_m, name) => `assignee: ${name.trim()}`);
+  text = text.replace(/\b[ptuc]-[a-f0-9]{8,12}\s*\(([^)]+)\)/gi, "$1");
+
+  // 2. Strip internal debug tool dump tables when a human summary is provided:
+  // e.g. table with header containing "Detail (from tool results)" or similar scratchpads
+  if (/\|\s*Detail\s*\(from\s+tool\s+results\)/i.test(text) && /(?:Summary|Top Risks|Key Risks|Recommendations)/i.test(text)) {
+    text = text.replace(/^[^\n]*\(from\s+tool\s+results\)[\s\S]*?(?=(?:^[#*•\d]|Summary|Top Risks|Key Risks))/mi, "");
+  }
+
+  // 3. Remove raw metadata artifacts dumped from tools like `hasAccount: false` and `||`
+  text = text.replace(/\[\s*hasAccount:\s*(?:false|true)[^\]]*\]/gi, "");
+  text = text.replace(/\bhasAccount:\s*(?:false|true)\s*for\s+/gi, "");
+  text = text.replace(/\s*\|\|\s*/g, "\n- ");
+
+  // 4. Break before Week / Phase / Milestone / Sprint headers that introduce a section:
   // e.g. "Week 2 — Provider Acquisition (Days 8–14) 8. Day 8: Send first 15..."
   text = text.replace(
     /(?:^|\n)\s*(#{0,6}\s*)?((?:Week|Phase|Milestone|Sprint)\s+\d+\s*(?:[—–-]|[(])[^\n]+?)(?=\s*\n|\s+\d+\.|$)/gi,
     (_match, _hashes, title: string) => `\n\n### ${title.trim()}\n\n`,
   );
 
-  // 2. Break before inline numbered items (1-3 digits) that got merged onto one line:
+  // 5. Break before inline numbered items (1-3 digits) that got merged onto one line:
   // e.g. "...15 messages sent 9. Day 9: Send next 15 messages" -> "...15 messages sent\n9. Day 9: Send next 15 messages"
   text = text.replace(
     /([^\n])\s+(\b\d{1,3}\.\s+(?=[A-Z0-9"“'‘(]|(?:Day|Week|Phase|Step|Task|Milestone|Deliverable)\b))/g,
     "$1\n$2",
   );
 
-  // 3. Break before inline bullet items (e.g. "item 1 • item 2" -> "item 1\n- item 2")
+  // 6. Break before inline bullet items (e.g. "item 1 • item 2" -> "item 1\n- item 2")
   text = text.replace(/([^\n])\s+[•●]\s+/g, "$1\n- ");
 
-  // 4. Ensure any non-heading, non-list line before a numbered list item has an empty blank line
+  // 7. Ensure any non-heading, non-list line before a numbered list item has an empty blank line
   // CommonMark requires a blank line before a list if it starts with a number > 1 (e.g. "8. Day 8:")
   text = text.replace(/([^\n\d.\-*#])\n(\d{1,3}\.\s+)/g, "$1\n\n$2");
 
-  // 5. Keep numbered list items tight (avoid loose double-spaced lists between consecutive numbered items)
+  // 8. Keep numbered list items tight (avoid loose double-spaced lists between consecutive numbered items)
   text = text.replace(/(\d{1,3}\.\s+[^\n]+)\n\n+(?=\d{1,3}\.\s+)/g, "$1\n");
 
-  // 6. Clean up duplicate markdown headings (e.g. ### ###)
+  // 9. Clean up duplicate markdown headings (e.g. ### ###)
   text = text.replace(/###\s*###+/g, "###");
 
-  // 7. Strip leading and trailing divider lines & trim excess newlines
+  // 10. Strip leading and trailing divider lines & trim excess newlines
   text = text
     .replace(/^(?:\s*---+|\s*===+)\s*\n+/g, "")
     .replace(/\n+(?:\s*---+|\s*===+)\s*$/g, "")
@@ -583,90 +778,90 @@ export function extractUnifiedResponseData(parts: UIMessage["parts"]): UnifiedRe
 // ============================================================================
 const UNIFIED_MARKDOWN_COMPONENTS: Components = {
   table: ({ children }) => (
-    <div className="my-2.5 w-full overflow-x-auto rounded-xl border border-[#EAE6DF] bg-white">
-      <table className="w-full border-collapse text-left text-xs">{children}</table>
+    <div className="my-2 w-full overflow-x-auto rounded-xl border border-[#EAE6DF] dark:border-border/60 bg-white dark:bg-card/40 shadow-2xs">
+      <table className="w-full min-w-full border-collapse text-left text-[12px]">{children}</table>
     </div>
   ),
   thead: ({ children }) => (
-    <thead className="border-b border-[#EAE6DF] bg-[#FAF8F4]">{children}</thead>
+    <thead className="border-b border-[#EAE6DF] dark:border-border/60 bg-[#FAF8F4] dark:bg-muted/30 font-medium text-[#4B5563] dark:text-stone-300">{children}</thead>
   ),
-  tbody: ({ children }) => <tbody className="divide-y divide-[#F2EFE9]">{children}</tbody>,
+  tbody: ({ children }) => <tbody className="divide-y divide-[#F2EFE9] dark:divide-border/40">{children}</tbody>,
   tr: ({ children }) => (
-    <tr className="transition-colors hover:bg-[#FAF8F5]/70">{children}</tr>
+    <tr className="transition-colors hover:bg-[#FAF8F5]/70 dark:hover:bg-muted/20">{children}</tr>
   ),
   th: ({ children }) => (
-    <th className="whitespace-nowrap px-3 py-2 text-[11px] font-semibold text-[#5C5852]">
+    <th className="px-2.5 py-1.5 text-[11px] font-semibold text-[#5C5852] dark:text-stone-300 whitespace-nowrap">
       {children}
     </th>
   ),
   td: ({ children }) => (
-    <td className="px-3 py-1.5 align-top text-xs leading-snug text-[#222222]">{children}</td>
+    <td className="px-2.5 py-1.5 align-top text-[12px] leading-relaxed text-[#222222] dark:text-stone-200 break-words">{children}</td>
   ),
   h1: ({ children }) => (
-    <h2 className="mt-4 mb-2 first:mt-0 text-[15px] font-semibold tracking-tight text-[#111111]">
+    <h2 className="mt-3 mb-1.5 first:mt-0 text-[14.5px] font-semibold tracking-tight text-[#111111] dark:text-foreground">
       {children}
     </h2>
   ),
   h2: ({ children }) => (
-    <h3 className="mt-3.5 mb-1.5 first:mt-0 text-[14px] font-semibold tracking-tight text-[#111111]">
+    <h3 className="mt-2.5 mb-1.5 first:mt-0 text-[13.5px] font-semibold tracking-tight text-[#111111] dark:text-foreground">
       {children}
     </h3>
   ),
   h3: ({ children }) => (
-    <div className="mt-4 mb-2 first:mt-1 flex items-center gap-2.5">
-      <h4 className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAE6DF] bg-[#FAF8F5] px-2.5 py-1 text-[12.5px] font-semibold text-[#1F2937] shadow-xs">
+    <div className="mt-2.5 mb-1 first:mt-1 flex items-center gap-2">
+      <h4 className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAE6DF] dark:border-border/60 bg-[#FAF8F5] dark:bg-muted/30 px-2 py-0.5 text-[12px] font-semibold text-[#1F2937] dark:text-foreground shadow-2xs">
         <span className="size-1.5 rounded-full bg-emerald-500" />
         <span>{children}</span>
       </h4>
-      <div className="h-px flex-1 bg-[#F0ECE1]" />
+      <div className="h-px flex-1 bg-[#F0ECE1] dark:bg-border/40" />
     </div>
   ),
   h4: ({ children }) => (
-    <h5 className="mt-2.5 mb-1 first:mt-0 text-[13px] font-semibold text-[#1F2937]">
+    <h5 className="mt-2 mb-1 first:mt-0 text-[12.5px] font-semibold text-[#1F2937] dark:text-foreground">
       {children}
     </h5>
   ),
   p: ({ children }) => (
-    <p className="mb-2 last:mb-0 text-[13.5px] leading-[1.6] text-[#262626]">{children}</p>
+    <p className="mb-2 last:mb-0 text-[13px] leading-[1.6] text-[#262626] dark:text-stone-200 break-words">{children}</p>
   ),
   ul: ({ children }) => (
-    <ul className="my-2.5 list-disc space-y-1.5 pl-5 text-[13px] leading-relaxed text-[#262626] marker:text-[#A8A29E]">
+    <ul className="my-2 list-disc space-y-1 pl-4 text-[13px] leading-relaxed text-[#262626] dark:text-stone-200 marker:text-[#A8A29E]">
       {children}
     </ul>
   ),
   ol: ({ children, start }) => (
     <ol
       start={start}
-      className="my-2.5 list-decimal space-y-1.5 pl-5 text-[13px] leading-relaxed text-[#262626] marker:font-medium marker:text-[#78716C]"
+      className="my-2 list-decimal space-y-1 pl-4 text-[13px] leading-relaxed text-[#262626] dark:text-stone-200 marker:font-medium marker:text-[#78716C]"
     >
       {children}
     </ol>
   ),
   li: ({ children }) => (
-    <li className="pl-1 text-[13px] leading-relaxed text-[#262626] [&>p]:inline [&>p]:mb-0">
+    <li className="pl-0.5 text-[13px] leading-relaxed text-[#262626] dark:text-stone-200 [&>p]:inline [&>p]:mb-0 break-words">
       {children}
     </li>
   ),
+  strong: ({ children }) => <strong className="font-semibold text-stone-900 dark:text-foreground">{children}</strong>,
   em: ({ children }) => (
-    <em className="italic text-[#4B5563] font-normal">{children}</em>
+    <em className="italic text-[#4B5563] dark:text-stone-400 font-normal">{children}</em>
   ),
   blockquote: ({ children }) => (
-    <blockquote className="my-2.5 rounded-r-lg border-l-2 border-emerald-500 bg-emerald-50/45 py-1.5 pl-3 pr-2.5 text-[13px] leading-relaxed text-[#1F2937] [&>p]:mb-0">
+    <blockquote className="my-2 rounded-r-lg border-l-2 border-emerald-500 bg-emerald-50/45 dark:bg-emerald-950/20 py-1.5 pl-3 pr-2.5 text-[12.5px] leading-relaxed text-[#1F2937] dark:text-stone-300 [&>p]:mb-0">
       {children}
     </blockquote>
   ),
-  hr: () => <hr className="my-3 border-[#EFECE5]" />,
+  hr: () => <hr className="my-2.5 border-[#EFECE5] dark:border-border/40" />,
   a: ({ href, children }) => (
     <a
       href={href}
       target={href?.startsWith("mailto:") ? undefined : "_blank"}
       rel={href?.startsWith("mailto:") ? undefined : "noreferrer"}
-      className="break-words font-medium text-emerald-700 underline decoration-emerald-500/40 underline-offset-2 hover:text-emerald-800 hover:decoration-emerald-600"
+      className="break-words font-medium text-emerald-700 underline decoration-emerald-500/40 underline-offset-2 hover:text-emerald-800 hover:decoration-emerald-600 dark:text-emerald-400"
     >
       {children}
     </a>
   ),
-  strong: ({ children }) => <strong className="font-semibold text-[#111111]">{children}</strong>,
 };
 
 const UNIFIED_CONTROLS = { table: false } as const;
@@ -679,6 +874,9 @@ export interface AiUnifiedResponseProps {
   parts: UIMessage["parts"];
   isStreaming?: boolean | undefined;
   compact?: boolean | undefined;
+  userPrompt?: string | undefined;
+  hasAttachedImage?: boolean | undefined;
+  hasAttachedDoc?: boolean | undefined;
   copiedId?: string | null | undefined;
   onCopy?: ((text: string, id: string) => void) | undefined;
   currentSpeakingId?: string | null | undefined;
@@ -724,8 +922,8 @@ function NavigationPill({
   label,
 }: {
   tab: string;
-  projectId?: string | null;
-  label?: string | null;
+  projectId?: string | null | undefined;
+  label?: string | null | undefined;
 }) {
   const navigate = useNavigate();
   const displayLabel = label || TAB_LABELS[tab.toLowerCase()] || tab;
@@ -753,6 +951,9 @@ export function AiUnifiedResponse({
   parts,
   isStreaming = false,
   compact = false,
+  userPrompt,
+  hasAttachedImage,
+  hasAttachedDoc,
   copiedId,
   onCopy,
   currentSpeakingId,
@@ -762,6 +963,22 @@ export function AiUnifiedResponse({
   onRetry,
 }: AiUnifiedResponseProps) {
   const data = useMemo(() => extractUnifiedResponseData(parts), [parts]);
+  const executionSteps = useMemo(
+    () =>
+      extractExecutionSteps(parts, {
+        isStreaming,
+        userPrompt,
+        hasAttachedImage,
+        hasAttachedDoc,
+      }),
+    [parts, isStreaming, userPrompt, hasAttachedImage, hasAttachedDoc],
+  );
+
+  const [userStepsExpanded, setUserStepsExpanded] = useState<boolean | null>(null);
+  const isStepsExpanded = userStepsExpanded !== null ? userStepsExpanded : isStreaming;
+
+  const completedStepsCount = executionSteps.filter((s) => s.status === "completed").length;
+  const failedStepsCount = executionSteps.filter((s) => s.status === "failed").length;
 
   const hasSavedItems =
     data.addedMembers.length > 0 ||
@@ -782,19 +999,32 @@ export function AiUnifiedResponse({
     data.fallbackMembers.length > 0;
 
   const shouldRenderProse = Boolean(data.displayText) && !data.suppressTextForStructuredMember;
+  const hasExecutionSteps = executionSteps.length > 0;
   const hasVisibleContent =
     shouldRenderProse ||
     hasSavedItems ||
     hasProposals ||
     hasErrors ||
     hasFallbackRead ||
+    hasExecutionSteps ||
     Boolean(data.navigationAction);
 
   const showToolbar = !isStreaming && (Boolean(data.copyText) || Boolean(onFeedback) || Boolean(onRetry));
   const isSpeakingThis = currentSpeakingId === messageId;
 
   if (isStreaming && !hasVisibleContent) {
-    return <AskivoLoadingIndicator compact={compact} />;
+    return (
+      <AskivoLoadingIndicator
+        compact={compact}
+        statusMessage={
+          hasAttachedImage
+            ? "Processing uploaded image..."
+            : hasAttachedDoc
+              ? "Processing attached document..."
+              : undefined
+        }
+      />
+    );
   }
 
   return (
@@ -856,9 +1086,131 @@ export function AiUnifiedResponse({
 
         {/* Unified Content Flow */}
         <div className="space-y-3">
+          {/* Dynamic Step-by-Step Progress & Collapsed Summary */}
+          {hasExecutionSteps && (
+            isStreaming ? (
+              /* State 1: Active In-Progress Execution Steps Checklist */
+              <div
+                data-testid="ai-execution-steps-active"
+                className="rounded-2xl border border-[#EAE6DF] dark:border-border/60 bg-[#FAF8F5]/90 dark:bg-card/50 p-3 shadow-2xs backdrop-blur-xs transition-all"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="relative flex size-2 shrink-0">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-teal-400 opacity-75" />
+                      <span className="relative inline-flex size-2 rounded-full bg-teal-600" />
+                    </span>
+                    <span className="text-xs font-semibold text-[#1F2937] dark:text-foreground truncate">
+                      Workspace Operations in Progress
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setUserStepsExpanded(!isStepsExpanded)}
+                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200 transition-colors cursor-pointer"
+                  >
+                    <span>{isStepsExpanded ? "Collapse" : "Expand"}</span>
+                    {isStepsExpanded ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
+                  </button>
+                </div>
+
+                {isStepsExpanded && (
+                  <div className="mt-2.5 space-y-2 pt-2 border-t border-[#EFECE5] dark:border-border/40">
+                    {executionSteps.map((step) => (
+                      <div key={step.id} className="flex items-center gap-2.5 text-xs">
+                        {step.status === "completed" && (
+                          <CheckCircle2 className="size-3.5 text-emerald-600 dark:text-emerald-500 shrink-0" />
+                        )}
+                        {step.status === "active" && (
+                          <Loader2 className="size-3.5 text-teal-600 dark:text-teal-400 animate-spin shrink-0" />
+                        )}
+                        {step.status === "pending" && (
+                          <div className="flex size-3.5 items-center justify-center shrink-0">
+                            <span className="size-2 rounded-full border border-stone-300 dark:border-stone-600" />
+                          </div>
+                        )}
+                        {step.status === "failed" && (
+                          <AlertCircle className="size-3.5 text-rose-600 shrink-0" />
+                        )}
+                        <span
+                          className={cn(
+                            "leading-snug truncate",
+                            step.status === "completed" && "text-[#374151] dark:text-stone-300 font-medium",
+                            step.status === "active" && "text-teal-800 dark:text-teal-300 font-semibold",
+                            step.status === "pending" && "text-stone-400 dark:text-stone-500",
+                            step.status === "failed" && "text-rose-700 dark:text-rose-400 font-medium",
+                          )}
+                        >
+                          {step.title}
+                        </span>
+                        {step.error && (
+                          <span className="text-[11px] text-rose-600 dark:text-rose-400 ml-1 truncate">
+                            ({step.error})
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : failedStepsCount > 0 ? (
+              /* State 2: Error Summary Pill with Details Disclosure (only shown on failure) */
+              <div data-testid="ai-execution-steps-completed" className="mb-1">
+                <button
+                  type="button"
+                  onClick={() => setUserStepsExpanded(!isStepsExpanded)}
+                  className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-all cursor-pointer group shadow-2xs border-rose-200/80 bg-rose-50/80 text-rose-800 hover:bg-rose-100/70 dark:border-rose-900/40 dark:bg-rose-950/30 dark:text-rose-300"
+                >
+                  <AlertCircle className="size-3 text-rose-600 shrink-0" />
+                  <span>
+                    {`${failedStepsCount} operation${failedStepsCount === 1 ? "" : "s"} failed`}
+                  </span>
+                  <span className="text-[10px] opacity-70 group-hover:opacity-100 ml-0.5">
+                    {isStepsExpanded ? "Hide details" : "Show details"}
+                  </span>
+                  {isStepsExpanded ? (
+                    <ChevronUp className="size-2.5 opacity-70" />
+                  ) : (
+                    <ChevronDown className="size-2.5 opacity-70" />
+                  )}
+                </button>
+
+                {isStepsExpanded && (
+                  <div className="mt-2 rounded-2xl border border-rose-200/70 dark:border-rose-900/40 bg-rose-50/40 dark:bg-card/40 p-3 space-y-2 animate-in fade-in duration-150 shadow-2xs">
+                    {executionSteps.map((step) => (
+                      <div key={step.id} className="flex items-center gap-2.5 text-xs">
+                        {step.status === "completed" ? (
+                          <CheckCircle2 className="size-3.5 text-emerald-600 shrink-0" />
+                        ) : step.status === "failed" ? (
+                          <AlertCircle className="size-3.5 text-rose-600 shrink-0" />
+                        ) : (
+                          <span className="size-2 rounded-full border border-stone-300 dark:border-stone-600" />
+                        )}
+                        <span
+                          className={cn(
+                            "leading-snug truncate",
+                            step.status === "completed" && "text-[#374151] dark:text-stone-300",
+                            step.status === "failed" && "text-rose-700 dark:text-rose-400 font-medium",
+                          )}
+                        >
+                          {step.title}
+                        </span>
+                        {step.error && (
+                          <span className="text-[11px] text-rose-600 dark:text-rose-400 ml-1 truncate">
+                            ({step.error})
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : null
+          )}
+
           {/* Main Unified Prose / Compact Tables / Lists */}
           {shouldRenderProse && (
-            <div className="min-w-0 text-[13.5px] text-[#262626] [&_code]:rounded [&_code]:bg-[#F4F2ED] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[12px] [&_code]:text-[#1F2937] [&_pre]:my-2.5 [&_pre]:overflow-x-auto [&_pre]:rounded-xl [&_pre]:bg-[#18181B] [&_pre]:p-3.5 [&_pre]:text-xs [&_pre]:text-white [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_pre_code]:text-inherit">
+            <div className="min-w-0 text-[13px] text-[#262626] dark:text-stone-200 [&_code]:rounded [&_code]:bg-[#F4F2ED] dark:[&_code]:bg-muted [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[11.5px] [&_code]:text-[#1F2937] dark:[&_code]:text-foreground [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-xl [&_pre]:bg-[#18181B] [&_pre]:p-3 [&_pre]:text-xs [&_pre]:text-white [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_pre_code]:text-inherit">
               <MessageResponse
                 components={UNIFIED_MARKDOWN_COMPONENTS}
                 controls={UNIFIED_CONTROLS}
@@ -996,10 +1348,22 @@ export function AiUnifiedResponse({
                 <div
                   key={idx}
                   role="alert"
-                  className="flex items-start gap-2 rounded-xl border border-rose-200/80 bg-rose-50/70 px-3 py-2 text-xs text-rose-800"
+                  className="flex items-start justify-between gap-3 rounded-2xl border border-rose-200/80 bg-rose-50/70 p-3 text-xs text-rose-800"
                 >
-                  <AlertCircle className="mt-0.5 size-3.5 shrink-0 text-rose-600" />
-                  <span className="leading-relaxed">{errMsg}</span>
+                  <div className="flex items-start gap-2 min-w-0">
+                    <AlertCircle className="mt-0.5 size-3.5 shrink-0 text-rose-600" />
+                    <span className="leading-relaxed">{errMsg}</span>
+                  </div>
+                  {onRetry && (
+                    <button
+                      type="button"
+                      onClick={onRetry}
+                      className="ml-auto inline-flex items-center gap-1 rounded-lg border border-rose-300/80 bg-white dark:bg-card px-2 py-1 text-[11px] font-semibold text-rose-700 shadow-2xs hover:bg-rose-50 transition-colors cursor-pointer shrink-0"
+                    >
+                      <RotateCcw className="size-3" />
+                      <span>Retry</span>
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -1125,7 +1489,13 @@ export function AiUnifiedResponse({
 // ============================================================================
 // Unified Loading Placeholder (Shown before first assistant stream chunk)
 // ============================================================================
-export function AskivoLoadingIndicator({ compact = false }: { compact?: boolean }) {
+export function AskivoLoadingIndicator({
+  compact = false,
+  statusMessage,
+}: {
+  compact?: boolean | undefined;
+  statusMessage?: string | undefined;
+}) {
   return (
     <div
       data-testid="ai-unified-loading"
@@ -1137,16 +1507,16 @@ export function AskivoLoadingIndicator({ compact = false }: { compact?: boolean 
           <img
             src={askivoMark}
             alt="Askivo AI"
-            className="size-6 shrink-0 object-contain rounded-md"
+            className="size-5.5 shrink-0 object-contain rounded-md"
           />
-          <span className="text-sm font-bold tracking-tight text-[#111111] dark:text-foreground">
+          <span className="text-xs font-semibold tracking-tight text-[#111111] dark:text-foreground">
             Askivo AI
           </span>
         </div>
 
         {/* Status Line with 3 Soft Teal Animated Dots */}
         <div className="mt-2.5 flex items-center gap-2 text-xs font-normal text-[#374151] dark:text-[#D1D5DB]">
-          <span>Analyzing your workspace...</span>
+          <span>{statusMessage || "Analyzing your workspace..."}</span>
           <span className="inline-flex items-center gap-1.5 ml-0.5">
             <span className="size-1.5 rounded-full bg-[#14b8a6] animate-pulse" />
             <span className="size-1.5 rounded-full bg-[#14b8a6] animate-pulse [animation-delay:200ms]" />
@@ -1164,6 +1534,12 @@ export function AskivoLoadingIndicator({ compact = false }: { compact?: boolean 
   );
 }
 
-export function AiUnifiedLoading({ compact = false }: { compact?: boolean }) {
-  return <AskivoLoadingIndicator compact={compact} />;
+export function AiUnifiedLoading({
+  compact = false,
+  statusMessage,
+}: {
+  compact?: boolean | undefined;
+  statusMessage?: string | undefined;
+}) {
+  return <AskivoLoadingIndicator compact={compact} statusMessage={statusMessage} />;
 }

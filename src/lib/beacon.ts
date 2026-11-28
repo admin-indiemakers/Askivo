@@ -48,7 +48,7 @@ export function beaconConfig(env: Record<string, string | undefined>, userId: st
       .map((id) => id.trim())
       .includes(userId)
   ) {
-    throw new Error("Your Nexus account has not been granted access to this Beacon connection.");
+    throw new Error("Your Askivo account has not been granted access to this Beacon connection.");
   }
   let url: URL;
   try {

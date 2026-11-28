@@ -12,7 +12,7 @@ export function Kanban({ tasks, projectId }: { tasks: Task[]; projectId?: string
   const [over, setOver] = useState<Status | null>(null);
 
   return (
-    <div className="overflow-x-auto pb-4 pt-1 no-scrollbar">
+    <div className="overflow-x-auto overscroll-contain pb-4 pt-1 no-scrollbar">
       <div className="grid grid-cols-5 gap-2 xl:gap-2.5 min-w-[720px] md:min-w-0 w-full">
         {STATUSES.map((col) => {
           const items = tasks.filter((t) => t.status === col.id);

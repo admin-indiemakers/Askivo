@@ -239,7 +239,13 @@ describe("Workspace Onboarding Card & Engine", () => {
   });
 
   it("removeHardcodedWorkspaceData removes hardcoded demo data and preserves real projects and members", async () => {
-    const deletedTableCalls: Record<string, unknown[]> = {
+    const deletedTableCalls: {
+      projects: Array<{ col: string; ids: string[] }>;
+      members: Array<{ col: string; ids: string[] }>;
+      tasks: Array<{ col: string; ids: string[] }>;
+      activity: Array<{ col: string; ids: string[] }>;
+      docs: Array<{ col: string; ids: string[] }>;
+    } = {
       projects: [],
       members: [],
       tasks: [],
