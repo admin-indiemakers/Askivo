@@ -1025,7 +1025,7 @@ export function DocsPage({
 
       {/* Document Viewer / Editor Sheet */}
       <Sheet open={!!activeDoc} onOpenChange={(open) => !open && setActiveDocId(null)}>
-        <SheetContent className="flex w-full flex-col gap-4 overflow-y-auto sm:max-w-2xl">
+        <SheetContent className="flex w-full flex-col gap-4 overflow-y-auto sm:max-w-2xl p-5 sm:p-6">
           {activeDoc && (
             <>
               <SheetHeader className="border-b border-[#EFECE4] pb-3">

@@ -531,9 +531,10 @@ export function TeamWorkloadMini({
   members: Array<{
     id: string;
     name: string;
+    email?: string | null;
     jobTitle?: string;
     availabilityStatus?: string;
-    openTasks: number;
+    openTasks?: number;
     activeTasks?: number;
     overdue?: number;
     hasNothingAssigned?: boolean;
@@ -544,13 +545,14 @@ export function TeamWorkloadMini({
       <div className="flex items-center justify-between text-xs font-semibold text-foreground px-0.5">
         <span>Team Workload & Capacity</span>
         <span className="text-[11px] text-muted-foreground font-normal">
-          {members.filter((m) => m.hasNothingAssigned || m.openTasks === 0).length} of{" "}
+          {members.filter((m) => m.hasNothingAssigned || (m.openTasks ?? 0) === 0).length} of{" "}
           {members.length} available
         </span>
       </div>
       <div className="divide-y divide-[#EFECE5] dark:divide-border/60">
         {members.map((m) => {
-          const isEmptyBucket = m.hasNothingAssigned || m.openTasks === 0;
+          const taskCount = m.openTasks ?? 0;
+          const isEmptyBucket = m.hasNothingAssigned || taskCount === 0;
           return (
             <div
               key={m.id}
@@ -565,17 +567,20 @@ export function TeamWorkloadMini({
                     </span>
                   ) : (
                     <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 border border-amber-200/60 dark:border-amber-800/40">
-                      {m.openTasks} {m.openTasks === 1 ? "task" : "tasks"}
+                      {taskCount} {taskCount === 1 ? "task" : "tasks"}
                     </span>
                   )}
                 </div>
-                {m.jobTitle && (
-                  <p className="text-[11px] text-muted-foreground truncate mt-0.5">{m.jobTitle}</p>
+                {(m.jobTitle || m.email) && (
+                  <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+                    {m.jobTitle || "Member"}
+                    {m.email ? ` · ${m.email}` : ""}
+                  </p>
                 )}
               </div>
               <div className="text-right shrink-0">
                 <span className="text-[11px] text-muted-foreground font-medium">
-                  {isEmptyBucket ? "0 open tasks" : `${m.openTasks} assigned`}
+                  {isEmptyBucket ? "0 open tasks" : `${taskCount} assigned`}
                   {Boolean(m.overdue && m.overdue > 0) && (
                     <span className="text-destructive font-semibold ml-1">
                       ({m.overdue} overdue)
@@ -1070,11 +1075,11 @@ export function WorkspaceOnboardingCard({
   const execResult =
     st === "applied" && status.data?.result
       ? (status.data.result as {
-          createdMembers?: number;
-          createdProjects?: number;
-          createdTasks?: number;
-          emailsSent?: number;
-        })
+        createdMembers?: number;
+        createdProjects?: number;
+        createdTasks?: number;
+        emailsSent?: number;
+      })
       : null;
 
   const onConfirm = async () => {

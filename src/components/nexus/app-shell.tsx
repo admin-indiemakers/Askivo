@@ -903,7 +903,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               }
             }}
             className={cn(
-              "group absolute -left-3.5 sm:-left-4 top-0 bottom-0 w-5 sm:w-6 cursor-col-resize z-40 flex items-center justify-center touch-none select-none",
+              "group absolute -left-4 sm:-left-4.5 top-0 bottom-0 w-7 sm:w-8 cursor-col-resize z-40 flex items-center justify-center touch-none select-none",
               isResizingAi ? "cursor-col-resize" : "",
             )}
             title="Drag or touch to resize AI chat (double click to reset)"
@@ -911,8 +911,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             {/* Visual handle grab pill centered along the border */}
             <div
               className={cn(
-                "w-1 h-9 rounded-full bg-[#DDD7CB] dark:bg-muted-foreground/30 transition-all duration-150 group-hover:bg-[#008080] group-hover:h-14 group-hover:w-1.5 shadow-2xs",
-                isResizingAi && "bg-[#008080] h-20 w-1.5 shadow-[0_0_10px_rgba(0,128,128,0.5)]",
+                "w-1.5 h-10 rounded-full bg-[#DDD7CB] dark:bg-muted-foreground/40 transition-all duration-150 group-hover:bg-[#008080] group-hover:h-16 group-hover:w-2 shadow-2xs",
+                isResizingAi && "bg-[#008080] h-20 w-2 shadow-[0_0_12px_rgba(0,128,128,0.6)]",
               )}
             />
           </div>

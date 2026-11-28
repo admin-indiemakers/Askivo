@@ -773,7 +773,7 @@ export function CompanyDetailSheet({
 
   return (
     <Sheet open={!!company} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
+      <SheetContent className="w-full overflow-y-auto sm:max-w-lg p-5 sm:p-6">
         <div className="space-y-5 pt-2">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
@@ -1229,7 +1229,7 @@ export function ContactDetailSheet({
 
   return (
     <Sheet open={!!contact} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
+      <SheetContent className="w-full overflow-y-auto sm:max-w-lg p-5 sm:p-6">
         <div className="space-y-5 pt-2">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">

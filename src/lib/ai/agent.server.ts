@@ -186,7 +186,7 @@ function buildTools(ctx: OpsContext, appUrl?: string) {
   return {
     get_team_workload: tool({
       description:
-        "Current workload of every team member, computed from live task assignments: open/active task counts, overdue, due in 7 days, and their self-set availability status. Use for 'who is free', 'who has nothing assigned', capacity and reminders.",
+        "Current workload of every team member, computed from live task assignments: open/active task counts, overdue, due in 7 days, and their self-set availability status. Use whenever the user asks 'list the members', 'who is free', 'who has nothing assigned', 'whose bucket is empty', capacity, team workload, or member assignments.",
       inputSchema: z.object({}),
       execute: async () => {
         const w = await loadWorkspace(ctx);
@@ -201,6 +201,7 @@ function buildTools(ctx: OpsContext, appUrl?: string) {
             return {
               id: m.id,
               name: m.name,
+              email: m.email ?? null,
               jobTitle: m.role,
               availabilityStatus: m.availability,
               hasAccount: !!m.userId,
@@ -244,16 +245,27 @@ function buildTools(ctx: OpsContext, appUrl?: string) {
         });
         return {
           total: matches.length,
-          members: matches.map((m) => ({
-            id: m.id,
-            name: m.name,
-            email: m.email ?? null,
-            jobTitle: m.role,
-            appRole: m.appRole ? ROLE_LABEL[m.appRole] : m.userId ? "Member" : "no account",
-            availability: m.availability,
-            hasAccount: !!m.userId,
-            isCurrentUser: m.userId === ctx.userId,
-          })),
+          members: matches.map((m) => {
+            const mine = w.tasks.filter((x) => x.assigneeId === m.id);
+            const open = mine.filter((x) => x.status !== "done");
+            const active = open.filter(
+              (x) => x.status === "in_progress" || x.status === "in_review",
+            );
+            return {
+              id: m.id,
+              name: m.name,
+              email: m.email ?? null,
+              jobTitle: m.role,
+              appRole: m.appRole ? ROLE_LABEL[m.appRole] : m.userId ? "Member" : "no account",
+              availability: m.availability,
+              hasAccount: !!m.userId,
+              isCurrentUser: m.userId === ctx.userId,
+              openTasks: open.length,
+              activeTasks: active.length,
+              overdue: open.filter(isOverdue).length,
+              hasNothingAssigned: open.length === 0,
+            };
+          }),
         };
       },
     }),
@@ -1004,7 +1016,7 @@ function buildTools(ctx: OpsContext, appUrl?: string) {
     }),
     navigate_to_view: tool({
       description:
-        "Switch or navigate the user's workspace screen/tab to the relevant section (e.g. 'tasks', 'projects', 'sales', 'calendar', 'timeline', 'reports', 'team', 'documents', 'notes', 'settings', 'beacon', or 'overview', or to a specific project). Call this tool whenever the user asks to see, open, switch to, view, or check tasks ('any task for me today', 'my tasks', 'tasks due today'), projects, CRM deals, calendar, timeline, team members, reports, settings, etc.",
+        "Switch or navigate the user's workspace screen/tab ONLY when the user explicitly requests to navigate, open, switch to, or view a section (e.g. 'open tasks', 'go to projects', 'view calendar'). Do NOT call this tool when the user is asking a data question (such as 'list the members', 'who is free', 'find tasks', 'whose bucket is empty') — for those, answer with data tools and write a complete markdown answer!",
       inputSchema: z.object({
         tab: z
           .enum([
@@ -1089,26 +1101,26 @@ ${w.projects.map((p) => `- ${p.id} — ${p.name}`).join("\n")}
 
 Sales CRM directory (${w.crm.available ? `${w.crm.companies.length} companies, ${w.crm.contacts.length} contacts, ${w.crm.deals.length} deals` : "not initialized yet"}):
 ${w.crm.companies
-  .slice(0, 25)
-  .map(
-    (c) =>
-      `- Company ${c.id} — ${c.name} (project ${c.projectId ?? "none"}, ${c.onboardingStatus})`,
-  )
-  .join("\n")}
+      .slice(0, 25)
+      .map(
+        (c) =>
+          `- Company ${c.id} — ${c.name} (project ${c.projectId ?? "none"}, ${c.onboardingStatus})`,
+      )
+      .join("\n")}
 ${w.crm.deals
-  .slice(0, 25)
-  .map(
-    (d) =>
-      `- Deal ${d.id} — ${d.title} (${d.stage}, ${d.value} ${d.currency}, company ${d.companyId ?? "none"}, project ${d.projectId ?? "none"})`,
-  )
-  .join("\n")}
+      .slice(0, 25)
+      .map(
+        (d) =>
+          `- Deal ${d.id} — ${d.title} (${d.stage}, ${d.value} ${d.currency}, company ${d.companyId ?? "none"}, project ${d.projectId ?? "none"})`,
+      )
+      .join("\n")}
 ${w.crm.contacts
-  .slice(0, 25)
-  .map(
-    (c) =>
-      `- Contact ${c.id} — ${c.name} (${c.designation || "contact"}, company ${c.companyId ?? "none"})`,
-  )
-  .join("\n")}
+      .slice(0, 25)
+      .map(
+        (c) =>
+          `- Contact ${c.id} — ${c.name} (${c.designation || "contact"}, company ${c.companyId ?? "none"})`,
+      )
+      .join("\n")}
 
 Rules:
 - Ground every factual statement in tool results from this turn. Never invent tasks, deals, companies, contacts, assignments, dates, workloads or availability. If data isn't in the workspace (hours, PTO), say it is not available rather than guessing.
@@ -1145,10 +1157,17 @@ Rules:
 - Only say something was saved when the tool returned saved: true. If it returned an error, tell the user plainly what failed and why.
 - After a save, confirm with the task title, assignee, project and exact due date.
 - For workload questions call get_team_workload and give useful reminders (e.g. "Arjun has no active tasks and may be available for new work").
+- CRITICAL: ALWAYS PROVIDE A HELPFUL, COMPLETE TEXT RESPONSE IN MARKDOWN!
+  * When the user asks "list the members", "list the members we have,,whose bucket is empty", "who is on the team", or asks about workload/tasks:
+    1. Call get_team_workload or search_members.
+    2. In your markdown text response, ALWAYS write out the complete list of team members! For each member, clearly list their Full Name, Job Title / Role, Email, and exact workload:
+       - If their bucket is empty (0 open tasks): explicitly write "🟢 Bucket is empty (0 active tasks — Available for work)".
+       - If they have tasks: write the number of active tasks and any overdue tasks.
+    3. NEVER return an empty text response or just call navigate_to_view without answering!
 - For summaries, risk flags and sprint reports use list_projects / search_tasks and cite numbers.
 - AUTOMATIC TAB / VIEW SWITCHING:
   * You can switch the user's workspace screen/tab to what they want to see using the navigate_to_view tool!
-  * Whenever the user asks to see, view, open, check, or switch to a specific tab or asks about content located in that tab (for example: "any task for me today", "show my tasks", "what are my tasks" -> tab: 'tasks'; "show deals / CRM / pipeline" -> tab: 'sales'; "show projects" or "open project X" -> tab: 'projects' with optional projectId; "open calendar" / "what's on my schedule" -> tab: 'calendar'; "show team / members" -> tab: 'team'; "reports / analytics" -> tab: 'reports'; "timeline / roadmap" -> tab: 'timeline'; "settings" -> tab: 'settings'; "documents" -> tab: 'documents'; "notes" -> tab: 'notes'), invoke navigate_to_view alongside your normal response and data tools!
+  * ONLY when the user explicitly asks to open, switch to, or go to a tab (for example: "open tasks tab", "switch to sales CRM", "go to calendar", "open documents"), invoke navigate_to_view. NEVER invoke navigate_to_view instead of answering a factual or listing question!
   * This allows the user's background screen to immediately display the relevant view while chatting with you.
 - Be concise. Use markdown lists and bold for key numbers. Refer to tasks by title, not id.`;
 }

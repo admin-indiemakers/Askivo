@@ -77,7 +77,7 @@ import { SUPPORTED_VOICE_LANGUAGES, useSpeechToText, useTextToSpeech } from "@/l
 import { cn } from "@/lib/utils";
 import mark from "@/assets/askivo-mark.png";
 
-const CHIPS = [
+export const CHIPS = [
   "What should I focus on today?",
   "Who has nothing assigned right now?",
   "Find overdue tasks",
@@ -85,6 +85,20 @@ const CHIPS = [
   "Generate a sprint report",
   "Create a project plan for launching our new mobile app in 6 weeks",
 ];
+
+export function getActiveChips(pathname?: string): string[] {
+  if (pathname && pathname.startsWith("/projects")) {
+    return [
+      "Why are projects marked At Risk?",
+      "Which projects are behind schedule?",
+      "Summarize overall project health",
+      "What should I focus on today?",
+      "Create a project plan",
+    ];
+  }
+  return CHIPS;
+}
+
 let handledPrompt = 0;
 
 export function AiMark({ className }: { className?: string }) {
@@ -395,18 +409,7 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
     Array<{ name: string; size: number; text: string }>
   >([]);
 
-  const activeChips = useMemo(() => {
-    if (pathname.startsWith("/projects")) {
-      return [
-        "Why are projects marked At Risk?",
-        "Which projects are behind schedule?",
-        "Summarize overall project health",
-        "What should I focus on today?",
-        "Create a project plan",
-      ];
-    }
-    return CHIPS;
-  }, [pathname]);
+  const activeChips = useMemo(() => getActiveChips(pathname), [pathname]);
 
   const handleDocumentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -469,10 +472,10 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
             projectId: ctxRef.current === "workspace" ? null : ctxRef.current,
             ...(userCfg?.apiKey
               ? {
-                  userApiKey: userCfg.apiKey,
-                  userModel: userCfg.model,
-                  userProvider: userCfg.provider,
-                }
+                userApiKey: userCfg.apiKey,
+                userModel: userCfg.model,
+                userProvider: userCfg.provider,
+              }
               : {}),
           };
         },
@@ -893,7 +896,7 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
                   className={cn(
                     "size-7 transition-all",
                     isListening &&
-                      "animate-pulse ring-2 ring-destructive ring-offset-1 bg-destructive text-destructive-foreground hover:bg-destructive",
+                    "animate-pulse ring-2 ring-destructive ring-offset-1 bg-destructive text-destructive-foreground hover:bg-destructive",
                   )}
                   title={
                     isListening ? "Listening... click to stop" : "Speak to Askivo AI (Voice mode)"

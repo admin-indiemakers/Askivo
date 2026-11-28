@@ -359,10 +359,15 @@ export function extractUnifiedResponseData(parts: UIMessage["parts"]): UnifiedRe
 
     if (part.state !== "output-available") continue;
 
-    // Handle array outputs (e.g., list_projects)
+    // Handle array outputs (e.g., list_projects, search_members)
     if (name === "list_projects" && Array.isArray(part.output)) {
       succeededTools.add(name);
       fallbackProjects = part.output as UnifiedResponseData["fallbackProjects"];
+      continue;
+    }
+    if ((name === "get_team_workload" || name === "search_members") && Array.isArray(part.output)) {
+      succeededTools.add(name);
+      fallbackMembers = part.output as UnifiedResponseData["fallbackMembers"];
       continue;
     }
 
@@ -451,9 +456,9 @@ export function extractUnifiedResponseData(parts: UIMessage["parts"]): UnifiedRe
       fallbackDeals = out.deals;
     } else if (
       (name === "get_team_workload" || name === "search_members") &&
-      Array.isArray((out as any).members)
+      (Array.isArray((out as any).members) || Array.isArray((out as any)?.result?.members))
     ) {
-      fallbackMembers = (out as any).members;
+      fallbackMembers = ((out as any).members || (out as any)?.result?.members) as UnifiedResponseData["fallbackMembers"];
     } else if (name === "navigate_to_view") {
       const rawOut = out as { tab?: string; projectId?: string | null; label?: string } | null;
       if (rawOut?.tab) {
@@ -778,7 +783,12 @@ export function AiUnifiedResponse({
 
   const shouldRenderProse = Boolean(data.displayText) && !data.suppressTextForStructuredMember;
   const hasVisibleContent =
-    shouldRenderProse || hasSavedItems || hasProposals || hasErrors || hasFallbackRead;
+    shouldRenderProse ||
+    hasSavedItems ||
+    hasProposals ||
+    hasErrors ||
+    hasFallbackRead ||
+    Boolean(data.navigationAction);
 
   const showToolbar = !isStreaming && (Boolean(data.copyText) || Boolean(onFeedback) || Boolean(onRetry));
   const isSpeakingThis = currentSpeakingId === messageId;
@@ -1007,6 +1017,11 @@ export function AiUnifiedResponse({
               {data.fallbackTaskIds.length > 0 && <TaskRows ids={data.fallbackTaskIds} />}
               {data.fallbackDeals.length > 0 && <CrmDealsMini deals={data.fallbackDeals} />}
             </div>
+          )}
+          {data.navigationAction && !shouldRenderProse && (
+            <p className="text-xs text-muted-foreground py-0.5">
+              Navigated to the {data.navigationAction.label || data.navigationAction.tab} view.
+            </p>
           )}
           {!hasVisibleContent && !isStreaming && (
             <p className="text-xs text-muted-foreground italic py-1">
