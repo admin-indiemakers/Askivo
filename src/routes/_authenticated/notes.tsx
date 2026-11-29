@@ -7,6 +7,7 @@ import {
   Bold,
   Check,
   CheckSquare,
+  ChevronLeft,
   Code,
   Columns2,
   Eye,
@@ -219,6 +220,7 @@ export function NotesPage({
   const [tagFilter, setTagFilter] = useState<string>("all");
   const [projectFilter, setProjectFilter] = useState<string>("all");
   const [selectedId, setSelectedId] = useState<string | null>(initialNoteId ?? null);
+  const [mobileEditing, setMobileEditing] = useState<boolean>(Boolean(initialNoteId));
 
   // Draft state synced to selected note
   const [draftTitle, setDraftTitle] = useState("");
@@ -240,6 +242,7 @@ export function NotesPage({
   useEffect(() => {
     if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
     setSelectedId(initialNoteId ?? null);
+    setMobileEditing(Boolean(initialNoteId));
     setSearch("");
     setFolderFilter("all");
     setTagFilter("all");
@@ -263,6 +266,7 @@ export function NotesPage({
       if (created) {
         if (scope === "archived") setScope("active");
         setSelectedId(created.id);
+        setMobileEditing(true);
         setEditorView("split");
         toast.success("Created new private note.");
       }
@@ -473,7 +477,10 @@ export function NotesPage({
     const ok = await deleteNote(targetId);
     if (ok) {
       toast.success("Note deleted.");
-      if (selectedId === targetId) setSelectedId(null);
+      if (selectedId === targetId) {
+        setSelectedId(null);
+        setMobileEditing(false);
+      }
     }
   };
 
@@ -487,7 +494,7 @@ export function NotesPage({
   const activeColor = noteColorMeta(draftColor);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-24 sm:pb-16">
       {/* Header */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
@@ -508,7 +515,7 @@ export function NotesPage({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2 w-full sm:w-auto">
           <div className="hidden items-center gap-1.5 rounded-full border border-[#E9E4DC] bg-white px-3 py-1.5 text-xs text-[#6B7280] shadow-2xs sm:flex">
             {me && <MemberAvatar member={me} size="xs" />}
             <span className="font-semibold text-[#171717]">{counts.active}</span>
@@ -520,7 +527,7 @@ export function NotesPage({
 
           <Popover>
             <PopoverTrigger asChild>
-              <Button variant="outline" size="sm" className="h-9 gap-1.5 rounded-full border-[#E9E4DC] bg-white text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#FAF6EE]">
+              <Button variant="outline" size="sm" className="h-9 flex-1 sm:flex-initial gap-1.5 rounded-full border-[#E9E4DC] bg-white text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#FAF6EE] justify-center">
                 <Sparkles className="size-3.5 text-[#008080]" />
                 Templates
               </Button>
@@ -546,7 +553,7 @@ export function NotesPage({
           <Button
             onClick={() => void handleCreateNote("blank")}
             disabled={state.notesSetupRequired}
-            className="h-9 gap-1.5 rounded-full bg-[#008080] px-4 text-xs font-medium text-white shadow-2xs hover:bg-[#006666]"
+            className="h-9 flex-1 sm:flex-initial gap-1.5 rounded-full bg-[#008080] px-4 text-xs font-medium text-white shadow-2xs hover:bg-[#006666] justify-center"
           >
             <Plus className="size-4" />
             New Note
@@ -559,7 +566,12 @@ export function NotesPage({
       {/* Main Split Workspace */}
       <div className="grid min-h-[620px] grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Left Pane: Search, Filters & Note Cards */}
-        <section className="flex flex-col rounded-[20px] border border-[#E9E4DC] bg-gradient-to-br from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-3.5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] lg:col-span-4 xl:col-span-4">
+        <section
+          className={cn(
+            "flex flex-col rounded-[20px] border border-[#E9E4DC] bg-gradient-to-br from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-3.5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] lg:col-span-4 xl:col-span-4",
+            mobileEditing && "hidden lg:flex",
+          )}
+        >
           <div className="space-y-2.5">
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -687,11 +699,15 @@ export function NotesPage({
                     key={note.id}
                     role="button"
                     tabIndex={0}
-                    onClick={() => setSelectedId(note.id)}
+                    onClick={() => {
+                      setSelectedId(note.id);
+                      setMobileEditing(true);
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
                         setSelectedId(note.id);
+                        setMobileEditing(true);
                       }
                     }}
                     className={cn(
@@ -764,6 +780,7 @@ export function NotesPage({
         <section
           className={cn(
             "flex flex-col rounded-[20px] border border-[#E9E4DC] shadow-[0_3px_12px_rgba(0,0,0,0.04)] lg:col-span-8 xl:col-span-8 overflow-hidden",
+            !mobileEditing && "hidden lg:flex",
             activeNote ? cn(activeColor.tint, activeColor.border) : "bg-white",
           )}
         >
@@ -806,7 +823,19 @@ export function NotesPage({
           ) : (
             <>
               {/* Editor Top Bar */}
-              <div className="flex flex-col gap-3 border-b border-[#E6E2D8]/80 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-col gap-2.5 border-b border-[#E6E2D8]/80 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-2 lg:hidden pb-1 border-b border-[#E6E2D8]/60 mb-0.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setMobileEditing(false)}
+                    className="h-8 -ml-2 text-xs font-semibold text-[#008080] hover:bg-[#FAF6EE] gap-1 px-2"
+                  >
+                    <ChevronLeft className="size-4" />
+                    <span>All Notes</span>
+                  </Button>
+                </div>
                 <div className="min-w-0 flex-1">
                   <Input
                     value={draftTitle}

@@ -34,9 +34,9 @@ import { Bar, Empty, Panel } from "@/components/nexus/bits";
 import {
   CompanyAvatar,
   CompanyStatusPill,
-  CrmKpiCard,
   CrmPagination,
 } from "@/components/nexus/crm-bits";
+import { useWorkspaceSettings } from "@/lib/workspace-settings-hook";
 import {
   CompanyDetailSheet,
   CompanyDialog,
@@ -60,6 +60,15 @@ export function SalesCompaniesPage() {
   const { state } = useStore();
   const { deleteCrmCompany } = useActions();
   const { projectId, range } = useSalesCrmFilters();
+  const { settings } = useWorkspaceSettings();
+  const customCardBg =
+    settings.branding.cardBackgroundColor && settings.branding.cardBackgroundColor !== "#FFFFFF"
+      ? settings.branding.cardBackgroundColor
+      : "";
+  const customCardBorder =
+    settings.branding.cardBorderColor && settings.branding.cardBorderColor !== "#E9E4DC"
+      ? settings.branding.cardBorderColor
+      : "";
 
   const [q, setQ] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -128,18 +137,24 @@ export function SalesCompaniesPage() {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <CrmKpiCard label="Total Companies" value={kpis.totalCompanies} />
-        <CrmKpiCard
-          label="Onboarded"
-          value={kpis.onboarded}
-          badge={kpis.totalCompanies ? `${kpis.conversion}%` : undefined}
-        />
-        <CrmKpiCard label="In Pipeline" value={kpis.inPipeline} />
-        <CrmKpiCard label="Conversion" value={`${kpis.conversion}%`} />
+      <div className="flex flex-wrap items-center gap-2 text-xs text-[#6B7280] px-1">
+        <span className="font-semibold text-[#171717]">{kpis.totalCompanies}</span> companies
+        <span>·</span>
+        <span className="font-semibold text-emerald-700">{kpis.onboarded}</span> onboarded
+        <span>·</span>
+        <span className="font-semibold text-[#171717]">{kpis.inPipeline}</span> in pipeline ({kpis.conversion}% conversion)
       </div>
 
-      <Panel className="overflow-hidden border-[#E9E4DC] bg-gradient-to-br from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-0 shadow-[0_3px_12px_rgba(0,0,0,0.04)]">
+      <Panel
+        className={cn(
+          "overflow-hidden border-[#E9E4DC] p-0 shadow-[0_3px_12px_rgba(0,0,0,0.04)] transition-colors",
+          !customCardBg && "bg-gradient-to-br from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7]",
+        )}
+        style={{
+          background: customCardBg || undefined,
+          borderColor: customCardBorder || undefined,
+        }}
+      >
         <div className="flex flex-wrap items-center gap-2 border-b border-[#E9E4DC] px-4 py-3">
           <div className="relative min-w-52 flex-1">
             <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />

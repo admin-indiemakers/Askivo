@@ -12,8 +12,11 @@ export function Kanban({ tasks, projectId }: { tasks: Task[]; projectId?: string
   const [over, setOver] = useState<Status | null>(null);
 
   return (
-    <div className="overflow-x-auto overscroll-contain pb-4 pt-1 no-scrollbar">
-      <div className="grid grid-cols-5 gap-2 xl:gap-2.5 min-w-[720px] md:min-w-0 w-full">
+    <div
+      className="overflow-x-auto md:overflow-visible pb-4 pt-1 no-scrollbar touch-pan-y"
+      style={{ touchAction: "pan-y pan-x" }}
+    >
+      <div className="flex md:grid md:grid-cols-5 gap-2.5 xl:gap-3 w-full snap-x snap-mandatory md:snap-none">
         {STATUSES.map((col) => {
           const items = tasks.filter((t) => t.status === col.id);
           return (
@@ -33,7 +36,7 @@ export function Kanban({ tasks, projectId }: { tasks: Task[]; projectId?: string
                   updateTask(id, { status: col.id }, `moved to ${col.label}:`);
               }}
               className={cn(
-                "flex min-w-0 flex-col rounded-[18px] border border-[#E9E4DC] bg-gradient-to-br from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-2 sm:p-2.5 shadow-[0_2px_8px_rgba(0,0,0,0.02)] transition-all",
+                "flex min-w-0 flex-col rounded-[20px] border border-[#E9E4DC] bg-gradient-to-br from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-2.5 sm:p-3 shadow-[0_2px_8px_rgba(0,0,0,0.02)] transition-all shrink-0 w-[82vw] max-w-[320px] md:w-auto md:max-w-none snap-start",
                 over === col.id && "ring-2 ring-[#008080] shadow-md",
               )}
             >

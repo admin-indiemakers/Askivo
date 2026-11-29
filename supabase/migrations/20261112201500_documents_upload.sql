@@ -41,11 +41,17 @@ create policy "Team can update docs" on public.docs
   using (true)
   with check (true);
 
+-- Helper function: is_admin (if not already defined)
+create or replace function public.is_admin(_user_id uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.user_roles where user_id = _user_id and role = 'admin')
+$$;
+
 drop policy if exists "Admins or authors can delete docs" on public.docs;
 create policy "Admins or authors can delete docs" on public.docs
   for delete to authenticated
   using (
-    public.is_admin(auth.uid())
+    public.has_role(auth.uid(), 'admin')
     or author_id = public.current_member_id()
     or author_id is null
   );

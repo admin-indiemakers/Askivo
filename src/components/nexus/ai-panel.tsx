@@ -251,94 +251,104 @@ export function AiPanel({
       className={cn("flex h-full flex-col bg-card", className)}
       aria-label="Askivo AI assistant"
     >
-      <header className="flex items-center gap-2 border-b px-4 py-3">
-        <AiMark />
+      <header className="flex items-center gap-2 border-b border-[#E9E4DC] px-3.5 sm:px-4 py-2.5 sm:py-3 bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] shrink-0">
+        <AiMark className="size-7.5 rounded-lg shrink-0 shadow-2xs" />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold leading-tight">Askivo AI</p>
-          <p className="truncate text-[11px] text-muted-foreground">{title}</p>
+          <p className="text-sm font-bold tracking-tight text-[#171717] leading-tight">Askivo AI</p>
+          <p className="truncate text-[11px] text-[#6B7280] font-medium">{title}</p>
         </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-7"
-          aria-label="New conversation"
-          onClick={() => void newThread()}
-        >
-          <Plus className="size-4" />
-        </Button>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-7"
-              aria-label="Conversation history"
-            >
-              <History className="size-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-64">
-            <DropdownMenuLabel>Conversations</DropdownMenuLabel>
-            {(threads.data ?? []).map((t) => (
-              <div
-                key={t.id}
-                className={cn("flex items-center rounded-sm", t.id === activeId && "bg-muted")}
-              >
-                <DropdownMenuItem className="min-w-0 flex-1" onClick={() => open(t.id)}>
-                  <span className="truncate">{t.title}</span>
-                </DropdownMenuItem>
-                <button
-                  aria-label={`Delete ${t.title}`}
-                  className="p-1.5 text-muted-foreground hover:text-destructive"
-                  onClick={async () => {
-                    await remove({ data: { id: t.id } });
-                    await qc.invalidateQueries({ queryKey: ["ai-threads"] });
-                    if (t.id === activeId) {
-                      ui.setActiveAiThreadId(null);
-                      if (routeThreadId) void navigate({ to: "/ai" });
-                    }
-                  }}
-                >
-                  <Trash2 className="size-3.5" />
-                </button>
-              </div>
-            ))}
-            {activeId && !routeThreadId && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem asChild>
-                  <Link to="/ai/$threadId" params={{ threadId: activeId }}>
-                    <Expand className="size-3.5" />
-                    Open full page
-                  </Link>
-                </DropdownMenuItem>
-              </>
-            )}
-            <DropdownMenuSeparator />
-            <div className="flex items-center justify-between px-2.5 py-1.5 text-xs select-none">
-              <span className="flex items-center gap-2 font-medium text-foreground">
-                <Compass className="size-3.5 text-primary" />
-                Auto-switch tabs
-              </span>
-              <Switch
-                checked={autoNavigate}
-                onCheckedChange={setAutoNavigate}
-                className="scale-75"
-              />
-            </div>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        {onClose && (
+        <div className="flex items-center gap-1 shrink-0">
           <Button
             variant="ghost"
             size="icon"
-            className="size-7 text-muted-foreground hover:text-foreground"
-            aria-label="Close assistant"
-            onClick={onClose}
+            className="size-8.5 rounded-xl text-[#6B7280] hover:text-[#171717] hover:bg-[#EFECE5] active:scale-95 transition-all cursor-pointer"
+            aria-label="New conversation"
+            title="New conversation"
+            onClick={() => void newThread()}
           >
-            <X className="size-4" />
+            <Plus className="size-4.5 stroke-[2.2]" />
           </Button>
-        )}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-8.5 rounded-xl text-[#6B7280] hover:text-[#171717] hover:bg-[#EFECE5] active:scale-95 transition-all cursor-pointer"
+                aria-label="Conversation history"
+                title="Conversation history"
+              >
+                <History className="size-4.5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-68 bg-[#FAF8F5] border border-[#E8E3D8] shadow-lg rounded-xl p-1 z-50">
+              <DropdownMenuLabel className="text-xs font-semibold text-[#171717] px-2.5 py-1.5">Conversations</DropdownMenuLabel>
+              <div className="max-h-64 overflow-y-auto space-y-0.5">
+                {(threads.data ?? []).map((t) => (
+                  <div
+                    key={t.id}
+                    className={cn(
+                      "flex items-center rounded-lg px-2 py-1.5 text-xs transition-colors",
+                      t.id === activeId ? "bg-white font-semibold text-[#171717] shadow-2xs border border-[#E9E4DC]" : "text-[#555555] hover:bg-[#F2EFE9] hover:text-[#111111]",
+                    )}
+                  >
+                    <DropdownMenuItem className="min-w-0 flex-1 cursor-pointer p-0 hover:bg-transparent focus:bg-transparent" onClick={() => open(t.id)}>
+                      <span className="truncate">{t.title}</span>
+                    </DropdownMenuItem>
+                    <button
+                      aria-label={`Delete ${t.title}`}
+                      className="p-1 text-[#888888] hover:text-red-600 rounded transition-colors cursor-pointer shrink-0 ml-1"
+                      onClick={async () => {
+                        await remove({ data: { id: t.id } });
+                        await qc.invalidateQueries({ queryKey: ["ai-threads"] });
+                        if (t.id === activeId) {
+                          ui.setActiveAiThreadId(null);
+                          if (routeThreadId) void navigate({ to: "/ai" });
+                        }
+                      }}
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              {activeId && !routeThreadId && (
+                <>
+                  <DropdownMenuSeparator className="bg-[#E8E3D8]" />
+                  <DropdownMenuItem asChild className="cursor-pointer text-xs rounded-lg hover:bg-[#F2EFE9]">
+                    <Link to="/ai/$threadId" params={{ threadId: activeId }} className="flex items-center gap-2">
+                      <Expand className="size-3.5" />
+                      Open full page
+                    </Link>
+                  </DropdownMenuItem>
+                </>
+              )}
+              <DropdownMenuSeparator className="bg-[#E8E3D8]" />
+              <div className="flex items-center justify-between px-2.5 py-1.5 text-xs select-none">
+                <span className="flex items-center gap-2 font-medium text-[#171717]">
+                  <Compass className="size-3.5 text-[#008080]" />
+                  Auto-switch tabs
+                </span>
+                <Switch
+                  checked={autoNavigate}
+                  onCheckedChange={setAutoNavigate}
+                  className="scale-75"
+                />
+              </div>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {onClose && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-8.5 rounded-xl text-[#6B7280] hover:text-[#171717] hover:bg-[#EFECE5] active:scale-95 transition-all cursor-pointer"
+              aria-label="Close AI Assistant"
+              title="Close AI Assistant"
+              onClick={onClose}
+            >
+              <X className="size-4.5 stroke-[2.2]" />
+            </Button>
+          )}
+        </div>
       </header>
       {activeId ? (
         <ThreadLoader key={activeId} threadId={activeId} />
@@ -412,9 +422,7 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
 
   const activeChips = useMemo(() => getActiveChips(pathname), [pathname]);
 
-  const handleDocumentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const processAttachedFile = async (file: File) => {
     setIsExtractingDoc(true);
     const toastId = toast.loading(`Processing "${file.name}"...`);
     try {
@@ -434,8 +442,10 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
               upsert: true,
             });
           if (!uploadErr) {
-            const { data } = supabase.storage.from("workspace-docs").getPublicUrl(storagePath);
-            imageUrl = data?.publicUrl || "";
+            const { data: signedData } = await supabase.storage
+              .from("workspace-docs")
+              .createSignedUrl(storagePath, 60 * 60 * 24 * 30);
+            imageUrl = signedData?.signedUrl || "";
           }
         } catch {
           // fallback to data url
@@ -489,7 +499,43 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
       toast.error(`Error reading "${file.name}": ${(err as Error)?.message || "Failed to parse file"}`, { id: toastId });
     } finally {
       setIsExtractingDoc(false);
-      if (e.target) e.target.value = "";
+    }
+  };
+
+  const handleDocumentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await processAttachedFile(file);
+    if (e.target) e.target.value = "";
+  };
+
+  const handlePaste = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = Array.from(e.clipboardData?.items ?? []);
+    const pastedImages = items
+      .filter((item) => item.type.startsWith("image/"))
+      .map((item) => item.getAsFile())
+      .filter((f): f is File => Boolean(f));
+
+    if (pastedImages.length > 0) {
+      e.preventDefault();
+      for (const img of pastedImages) {
+        const namedFile =
+          img.name && img.name !== "image.png"
+            ? img
+            : new File([img], `pasted-screenshot-${Date.now()}.png`, {
+                type: img.type || "image/png",
+              });
+        await processAttachedFile(namedFile);
+      }
+      return;
+    }
+
+    const pastedFiles = Array.from(e.clipboardData?.files ?? []);
+    if (pastedFiles.length > 0) {
+      e.preventDefault();
+      for (const f of pastedFiles) {
+        await processAttachedFile(f);
+      }
     }
   };
 
@@ -822,6 +868,14 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
 
           <PromptInput
             onSubmit={(msg) => send(msg.text)}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              const files = Array.from(e.dataTransfer?.files ?? []);
+              if (files.length > 0) {
+                e.preventDefault();
+                for (const f of files) void processAttachedFile(f);
+              }
+            }}
             className="rounded-2xl border border-[#DDD7CB] dark:border-border/80 bg-white dark:bg-card shadow-sm hover:border-[#C5BEB3] transition-all focus-within:border-[#B5ADA0] focus-within:ring-0 focus-within:ring-offset-0 [&_[data-slot=input-group]]:border-0 [&_[data-slot=input-group]]:shadow-none [&_[data-slot=input-group]]:ring-0 [&_[data-slot=input-group]]:focus-visible:ring-0 [&_[data-slot=input-group]]:has-[[data-slot=input-group-control]:focus-visible]:ring-0 overflow-hidden"
           >
             {/* Attached Document Chips */}
@@ -832,14 +886,22 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
                     key={idx}
                     className="inline-flex items-center gap-2 rounded-lg border border-border/60 bg-muted/40 px-2 py-1 text-xs text-foreground shadow-2xs"
                   >
-                    <div
-                      className={cn(
-                        "flex size-4.5 items-center justify-center rounded shrink-0",
-                        doc.isImage ? "bg-teal-100 text-teal-700" : "bg-red-100 text-red-700",
-                      )}
-                    >
-                      {doc.isImage ? <ImageIcon className="size-3" /> : <FileText className="size-3" />}
-                    </div>
+                    {doc.isImage && doc.text ? (
+                      <img
+                        src={doc.text}
+                        alt={doc.name}
+                        className="size-6 rounded object-cover shrink-0 border border-border/50"
+                      />
+                    ) : (
+                      <div
+                        className={cn(
+                          "flex size-4.5 items-center justify-center rounded shrink-0",
+                          doc.isImage ? "bg-teal-100 text-teal-700" : "bg-red-100 text-red-700",
+                        )}
+                      >
+                        {doc.isImage ? <ImageIcon className="size-3" /> : <FileText className="size-3" />}
+                      </div>
+                    )}
                     <div className="flex flex-col min-w-0 max-w-[180px]">
                       <span className="truncate font-medium text-[11px] leading-tight">{doc.name}</span>
                       <span className="text-[9px] text-muted-foreground leading-tight">
@@ -863,14 +925,15 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
               ref={ta}
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask, or say “Rahul, handle the API integration by Friday”…"
+              onPaste={(e) => void handlePaste(e)}
+              placeholder="Ask, paste a screenshot (Ctrl+V), or say “Rahul, handle the API integration by Friday”…"
               aria-label="Message Askivo AI"
               className="min-h-10 text-xs sm:text-sm py-2 px-3"
             />
-            <PromptInputFooter className="justify-between px-2.5 pb-2 pt-0.5">
+            <PromptInputFooter className="justify-between px-2.5 pb-2 pt-0.5 min-w-0">
               <Select value={ctx} onValueChange={setCtx}>
                 <SelectTrigger
-                  className="h-7 w-auto max-w-36 gap-1 border-0 bg-muted/60 hover:bg-muted px-2 text-[11px] shadow-none cursor-pointer"
+                  className="h-7 w-auto max-w-[110px] xs:max-w-32 sm:max-w-36 gap-1 border-0 bg-muted/60 hover:bg-muted px-2 text-[11px] shadow-none cursor-pointer truncate"
                   aria-label="Context"
                 >
                   <SelectValue />

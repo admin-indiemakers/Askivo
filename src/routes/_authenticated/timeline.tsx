@@ -32,6 +32,7 @@ import {
 import { cn } from "@/lib/utils";
 import { MemberAvatar, PriorityPill, StatusPill } from "@/components/nexus/bits";
 import { memberById, projectById } from "@/lib/selectors";
+import { useWorkspaceSettings } from "@/lib/workspace-settings-hook";
 
 export const Route = createFileRoute("/_authenticated/timeline")({
   head: pageHead(
@@ -46,6 +47,8 @@ type TimelineTab = "gantt" | "milestones" | "schedule";
 function TimelinePage() {
   const { state, ui } = useStore();
   const actions = useActions();
+  const { settings } = useWorkspaceSettings();
+  const bannerBg = settings.branding.bannerBackgroundColor || "";
   const [proj, setProj] = useState<string>(state.projects[0]?.id ?? "all");
   const [activeTab, setActiveTab] = useState<TimelineTab>("gantt");
   const [taskSearch, setTaskSearch] = useState("");
@@ -97,28 +100,28 @@ function TimelinePage() {
   };
 
   return (
-    <div className="timeline-root space-y-4 pb-8">
+    <div className="timeline-root space-y-3.5 sm:space-y-4 pb-24 sm:pb-16">
       {/* 1. Header Section */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-1">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4 pb-1">
         <div>
           <div className="inline-flex items-center gap-2 rounded-full border border-[#E9E4DC] bg-[#FFFFFF] px-3 py-1 text-xs font-medium text-[#6B7280] shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
             <span className="size-2 rounded-full bg-[#008080]" />
             Timeline Workspace
           </div>
-          <h1 className="mt-2 text-2xl sm:text-3xl font-extrabold tracking-tight text-[#171717]">
+          <h1 className="mt-1.5 text-2xl sm:text-3xl font-extrabold tracking-tight text-[#171717]">
             Timeline
           </h1>
-          <p className="mt-1 text-xs sm:text-sm text-[#6B7280]">
+          <p className="mt-0.5 text-xs sm:text-sm text-[#6B7280]">
             Track task dependencies, milestones, and project progress across time.
           </p>
         </div>
 
         {/* Action Controls */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
           {/* Project Switcher */}
           <Select value={proj} onValueChange={setProj}>
             <SelectTrigger
-              className="h-9 w-48 sm:w-56 rounded-full border-[#E9E4DC] bg-[#FFFFFF] text-xs font-semibold text-[#171717] shadow-2xs hover:bg-[#FAF6EE] cursor-pointer"
+              className="h-9 w-full sm:w-52 md:w-56 rounded-full border-[#E9E4DC] bg-[#FFFFFF] text-xs font-semibold text-[#171717] shadow-2xs hover:bg-[#FAF6EE] cursor-pointer"
               aria-label="Project scope"
             >
               <SelectValue placeholder="Select project" />
@@ -135,37 +138,41 @@ function TimelinePage() {
             </SelectContent>
           </Select>
 
-          {/* Ask AI button */}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => ui.askAI("Analyze our project timeline and flag any bottlenecks or dependencies.")}
-            className="h-9 rounded-full border-[#E9E4DC] bg-[#FFFFFF] hover:bg-[#FAF6EE] text-xs font-semibold text-[#171717] shadow-2xs gap-1.5 px-3.5 cursor-pointer"
-          >
-            <Bot className="size-3.5 text-[#008080]" />
-            Ask AI
-          </Button>
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto">
+            {/* Ask AI button */}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => ui.askAI("Analyze our project timeline and flag any bottlenecks or dependencies.")}
+              className="h-9 rounded-full border-[#E9E4DC] bg-[#FFFFFF] hover:bg-[#FAF6EE] text-xs font-semibold text-[#171717] shadow-2xs gap-1.5 px-3.5 cursor-pointer justify-center"
+            >
+              <Bot className="size-3.5 text-[#008080]" />
+              Ask AI
+            </Button>
 
-          {/* New Task button */}
-          <Button
-            size="sm"
-            onClick={() => ui.setCreateTaskOpen(proj !== "all" ? { projectId: proj } : {})}
-            className="h-9 rounded-full bg-[#008080] hover:bg-[#007070] text-white shadow-xs text-xs font-semibold gap-1.5 px-4 cursor-pointer"
-          >
-            <Plus className="size-3.5 stroke-[2.5]" />
-            New task
-          </Button>
+            {/* New Task button */}
+            <Button
+              size="sm"
+              onClick={() => ui.setCreateTaskOpen(proj !== "all" ? { projectId: proj } : {})}
+              className="h-9 rounded-full bg-[#008080] hover:bg-[#007070] text-white shadow-xs text-xs font-semibold gap-1.5 px-4 cursor-pointer justify-center"
+            >
+              <Plus className="size-3.5 stroke-[2.5]" />
+              New task
+            </Button>
+          </div>
         </div>
       </div>
 
       {/* 2. Integrated Timeline Overview Card (Signature Askivo gradient banner) */}
       <div
         className={cn(
-          "timeline-overview-card relative overflow-hidden rounded-[20px] border border-[#E9E4DC] bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] min-h-[120px] justify-between gap-4",
+          "timeline-overview-card relative overflow-hidden rounded-[20px] border border-[#E9E4DC] p-4 sm:p-5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] min-h-[120px] justify-between gap-4",
+          !bannerBg && "bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7]",
           ui.aiOpen
-            ? "flex flex-col xl:flex-row xl:items-center"
+            ? "flex flex-col 2xl:flex-row 2xl:items-center"
             : "flex flex-col lg:flex-row lg:items-center",
         )}
+        style={bannerBg ? { background: bannerBg } : undefined}
       >
         {/* Subtle decorative background waves */}
         <svg
@@ -195,11 +202,11 @@ function TimelinePage() {
         </svg>
 
         {/* Left: Heading, Icon, Description */}
-        <div className="relative z-10 flex items-center gap-3.5 shrink-0">
+        <div className="relative z-10 flex items-center gap-3.5 min-w-0">
           <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-[#F7EFE2] text-[#8C6D3F] shadow-2xs">
             <GanttChart className="size-5" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h2 className="text-base font-bold text-[#171717] tracking-tight">
               Timeline Overview
             </h2>
@@ -214,91 +221,96 @@ function TimelinePage() {
           className={cn(
             "timeline-metrics-grid relative z-10 items-center flex-1",
             ui.aiOpen
-              ? "grid grid-cols-2 sm:grid-cols-5 gap-3 sm:gap-4 md:gap-5 w-full xl:max-w-3xl"
-              : "grid grid-cols-2 sm:grid-cols-5 gap-3 sm:gap-4 md:gap-6 max-w-3xl",
+              ? "grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-5 gap-2.5 w-full 2xl:max-w-3xl"
+              : "grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-3 md:gap-5 max-w-3xl",
           )}
         >
           {/* Total Tasks */}
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 border-l border-[#E9E4DC]/80 pl-3 sm:pl-4">
-            <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-[#F7EFE2] text-[#8C6D3F]">
-              <Layers className="size-4" />
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 rounded-xl bg-white/60 sm:bg-transparent border border-[#E9E4DC]/60 sm:border-none sm:border-l sm:border-[#E9E4DC]/80 p-2 sm:p-0 sm:pl-3 md:pl-4">
+            <div className="flex size-7 sm:size-8 shrink-0 items-center justify-center rounded-xl bg-[#F7EFE2] text-[#8C6D3F]">
+              <Layers className="size-3.5 sm:size-4" />
             </div>
             <div className="min-w-0">
-              <p className="text-xl sm:text-2xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
+              <p className="text-lg sm:text-2xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
                 {totalTasks}
               </p>
-              <p className="text-[11px] sm:text-xs text-[#6B7280] font-medium mt-1 whitespace-nowrap">
+              <p className="text-[10px] sm:text-xs text-[#6B7280] font-medium mt-0.5 sm:mt-1 whitespace-nowrap">
                 Total Tasks
               </p>
             </div>
           </div>
 
           {/* Completed */}
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 border-l border-[#E9E4DC]/80 pl-3 sm:pl-4">
-            <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-[#EAF5EE] text-[#1E7E4E]">
-              <CheckCircle2 className="size-4" />
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 rounded-xl bg-white/60 sm:bg-transparent border border-[#E9E4DC]/60 sm:border-none sm:border-l sm:border-[#E9E4DC]/80 p-2 sm:p-0 sm:pl-3 md:pl-4">
+            <div className="flex size-7 sm:size-8 shrink-0 items-center justify-center rounded-xl bg-[#EAF5EE] text-[#1E7E4E]">
+              <CheckCircle2 className="size-3.5 sm:size-4" />
             </div>
             <div className="min-w-0">
-              <p className="text-xl sm:text-2xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
+              <p className="text-lg sm:text-2xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
                 {completedTasks}
               </p>
-              <p className="text-[11px] sm:text-xs text-[#6B7280] font-medium mt-1 whitespace-nowrap">
+              <p className="text-[10px] sm:text-xs text-[#6B7280] font-medium mt-0.5 sm:mt-1 whitespace-nowrap">
                 Completed
               </p>
             </div>
           </div>
 
           {/* In Progress */}
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 border-l border-[#E9E4DC]/80 pl-3 sm:pl-4">
-            <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-[#E6F4F4] text-[#008080]">
-              <Clock className="size-4" />
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 rounded-xl bg-white/60 sm:bg-transparent border border-[#E9E4DC]/60 sm:border-none sm:border-l sm:border-[#E9E4DC]/80 p-2 sm:p-0 sm:pl-3 md:pl-4">
+            <div className="flex size-7 sm:size-8 shrink-0 items-center justify-center rounded-xl bg-[#E6F4F4] text-[#008080]">
+              <Clock className="size-3.5 sm:size-4" />
             </div>
             <div className="min-w-0">
-              <p className="text-xl sm:text-2xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
+              <p className="text-lg sm:text-2xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
                 {inProgressTasks}
               </p>
-              <p className="text-[11px] sm:text-xs text-[#6B7280] font-medium mt-1 whitespace-nowrap">
+              <p className="text-[10px] sm:text-xs text-[#6B7280] font-medium mt-0.5 sm:mt-1 whitespace-nowrap">
                 In Progress
               </p>
             </div>
           </div>
 
           {/* Not Started */}
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 border-l border-[#E9E4DC]/80 pl-3 sm:pl-4">
-            <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-[#F3EFEA] text-[#78716C]">
-              <Pause className="size-4" />
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 rounded-xl bg-white/60 sm:bg-transparent border border-[#E9E4DC]/60 sm:border-none sm:border-l sm:border-[#E9E4DC]/80 p-2 sm:p-0 sm:pl-3 md:pl-4">
+            <div className="flex size-7 sm:size-8 shrink-0 items-center justify-center rounded-xl bg-[#F3EFEA] text-[#78716C]">
+              <Pause className="size-3.5 sm:size-4" />
             </div>
             <div className="min-w-0">
-              <p className="text-xl sm:text-2xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
+              <p className="text-lg sm:text-2xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
                 {notStartedTasks}
               </p>
-              <p className="text-[11px] sm:text-xs text-[#6B7280] font-medium mt-1 whitespace-nowrap">
+              <p className="text-[10px] sm:text-xs text-[#6B7280] font-medium mt-0.5 sm:mt-1 whitespace-nowrap">
                 Not Started
               </p>
             </div>
           </div>
 
-          {/* Milestones */}
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 border-l border-[#E9E4DC]/80 pl-3 sm:pl-4 col-span-2 sm:col-span-1">
-            <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-[#FEF3C7] text-[#B45309]">
-              <Sparkles className="size-4" />
+          {/* Milestones (Full width on mobile with status badge) */}
+          <div className="flex items-center justify-between sm:justify-start gap-2.5 sm:gap-3 min-w-0 rounded-xl bg-white/60 sm:bg-transparent border border-[#E9E4DC]/60 sm:border-none sm:border-l sm:border-[#E9E4DC]/80 p-2 sm:p-0 sm:pl-3 md:pl-4 col-span-2 sm:col-span-1">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+              <div className="flex size-7 sm:size-8 shrink-0 items-center justify-center rounded-xl bg-[#FEF3C7] text-[#B45309]">
+                <Sparkles className="size-3.5 sm:size-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-lg sm:text-2xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
+                  {milestoneCount}
+                </p>
+                <p className="text-[10px] sm:text-xs text-[#6B7280] font-medium mt-0.5 sm:mt-1 whitespace-nowrap">
+                  Milestones
+                </p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <p className="text-xl sm:text-2xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
-                {milestoneCount}
-              </p>
-              <p className="text-[11px] sm:text-xs text-[#6B7280] font-medium mt-1 whitespace-nowrap">
-                Milestones
-              </p>
-            </div>
+            <span className="sm:hidden text-[10px] font-semibold text-[#008080] bg-teal-50 px-2 py-0.5 rounded-full border border-teal-200/60 shrink-0">
+              {milestones.filter((m) => m.done).length}/{milestones.length} reached
+            </span>
           </div>
         </div>
       </div>
 
       {/* 3. Controls & View Tabs Row */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-0.5">
         {/* View Tabs Pill */}
-        <div className="inline-flex items-center gap-0.5 rounded-full bg-[#FFFFFF] p-1 border border-[#E9E4DC] shadow-2xs">
+        <div className="inline-flex items-center gap-0.5 rounded-full bg-[#FFFFFF] p-1 border border-[#E9E4DC] shadow-2xs overflow-x-auto no-scrollbar max-w-full">
           {[
             { id: "gantt", label: "Gantt Timeline", icon: GanttChart },
             { id: "milestones", label: `Milestones (${milestoneCount})`, icon: Sparkles },
@@ -312,7 +324,7 @@ function TimelinePage() {
                 type="button"
                 onClick={() => setActiveTab(tab.id as TimelineTab)}
                 className={cn(
-                  "flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer",
+                  "flex items-center gap-1.5 rounded-full px-3 sm:px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0",
                   active
                     ? "bg-[#FAF6EE] text-[#171717] shadow-2xs border border-[#E9E4DC]/80"
                     : "text-[#6B7280] hover:text-[#171717]",
@@ -327,8 +339,8 @@ function TimelinePage() {
 
         {/* Quick status filter & search for Schedule tab */}
         {activeTab === "schedule" && (
-          <div className="flex items-center gap-2">
-            <div className="relative w-44 sm:w-56">
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <div className="relative flex-1 sm:w-56">
               <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-[#9CA3AF]" />
               <input
                 type="text"
@@ -356,28 +368,28 @@ function TimelinePage() {
       </div>
 
       {/* 4. Quick AI Prompts Bar */}
-      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-        <span className="text-[11px] font-semibold text-[#8C6D3F] flex items-center gap-1 mr-1">
+      <div className="flex items-center gap-1.5 pt-0.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-1">
+        <span className="text-[11px] font-semibold text-[#8C6D3F] flex items-center gap-1 mr-1 shrink-0">
           <Sparkles className="size-3 text-[#008080]" /> Ask AI:
         </span>
         <button
           type="button"
           onClick={() => ui.askAI("Which tasks are blocking timeline milestones and need immediate attention?")}
-          className="rounded-full border border-[#E9E4DC] bg-[#FAF6EE] px-2.5 py-1 text-[11px] text-[#57534E] hover:text-[#008080] hover:border-[#008080]/40 transition-colors shadow-2xs cursor-pointer"
+          className="rounded-full border border-[#E9E4DC] bg-[#FAF6EE] px-2.5 py-1 text-[11px] text-[#57534E] hover:text-[#008080] hover:border-[#008080]/40 transition-colors shadow-2xs cursor-pointer whitespace-nowrap shrink-0"
         >
           Which tasks block milestones?
         </button>
         <button
           type="button"
           onClick={() => ui.askAI("Analyze project deadlines and suggest schedule rebalancing")}
-          className="rounded-full border border-[#E9E4DC] bg-[#FAF6EE] px-2.5 py-1 text-[11px] text-[#57534E] hover:text-[#008080] hover:border-[#008080]/40 transition-colors shadow-2xs cursor-pointer"
+          className="rounded-full border border-[#E9E4DC] bg-[#FAF6EE] px-2.5 py-1 text-[11px] text-[#57534E] hover:text-[#008080] hover:border-[#008080]/40 transition-colors shadow-2xs cursor-pointer whitespace-nowrap shrink-0"
         >
           Rebalance schedule & deadlines
         </button>
         <button
           type="button"
           onClick={() => ui.askAI("Generate a timeline progress digest and upcoming delivery schedule")}
-          className="rounded-full border border-[#E9E4DC] bg-[#FAF6EE] px-2.5 py-1 text-[11px] text-[#57534E] hover:text-[#008080] hover:border-[#008080]/40 transition-colors shadow-2xs cursor-pointer"
+          className="rounded-full border border-[#E9E4DC] bg-[#FAF6EE] px-2.5 py-1 text-[11px] text-[#57534E] hover:text-[#008080] hover:border-[#008080]/40 transition-colors shadow-2xs cursor-pointer whitespace-nowrap shrink-0"
         >
           Timeline progress digest
         </button>
@@ -471,7 +483,76 @@ function TimelinePage() {
       {/* Schedule List Card View */}
       {activeTab === "schedule" && (
         <div className="rounded-[20px] border border-[#E9E4DC] bg-white shadow-[0_3px_12px_rgba(0,0,0,0.04)] overflow-hidden">
-          <div className="overflow-x-auto">
+          {/* Mobile Card View (< sm) */}
+          <div className="sm:hidden divide-y divide-[#F0ECE1]">
+            {filteredScheduleTasks.length === 0 ? (
+              <div className="py-12 text-center text-xs text-[#737373]">
+                No tasks found matching your filters.
+              </div>
+            ) : (
+              filteredScheduleTasks.map((t) => {
+                const isDone = t.status === "done";
+                const pr = projectById(state, t.projectId);
+                const assignee = memberById(state, t.assigneeId);
+
+                return (
+                  <div
+                    key={t.id}
+                    className="p-3 hover:bg-[#FAF8F5]/60 transition-colors cursor-pointer space-y-2"
+                    onClick={() => ui.setOpenTaskId(t.id)}
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleTaskDone(t.id, t.status);
+                        }}
+                        className={cn(
+                          "size-4.5 rounded-[4px] border flex items-center justify-center transition-colors shrink-0 mt-0.5 cursor-pointer",
+                          isDone
+                            ? "bg-[#10B981] border-[#10B981] text-white"
+                            : "border-[#CBD5E1] hover:border-[#008080]",
+                        )}
+                        aria-label={isDone ? "Mark incomplete" : "Mark complete"}
+                      >
+                        {isDone && <Check className="size-3.5 stroke-[3]" />}
+                      </button>
+                      <div className="min-w-0 flex-1">
+                        <p className={cn("text-xs font-semibold text-[#171717] leading-snug", isDone && "line-through text-[#9CA3AF]")}>
+                          {t.title}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-[#6B7280]">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#FAF6EE] border border-[#E9E4DC] px-2 py-0.2 text-[10px] font-medium">
+                            {pr?.name ?? "General"}
+                          </span>
+                          <span>•</span>
+                          <span>{format(parseISO(t.startDate), "MMM d")} → {format(parseISO(t.dueDate), "MMM d")}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1 border-t border-[#F0ECE1]/60 text-[11px]">
+                      <div className="flex items-center gap-1.5">
+                        {assignee ? (
+                          <div className="flex items-center gap-1">
+                            <MemberAvatar member={assignee} size="xs" />
+                            <span className="text-[#525252] truncate max-w-[100px]">{assignee.name}</span>
+                          </div>
+                        ) : (
+                          <span className="text-[#9CA3AF]">Unassigned</span>
+                        )}
+                      </div>
+                      <PriorityPill priority={t.priority} />
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Desktop Table View (>= sm) */}
+          <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="h-10 bg-[#FAF8F5] border-b border-[#E9E4DC] text-[#737373] font-semibold">
                 <tr>

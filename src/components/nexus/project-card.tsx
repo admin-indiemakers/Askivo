@@ -36,8 +36,8 @@ export function ProjectCard({
       to="/projects/$projectId"
       params={{ projectId: project.id }}
       className={cn(
-        "group flex flex-col rounded-[20px] border border-[#E9E4DC] bg-gradient-to-br from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] shadow-[0_3px_12px_rgba(0,0,0,0.04)] transition-all hover:-translate-y-0.5 hover:shadow-md hover:border-[#008080]/40 cursor-pointer",
-        compact ? "p-3" : "p-5",
+        "group flex flex-col rounded-[20px] border border-[#E9E4DC] bg-gradient-to-br from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] shadow-[0_3px_12px_rgba(0,0,0,0.04)] transition-all hover:-translate-y-0.5 hover:shadow-md hover:border-[#008080]/40 cursor-pointer w-full min-w-0 max-w-full",
+        compact ? "p-3" : "p-4 sm:p-5",
         className,
       )}
     >
@@ -46,7 +46,7 @@ export function ProjectCard({
           <span
             className={cn(
               "flex shrink-0 items-center justify-center font-bold shadow-2xs overflow-hidden",
-              compact ? "size-6.5 rounded-md text-[11px]" : "size-8.5 rounded-xl text-sm",
+              compact ? "size-6.5 rounded-md text-[11px]" : "size-8 sm:size-8.5 rounded-xl text-sm",
               isImg ? "bg-white p-0.5 border border-[#E9E4DC]" : colorClass(project.color),
             )}
           >
@@ -87,13 +87,13 @@ export function ProjectCard({
               <button
                 type="button"
                 aria-label="Project actions"
-                className="flex size-6 items-center justify-center rounded-full text-[#9CA3AF] hover:text-[#171717] hover:bg-[#EFEAE1] transition-colors cursor-pointer"
+                className="flex size-7.5 sm:size-7 items-center justify-center rounded-full text-[#9CA3AF] hover:text-[#171717] hover:bg-[#EFEAE1] transition-colors cursor-pointer"
                 onClick={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
                 }}
               >
-                <MoreHorizontal className="size-3.5" />
+                <MoreHorizontal className="size-4 sm:size-3.5" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-44 bg-white border border-[#E9E4DC] rounded-xl shadow-lg p-1 z-50">
@@ -162,9 +162,9 @@ export function ProjectCard({
 
       <Bar value={progressPercent} tone={project.color} className="mt-1 bg-[#FFFFFF] border border-[#E9E4DC]/80" />
 
-      <div className={cn("flex items-center justify-between gap-1", compact ? "mt-2" : "mt-4")}>
-        <AvatarStack members={members} max={compact ? 2 : 4} />
-        <div className="flex items-center gap-1.5 shrink-0">
+      <div className={cn("flex items-center justify-between gap-1.5", compact ? "mt-2" : "mt-3.5 sm:mt-4")}>
+        <AvatarStack members={members} max={compact ? 2 : 3} />
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 flex-wrap justify-end">
           {project.priority === "urgent" && (
             <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
               Urgent
@@ -212,17 +212,79 @@ export function ProjectRow({ project }: { project: Project }) {
     <Link
       to="/projects/$projectId"
       params={{ projectId: project.id }}
-      className="grid grid-cols-[minmax(180px,2fr)_auto] md:grid-cols-[minmax(180px,2fr)_1fr_120px_90px_100px] items-center gap-3 border-b border-[#E9E4DC]/60 last:border-0 px-4 h-[44px] min-h-[44px] hover:bg-[#FFFFFF]/70 transition-colors"
+      className="group block md:grid md:grid-cols-[minmax(200px,2.5fr)_1fr_130px_90px_100px] items-center gap-3 px-3.5 sm:px-4 py-3 md:py-0 md:h-[48px] md:min-h-[48px] bg-white/70 md:bg-transparent hover:bg-[#FFFFFF] active:bg-[#FFFFFF] transition-all rounded-2xl md:rounded-none my-2 md:my-0 shadow-2xs md:shadow-none border border-[#E9E4DC]/70 md:border-0 md:border-b md:border-[#E9E4DC]/80 md:last:border-b-0 cursor-pointer"
     >
-      <span className="flex min-w-0 items-center gap-2.5">
+      {/* --- MOBILE VIEW (< md): Comprehensive Rich Project Details --- */}
+      <div className="md:hidden space-y-2.5">
+        {/* Row 1: Logo/Icon + Project Name + Status Pill */}
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5 flex-1">
+            {isImg ? (
+              <img
+                src={icon}
+                alt=""
+                className="size-6 rounded-full object-cover shrink-0 border border-[#E9E4DC] shadow-2xs"
+              />
+            ) : icon ? (
+              <span className="text-base select-none shrink-0 leading-none">{icon}</span>
+            ) : (
+              <span className={cn("size-2.5 shrink-0 rounded-full", colorClass(project.color))} />
+            )}
+            <span className="truncate text-sm font-bold text-[#171717] group-hover:text-[#008080] transition-colors">
+              {project.name}
+            </span>
+          </div>
+
+          <div className="shrink-0">
+            <ProjectStatusPill status={project.status} className="text-[11px] py-0.5 px-2 font-semibold" />
+          </div>
+        </div>
+
+        {/* Row 2: Progress Bar + Progress % and Tasks Completed */}
+        <div className="space-y-1">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="text-[#6B7280] font-medium">
+              {project.status === "completed" ? "All tasks completed" : `${s.done}/${s.total} tasks completed`}
+            </span>
+            <span className="font-bold text-[#171717] tabular-nums">
+              {progressPercent}%
+            </span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#EFECE6] border border-[#E9E4DC]/60">
+            <div
+              className={cn("h-full rounded-full transition-all duration-500", colorClass(project.color))}
+              style={{ width: `${progressPercent}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Row 3: Team Avatars + Health + Due Date */}
+        <div className="flex items-center justify-between pt-0.5 text-[11px]">
+          <div className="flex items-center gap-2">
+            <AvatarStack members={members} max={3} />
+            <HealthBadge value={s.health} />
+          </div>
+
+          {project.deadline && (
+            <span className="text-[11px] font-medium text-[#777777]">
+              Due {format(parseISO(project.deadline), "MMM d, yyyy")}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* --- DESKTOP VIEW (md and up): Clean Tabular Grid Row --- */}
+      <span className="hidden md:flex min-w-0 items-center gap-2.5">
         {isImg ? (
-          <img src={icon} alt="" className="size-4.5 rounded-full object-cover shrink-0 border border-[#E9E4DC]" />
+          <img src={icon} alt="" className="size-5 rounded-full object-cover shrink-0 border border-[#E9E4DC]" />
         ) : icon ? (
-          <span className="text-sm select-none shrink-0">{icon}</span>
+          <span className="text-sm select-none shrink-0 leading-none">{icon}</span>
         ) : (
           <span className={cn("size-2 shrink-0 rounded-full", colorClass(project.color))} />
         )}
-        <span className="truncate text-xs sm:text-sm font-semibold text-[#171717]">{project.name}</span>
+        <span className="truncate text-xs sm:text-sm font-semibold text-[#171717] group-hover:text-[#008080] transition-colors">
+          {project.name}
+        </span>
       </span>
       <span className="hidden md:block">
         <AvatarStack members={members} />
@@ -239,7 +301,9 @@ export function ProjectRow({ project }: { project: Project }) {
       <span className="hidden md:block">
         <HealthBadge value={s.health} />
       </span>
-      <ProjectStatusPill status={project.status} />
+      <span className="hidden md:flex justify-end">
+        <ProjectStatusPill status={project.status} />
+      </span>
     </Link>
   );
 }

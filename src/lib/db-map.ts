@@ -25,6 +25,14 @@ import type {
   Subtask,
   Comment,
   Task,
+  TestingAttachment,
+  TestingGitHubConnection,
+  TestingIssue,
+  TestingIssueComment,
+  TestingIssueHistoryEntry,
+  TestingIssuePriority,
+  TestingIssueSeverity,
+  TestingIssueStatus,
 } from "./types";
 
 type Tables = Database["public"]["Tables"];
@@ -382,3 +390,116 @@ export function calendarEventPatchToRow(
   if (p.updatedAt !== undefined) o.updated_at = p.updatedAt;
   return o;
 }
+
+export const toTestingIssue = (r: Record<string, any>): TestingIssue => ({
+  id: String(r.id),
+  issueKey: String(r.issue_key ?? ""),
+  projectId: String(r.project_id ?? ""),
+  title: String(r.title ?? ""),
+  description: String(r.description ?? ""),
+  category: String(r.category ?? "UI/UX"),
+  priority: (r.priority as TestingIssuePriority) || "P2",
+  severity: (r.severity as TestingIssueSeverity) || "Major",
+  status: (r.status as TestingIssueStatus) || "open",
+  assigneeId: r.assignee_id ?? null,
+  reporterId: r.reporter_id ?? null,
+  dueDate: r.due_date ?? null,
+  stepsToReproduce: String(r.steps_to_reproduce ?? ""),
+  expectedResult: String(r.expected_result ?? ""),
+  actualResult: String(r.actual_result ?? ""),
+  reproducibility: String(r.reproducibility ?? "Always"),
+  environment: String(r.environment ?? ""),
+  browser: String(r.browser ?? ""),
+  device: String(r.device ?? ""),
+  os: String(r.os ?? ""),
+  appVersion: String(r.app_version ?? ""),
+  affectedModule: String(r.affected_module ?? ""),
+  url: String(r.url ?? ""),
+  labels: Array.isArray(r.labels) ? r.labels : [],
+  attachments: Array.isArray(r.attachments) ? (r.attachments as TestingAttachment[]) : [],
+  relatedTaskIds: Array.isArray(r.related_task_ids) ? r.related_task_ids : [],
+  relatedIssueIds: Array.isArray(r.related_issue_ids) ? r.related_issue_ids : [],
+  duplicateOfId: r.duplicate_of_id ?? null,
+  githubIssueNumber: typeof r.github_issue_number === "number" ? r.github_issue_number : null,
+  githubIssueUrl: r.github_issue_url ?? null,
+  githubSyncStatus: (r.github_sync_status as TestingIssue["githubSyncStatus"]) || "not_linked",
+  githubPrUrl: r.github_pr_url ?? null,
+  githubBranch: r.github_branch ?? null,
+  statusReason: String(r.status_reason ?? ""),
+  archived: Boolean(r.archived),
+  createdAt: String(r.created_at ?? new Date().toISOString()),
+  updatedAt: String(r.updated_at ?? new Date().toISOString()),
+});
+
+export function testingIssuePatchToRow(p: Partial<TestingIssue>): Record<string, unknown> {
+  const o: Record<string, unknown> = {};
+  if (p.issueKey !== undefined) o.issue_key = p.issueKey;
+  if (p.projectId !== undefined) o.project_id = p.projectId;
+  if (p.title !== undefined) o.title = p.title;
+  if (p.description !== undefined) o.description = p.description;
+  if (p.category !== undefined) o.category = p.category;
+  if (p.priority !== undefined) o.priority = p.priority;
+  if (p.severity !== undefined) o.severity = p.severity;
+  if (p.status !== undefined) o.status = p.status;
+  if (p.assigneeId !== undefined) o.assignee_id = p.assigneeId || null;
+  if (p.reporterId !== undefined) o.reporter_id = p.reporterId || null;
+  if (p.dueDate !== undefined) o.due_date = p.dueDate || null;
+  if (p.stepsToReproduce !== undefined) o.steps_to_reproduce = p.stepsToReproduce;
+  if (p.expectedResult !== undefined) o.expected_result = p.expectedResult;
+  if (p.actualResult !== undefined) o.actual_result = p.actualResult;
+  if (p.reproducibility !== undefined) o.reproducibility = p.reproducibility;
+  if (p.environment !== undefined) o.environment = p.environment;
+  if (p.browser !== undefined) o.browser = p.browser;
+  if (p.device !== undefined) o.device = p.device;
+  if (p.os !== undefined) o.os = p.os;
+  if (p.appVersion !== undefined) o.app_version = p.appVersion;
+  if (p.affectedModule !== undefined) o.affected_module = p.affectedModule;
+  if (p.url !== undefined) o.url = p.url;
+  if (p.labels !== undefined) o.labels = p.labels;
+  if (p.attachments !== undefined) o.attachments = p.attachments;
+  if (p.relatedTaskIds !== undefined) o.related_task_ids = p.relatedTaskIds;
+  if (p.relatedIssueIds !== undefined) o.related_issue_ids = p.relatedIssueIds;
+  if (p.duplicateOfId !== undefined) o.duplicate_of_id = p.duplicateOfId || null;
+  if (p.githubIssueNumber !== undefined) o.github_issue_number = p.githubIssueNumber;
+  if (p.githubIssueUrl !== undefined) o.github_issue_url = p.githubIssueUrl || null;
+  if (p.githubSyncStatus !== undefined) o.github_sync_status = p.githubSyncStatus;
+  if (p.githubPrUrl !== undefined) o.github_pr_url = p.githubPrUrl || null;
+  if (p.githubBranch !== undefined) o.github_branch = p.githubBranch || null;
+  if (p.statusReason !== undefined) o.status_reason = p.statusReason;
+  if (p.archived !== undefined) o.archived = p.archived;
+  return o;
+}
+
+export const toTestingComment = (r: Record<string, any>): TestingIssueComment => ({
+  id: String(r.id),
+  issueId: String(r.issue_id),
+  authorId: r.author_id ?? null,
+  body: String(r.body ?? ""),
+  mentions: Array.isArray(r.mentions) ? r.mentions : [],
+  createdAt: String(r.created_at ?? new Date().toISOString()),
+});
+
+export const toTestingHistory = (r: Record<string, any>): TestingIssueHistoryEntry => ({
+  id: String(r.id),
+  issueId: String(r.issue_id),
+  actorId: r.actor_id ?? null,
+  action: String(r.action ?? ""),
+  fromValue: r.from_value ?? null,
+  toValue: r.to_value ?? null,
+  reason: String(r.reason ?? ""),
+  createdAt: String(r.created_at ?? new Date().toISOString()),
+});
+
+export const toTestingGithubConnection = (r: Record<string, any>): TestingGitHubConnection => ({
+  projectId: String(r.project_id),
+  repoOwner: String(r.repo_owner ?? ""),
+  repoName: String(r.repo_name ?? ""),
+  syncMode: (r.sync_mode as TestingGitHubConnection["syncMode"]) || "manual",
+  autoCreateGithubIssues: Boolean(r.auto_create_github_issues),
+  autoSyncComments: r.auto_sync_comments !== false,
+  statusLabelMap: (r.status_label_map && typeof r.status_label_map === "object" ? r.status_label_map : {}) as Record<string, string>,
+  connected: Boolean(r.connected),
+  lastSyncedAt: r.last_synced_at ?? null,
+  lastError: r.last_error ?? null,
+  updatedAt: String(r.updated_at ?? new Date().toISOString()),
+});

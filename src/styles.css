@@ -292,10 +292,18 @@
   display: grid;
   gap: 1rem;
   grid-template-columns: 1fr;
+  width: 100%;
+  min-width: 0;
 }
 
-/* Medium Container (>= 580px): 2 columns of project cards, 4 metrics in 1 row */
-@container projects (min-width: 580px) {
+@media (max-width: 639px) {
+  .projects-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* Medium Container (>= 640px): 2 columns of project cards, 4 metrics in 1 row */
+@container projects (min-width: 640px) {
   .projects-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

@@ -23,6 +23,10 @@ import type {
   Notification,
   Project,
   Task,
+  TestingGitHubConnection,
+  TestingIssue,
+  TestingIssueComment,
+  TestingIssueHistoryEntry,
 } from "./types";
 import {
   calendarEventPatchToRow,
@@ -35,6 +39,7 @@ import {
   projectPatchToRow,
   taskPatchToRow,
   taskToRow,
+  testingIssuePatchToRow,
   toActivity,
   toCalendarEvent,
   toCrmActivity,
@@ -43,6 +48,10 @@ import {
   toCrmDeal,
   toDoc,
   toMember,
+  toTestingComment,
+  toTestingGithubConnection,
+  toTestingHistory,
+  toTestingIssue,
   toNote,
   toNotification,
   toProject,
@@ -69,6 +78,11 @@ export interface State {
   notesSetupRequired: boolean;
   events: CalendarEvent[];
   eventsSetupRequired: boolean;
+  testingIssues: TestingIssue[];
+  testingComments: TestingIssueComment[];
+  testingHistory: TestingIssueHistoryEntry[];
+  testingGithubConnections: TestingGitHubConnection[];
+  testingSetupRequired: boolean;
   /** Signed-in Supabase auth user id (null until loaded). */
   userId: string | null;
   /** Member id of the signed-in person ("" until loaded). */
@@ -95,6 +109,11 @@ const empty = (): State => ({
   notesSetupRequired: false,
   events: [],
   eventsSetupRequired: false,
+  testingIssues: [],
+  testingComments: [],
+  testingHistory: [],
+  testingGithubConnections: [],
+  testingSetupRequired: false,
   userId: null,
   meId: "",
   myRole: null,
@@ -132,7 +151,13 @@ type Action =
   | { type: "deleteDoc"; id: string }
   | { type: "addCalendarEvent"; event: CalendarEvent }
   | { type: "updateCalendarEvent"; id: string; patch: Partial<CalendarEvent> }
-  | { type: "deleteCalendarEvent"; id: string };
+  | { type: "deleteCalendarEvent"; id: string }
+  | { type: "addTestingIssue"; issue: TestingIssue }
+  | { type: "updateTestingIssue"; id: string; patch: Partial<TestingIssue> }
+  | { type: "deleteTestingIssue"; id: string }
+  | { type: "addTestingComment"; comment: TestingIssueComment }
+  | { type: "addTestingHistory"; entry: TestingIssueHistoryEntry }
+  | { type: "upsertTestingGithubConnection"; conn: TestingGitHubConnection };
 
 function reducer(s: State, a: Action): State {
   switch (a.type) {
@@ -228,6 +253,30 @@ function reducer(s: State, a: Action): State {
       };
     case "deleteCalendarEvent":
       return { ...s, events: s.events.filter((e) => e.id !== a.id) };
+    case "addTestingIssue":
+      return { ...s, testingIssues: [a.issue, ...s.testingIssues] };
+    case "updateTestingIssue":
+      return {
+        ...s,
+        testingIssues: s.testingIssues.map((i) => (i.id === a.id ? { ...i, ...a.patch } : i)),
+      };
+    case "deleteTestingIssue":
+      return { ...s, testingIssues: s.testingIssues.filter((i) => i.id !== a.id) };
+    case "addTestingComment":
+      return { ...s, testingComments: [...s.testingComments, a.comment] };
+    case "addTestingHistory":
+      return { ...s, testingHistory: [a.entry, ...s.testingHistory] };
+    case "upsertTestingGithubConnection": {
+      const exists = s.testingGithubConnections.some((c) => c.projectId === a.conn.projectId);
+      return {
+        ...s,
+        testingGithubConnections: exists
+          ? s.testingGithubConnections.map((c) =>
+              c.projectId === a.conn.projectId ? a.conn : c,
+            )
+          : [...s.testingGithubConnections, a.conn],
+      };
+    }
   }
 }
 
@@ -315,7 +364,7 @@ function isMarkedForRemovalMember(mem: { id: string; name?: string; email?: stri
 export async function fetchWorkspace(): Promise<Partial<State>> {
   const { data: auth } = await supabase.auth.getUser();
   const userId = auth.user?.id;
-  const [m, p, t, a, n, d, r, cc, ccnt, cd, ca, nt, ev] = await Promise.all([
+  const [m, p, t, a, n, d, r, cc, ccnt, cd, ca, nt, ev, ti, tc, th, tgh] = await Promise.all([
     supabase.from("members").select("*").order("created_at"),
     supabase.from("projects").select("*").order("created_at", { ascending: false }),
     supabase.from("tasks").select("*").order("created_at", { ascending: false }),
@@ -336,6 +385,10 @@ export async function fetchWorkspace(): Promise<Partial<State>> {
           .order("updated_at", { ascending: false })
       : Promise.resolve({ data: [], error: null }),
     supabase.from("calendar_events").select("*").order("start_time", { ascending: true }),
+    (supabase as any).from("testing_issues").select("*").order("updated_at", { ascending: false }),
+    (supabase as any).from("testing_issue_comments").select("*").order("created_at", { ascending: true }),
+    (supabase as any).from("testing_issue_history").select("*").order("created_at", { ascending: false }).limit(250),
+    (supabase as any).from("testing_github_connections").select("*"),
   ]);
   const coreErr = [m, p, t, a, n, d, r].find((x) => x.error)?.error;
   if (coreErr) throw new Error(coreErr.message);
@@ -350,6 +403,11 @@ export async function fetchWorkspace(): Promise<Partial<State>> {
 
   const eventsMissing = isMissingTableError(ev.error);
   if (ev.error && !eventsMissing) throw new Error(ev.error.message);
+
+  const testingErrors = [ti.error, tc.error, th.error, tgh.error].filter(Boolean);
+  const testingMissing = testingErrors.some((e) => isMissingTableError(e));
+  const nonMissingTestingErr = testingErrors.find((e) => !isMissingTableError(e));
+  if (nonMissingTestingErr) throw new Error(nonMissingTestingErr.message);
 
   const docRows = d.data ?? [];
   const docsSetupRequired = docRows.length > 0 && !("file_path" in docRows[0]!);
@@ -445,6 +503,11 @@ export async function fetchWorkspace(): Promise<Partial<State>> {
     notesSetupRequired: notesMissing,
     events: eventsMissing ? [] : (ev.data ?? []).map(toCalendarEvent),
     eventsSetupRequired: eventsMissing,
+    testingIssues: testingMissing ? [] : (ti.data ?? []).map(toTestingIssue),
+    testingComments: testingMissing ? [] : (tc.data ?? []).map(toTestingComment),
+    testingHistory: testingMissing ? [] : (th.data ?? []).map(toTestingHistory),
+    testingGithubConnections: testingMissing ? [] : (tgh.data ?? []).map(toTestingGithubConnection),
+    testingSetupRequired: testingMissing,
     userId: userId ?? null,
     meId: me?.id ?? "",
     myRole: userId ? (roles[userId] ?? null) : null,
@@ -1350,6 +1413,211 @@ export function useActions() {
         if (ok && prev) log(`cancelled meeting “${prev.title}”`, prev.projectId);
         return ok;
       },
+      addTestingIssue: async (
+        input: Omit<TestingIssue, "id" | "createdAt" | "updatedAt" | "reporterId">,
+      ): Promise<TestingIssue | null> => {
+        const now = new Date().toISOString();
+        const issue: TestingIssue = {
+          ...input,
+          id: uid("iss"),
+          reporterId: me || null,
+          createdAt: now,
+          updatedAt: now,
+        };
+        dispatch({ type: "addTestingIssue", issue });
+        const row = { id: issue.id, ...testingIssuePatchToRow(issue) };
+        const ok = await run(
+          "report issue",
+          (supabase as any).from("testing_issues").insert(row).select("id").single(),
+        );
+        if (ok) {
+          log(`reported issue ${issue.issueKey} “${issue.title}”`, issue.projectId);
+          const hist: TestingIssueHistoryEntry = {
+            id: uid("th"),
+            issueId: issue.id,
+            actorId: me || null,
+            action: "created",
+            fromValue: null,
+            toValue: issue.status,
+            reason: "",
+            createdAt: now,
+          };
+          dispatch({ type: "addTestingHistory", entry: hist });
+          void (supabase as any).from("testing_issue_history").insert({
+            id: hist.id,
+            issue_id: hist.issueId,
+            actor_id: hist.actorId,
+            action: hist.action,
+            from_value: hist.fromValue,
+            to_value: hist.toValue,
+            reason: hist.reason,
+          });
+          if (issue.assigneeId && issue.assigneeId !== me) {
+            void supabase.from("notifications").insert({
+              id: uid("n"),
+              recipient_id: issue.assigneeId,
+              kind: "assigned",
+              text: `You were assigned issue ${issue.issueKey}: “${issue.title}”`,
+              project_id: issue.projectId,
+            });
+          }
+        }
+        return ok ? issue : null;
+      },
+      updateTestingIssue: async (
+        id: string,
+        patch: Partial<TestingIssue>,
+        reason = "",
+      ): Promise<boolean> => {
+        const prev = state.testingIssues.find((x) => x.id === id);
+        const now = new Date().toISOString();
+        const enriched: Partial<TestingIssue> = { ...patch, updatedAt: now };
+        dispatch({ type: "updateTestingIssue", id, patch: enriched });
+        const ok = await run(
+          "update issue",
+          (supabase as any)
+            .from("testing_issues")
+            .update(testingIssuePatchToRow(enriched))
+            .eq("id", id)
+            .select("id")
+            .single(),
+        );
+        if (ok && prev) {
+          if (patch.status && patch.status !== prev.status) {
+            log(`changed ${prev.issueKey} status to ${patch.status}`, prev.projectId);
+            const hist: TestingIssueHistoryEntry = {
+              id: uid("th"),
+              issueId: id,
+              actorId: me || null,
+              action: "status_changed",
+              fromValue: prev.status,
+              toValue: patch.status,
+              reason,
+              createdAt: now,
+            };
+            dispatch({ type: "addTestingHistory", entry: hist });
+            void (supabase as any).from("testing_issue_history").insert({
+              id: hist.id,
+              issue_id: hist.issueId,
+              actor_id: hist.actorId,
+              action: hist.action,
+              from_value: hist.fromValue,
+              to_value: hist.toValue,
+              reason: hist.reason,
+            });
+          }
+          if (patch.assigneeId !== undefined && patch.assigneeId !== prev.assigneeId) {
+            const hist: TestingIssueHistoryEntry = {
+              id: uid("th"),
+              issueId: id,
+              actorId: me || null,
+              action: "assigned",
+              fromValue: prev.assigneeId,
+              toValue: patch.assigneeId ?? null,
+              reason,
+              createdAt: now,
+            };
+            dispatch({ type: "addTestingHistory", entry: hist });
+            void (supabase as any).from("testing_issue_history").insert({
+              id: hist.id,
+              issue_id: hist.issueId,
+              actor_id: hist.actorId,
+              action: hist.action,
+              from_value: hist.fromValue,
+              to_value: hist.toValue,
+              reason: hist.reason,
+            });
+            if (patch.assigneeId && patch.assigneeId !== me) {
+              void supabase.from("notifications").insert({
+                id: uid("n"),
+                recipient_id: patch.assigneeId,
+                kind: "assigned",
+                text: `You were assigned issue ${prev.issueKey}: “${prev.title}”`,
+                project_id: prev.projectId,
+              });
+            }
+          }
+        }
+        return ok;
+      },
+      deleteTestingIssue: async (id: string): Promise<boolean> => {
+        const prev = state.testingIssues.find((x) => x.id === id);
+        dispatch({ type: "deleteTestingIssue", id });
+        const ok = await run(
+          "delete issue",
+          (supabase as any).from("testing_issues").delete().eq("id", id).select("id").single(),
+        );
+        if (ok && prev) log(`deleted issue ${prev.issueKey} “${prev.title}”`, prev.projectId);
+        return ok;
+      },
+      addTestingComment: async (
+        issueId: string,
+        body: string,
+        mentions: string[] = [],
+      ): Promise<TestingIssueComment | null> => {
+        const now = new Date().toISOString();
+        const comment: TestingIssueComment = {
+          id: uid("tc"),
+          issueId,
+          authorId: me || null,
+          body,
+          mentions,
+          createdAt: now,
+        };
+        dispatch({ type: "addTestingComment", comment });
+        const ok = await run(
+          "post comment",
+          (supabase as any)
+            .from("testing_issue_comments")
+            .insert({
+              id: comment.id,
+              issue_id: comment.issueId,
+              author_id: comment.authorId,
+              body: comment.body,
+              mentions: comment.mentions,
+            })
+            .select("id")
+            .single(),
+        );
+        if (ok) {
+          const iss = state.testingIssues.find((i) => i.id === issueId);
+          for (const mId of mentions) {
+            if (mId && mId !== me) {
+              void supabase.from("notifications").insert({
+                id: uid("n"),
+                recipient_id: mId,
+                kind: "mention",
+                text: `Mentioned you on ${iss?.issueKey ?? "an issue"}: “${body.slice(0, 60)}”`,
+                project_id: iss?.projectId ?? null,
+              });
+            }
+          }
+        }
+        return ok ? comment : null;
+      },
+      saveTestingGithubConnection: async (conn: TestingGitHubConnection): Promise<boolean> => {
+        dispatch({ type: "upsertTestingGithubConnection", conn });
+        return run(
+          "save GitHub connection",
+          (supabase as any)
+            .from("testing_github_connections")
+            .upsert({
+              project_id: conn.projectId,
+              repo_owner: conn.repoOwner,
+              repo_name: conn.repoName,
+              sync_mode: conn.syncMode,
+              auto_create_github_issues: conn.autoCreateGithubIssues,
+              auto_sync_comments: conn.autoSyncComments,
+              status_label_map: conn.statusLabelMap,
+              connected: conn.connected,
+              last_synced_at: conn.lastSyncedAt,
+              last_error: conn.lastError,
+              updated_at: new Date().toISOString(),
+            })
+            .select("project_id")
+            .single(),
+        );
+      },
     };
   }, [
     dispatch,
@@ -1357,6 +1625,7 @@ export function useActions() {
     state.tasks,
     state.docs,
     state.events,
+    state.testingIssues,
     state.meId,
     state.userId,
     state.crmCompanies,

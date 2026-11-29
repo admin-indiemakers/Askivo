@@ -9,7 +9,11 @@ import type {
   Health,
   Project,
   Task,
+  TestingIssue,
+  TestingIssuePhase,
+  TestingIssueStatus,
 } from "./types";
+import { TESTING_STATUSES } from "./types";
 
 export const daysUntil = (iso: string) => differenceInCalendarDays(parseISO(iso), new Date());
 export const isOverdue = (t: Task) => t.status !== "done" && daysUntil(t.dueDate) < 0;
@@ -194,4 +198,124 @@ export function crmActivityStats(activities: CrmActivity[]) {
       { type: "follow_up" as const, label: "Follow-ups", count: followUps, pct: pct(followUps) },
     ],
   };
+}
+
+export function testingIssuePhase(status: TestingIssueStatus): TestingIssuePhase {
+  return TESTING_STATUSES.find((s) => s.id === status)?.phase ?? "open";
+}
+
+export function isTestingIssueOpen(issue: TestingIssue): boolean {
+  const phase = testingIssuePhase(issue.status);
+  return phase === "open" || phase === "dev" || phase === "qa";
+}
+
+export function isTestingIssueCritical(issue: TestingIssue): boolean {
+  return (
+    issue.priority === "P0" ||
+    issue.severity === "Blocker" ||
+    issue.severity === "Critical"
+  );
+}
+
+export function isTestingIssueOverdue(issue: TestingIssue): boolean {
+  return Boolean(issue.dueDate && isTestingIssueOpen(issue) && daysUntil(issue.dueDate) < 0);
+}
+
+export function projectTestingStats(projectId: string, issues: TestingIssue[]) {
+  const list = issues.filter((i) => i.projectId === projectId && !i.archived);
+  const open = list.filter((i) => testingIssuePhase(i.status) === "open").length;
+  const inProgress = list.filter((i) => {
+    const ph = testingIssuePhase(i.status);
+    return ph === "dev" || ph === "qa";
+  }).length;
+  const activeOpen = open + inProgress;
+  const critical = list.filter((i) => isTestingIssueOpen(i) && isTestingIssueCritical(i)).length;
+  const devCompleted = list.filter(
+    (i) => i.status === "dev_completed" || i.status === "dev_deployed",
+  ).length;
+  const qaVerified = list.filter(
+    (i) =>
+      i.status === "qa_passed" ||
+      i.status === "ready_for_release" ||
+      i.status === "prod_deployed" ||
+      i.status === "closed",
+  ).length;
+  const rejected = list.filter((i) => testingIssuePhase(i.status) === "rejected").length;
+  const reopened = list.filter((i) => i.status === "reopened").length;
+  const resolutionRate = list.length ? Math.round((qaVerified / list.length) * 100) : 0;
+
+  return {
+    total: list.length,
+    open,
+    activeOpen,
+    inProgress,
+    critical,
+    devCompleted,
+    qaVerified,
+    resolved: qaVerified,
+    rejected,
+    reopened,
+    resolutionRate,
+  };
+}
+
+export function workspaceTestingStats(issues: TestingIssue[]) {
+  const active = issues.filter((i) => !i.archived);
+  const open = active.filter((i) => isTestingIssueOpen(i)).length;
+  const inProgress = active.filter((i) => {
+    const ph = testingIssuePhase(i.status);
+    return ph === "dev" || ph === "qa";
+  }).length;
+  const critical = active.filter((i) => isTestingIssueOpen(i) && isTestingIssueCritical(i)).length;
+  const resolved = active.filter((i) => testingIssuePhase(i.status) === "resolved").length;
+  const rejected = active.filter((i) => testingIssuePhase(i.status) === "rejected").length;
+  const reopened = active.filter((i) => i.status === "reopened").length;
+  return {
+    total: active.length,
+    open,
+    inProgress,
+    critical,
+    resolved,
+    rejected,
+    reopened,
+    resolutionRate: active.length ? Math.round((resolved / active.length) * 100) : 0,
+  };
+}
+
+export function needsAttentionIssues(issues: TestingIssue[]): TestingIssue[] {
+  const now = Date.now();
+  return issues
+    .filter((i) => {
+      if (i.archived || !isTestingIssueOpen(i)) return false;
+      if (isTestingIssueCritical(i)) return true;
+      if (i.priority === "P1") return true;
+      if (i.status === "reopened") return true;
+      if (isTestingIssueOverdue(i)) return true;
+      if (!i.assigneeId && (i.priority === "P0" || i.priority === "P1")) return true;
+      if (i.status === "dev_review" || i.status === "dev_deployed" || i.status === "qa_in_progress") return true;
+      const ageDays = (now - new Date(i.updatedAt).getTime()) / (1000 * 60 * 60 * 24);
+      return ageDays > 5;
+    })
+    .sort((a, b) => {
+      const pWeight: Record<string, number> = { P0: 0, P1: 1, P2: 2, P3: 3 };
+      const pa = pWeight[a.priority] ?? 9;
+      const pb = pWeight[b.priority] ?? 9;
+      if (pa !== pb) return pa - pb;
+      return b.updatedAt.localeCompare(a.updatedAt);
+    });
+}
+
+export function nextTestingIssueKey(project: Project | undefined, issues: TestingIssue[]): string {
+  const raw = (project?.name ?? "ISS").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  const prefix = (raw.slice(0, 3) || "ISS").padEnd(3, "X");
+  let maxNum = 0;
+  for (const i of issues) {
+    if (i.projectId !== project?.id) continue;
+    const match = /-(\d+)$/.exec(i.issueKey);
+    if (match) {
+      const n = Number(match[1]);
+      if (n > maxNum) maxNum = n;
+    }
+  }
+  return `${prefix}-${maxNum + 1}`;
 }

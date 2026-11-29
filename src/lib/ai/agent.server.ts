@@ -35,6 +35,13 @@ import {
   logCrmActivityOp,
   updateCrmDealOp,
 } from "./crm-ops";
+import {
+  createTestingIssueOp,
+  loadTestingSnapshot,
+  updateTestingIssueOp,
+} from "./testing-ops";
+import { nextTestingIssueKey, projectTestingStats, workspaceTestingStats } from "@/lib/selectors";
+import { loadWorkspaceSettingsServer } from "@/lib/workspace-settings.server";
 
 const MODEL = "openai/gpt-6-astra";
 const json = (status: number, message: string) => Response.json({ error: message }, { status });
@@ -131,7 +138,7 @@ export function userClient(token: string) {
 }
 
 async function loadWorkspace(ctx: OpsContext) {
-  const [[m, p, t, r], crm] = await Promise.all([
+  const [[m, p, t, r], crm, testing] = await Promise.all([
     Promise.all([
       ctx.sb.from("members").select("*"),
       ctx.sb.from("projects").select("*"),
@@ -139,6 +146,7 @@ async function loadWorkspace(ctx: OpsContext) {
       ctx.sb.from("user_roles").select("user_id, role"),
     ]),
     loadCrmSnapshot(ctx),
+    loadTestingSnapshot(ctx),
   ]);
   const err = [m, p, t, r].find((x) => x.error)?.error;
   if (err) throw new Error(err.message);
@@ -151,6 +159,7 @@ async function loadWorkspace(ctx: OpsContext) {
     projects: (p.data ?? []).map(toProject),
     tasks: (t.data ?? []).map(toTask),
     crm,
+    testing,
   };
 }
 
@@ -228,6 +237,7 @@ function buildTools(
   ctx: OpsContext,
   appUrl?: string,
   latestUploadedImage?: { url: string; name: string } | null,
+  allowedTools?: Record<string, boolean>,
 ) {
   const brief = (w: Awaited<ReturnType<typeof loadWorkspace>>, tk: ReturnType<typeof toTask>) => ({
     id: tk.id,
@@ -1029,6 +1039,170 @@ function buildTools(
         return r.ok ? { saved: true, activity: r.data } : { saved: false, error: r.error };
       },
     }),
+    list_testing_issues: tool({
+      description:
+        "List software testing bugs and QA issues across projects, optionally filtered by project, status, priority, severity, assignee, or search query.",
+      inputSchema: z.object({
+        projectId: z.string().nullish(),
+        status: z.string().nullish(),
+        priority: z.enum(["P0", "P1", "P2", "P3"]).nullish(),
+        severity: z.enum(["Blocker", "Critical", "Major", "Minor", "Cosmetic"]).nullish(),
+        assigneeId: z.string().nullish(),
+        query: z.string().nullish(),
+      }),
+      execute: async ({ projectId, status, priority, severity, assigneeId, query }) => {
+        const w = await loadWorkspace(ctx);
+        if (!w.testing.available) return { error: "Testing tables are not set up yet." };
+        const q = (query ?? "").trim().toLowerCase();
+        const hits = w.testing.issues.filter((i) => {
+          if (i.archived) return false;
+          if (projectId && i.projectId !== projectId) return false;
+          if (status && i.status !== status) return false;
+          if (priority && i.priority !== priority) return false;
+          if (severity && i.severity !== severity) return false;
+          if (assigneeId && i.assigneeId !== assigneeId) return false;
+          if (
+            q &&
+            !i.title.toLowerCase().includes(q) &&
+            !i.issueKey.toLowerCase().includes(q) &&
+            !i.description.toLowerCase().includes(q)
+          ) {
+            return false;
+          }
+          return true;
+        });
+        return {
+          count: hits.length,
+          issues: hits.slice(0, 30).map((i) => ({
+            id: i.id,
+            issueKey: i.issueKey,
+            title: i.title,
+            project: w.projects.find((p) => p.id === i.projectId)?.name ?? i.projectId,
+            category: i.category,
+            priority: i.priority,
+            severity: i.severity,
+            status: i.status,
+            assignee: w.members.find((m) => m.id === i.assigneeId)?.name ?? "Unassigned",
+            reporter: w.members.find((m) => m.id === i.reporterId)?.name ?? "Unknown",
+            updatedAt: i.updatedAt,
+            githubIssueNumber: i.githubIssueNumber,
+          })),
+        };
+      },
+    }),
+    get_testing_summary: tool({
+      description:
+        "Get workspace-wide and per-project Testing & QA summary metrics (open, critical, in progress, resolved, rejected, release readiness).",
+      inputSchema: z.object({
+        projectId: z.string().nullish(),
+      }),
+      execute: async ({ projectId }) => {
+        const w = await loadWorkspace(ctx);
+        if (!w.testing.available) return { error: "Testing tables are not set up yet." };
+        const ws = workspaceTestingStats(w.testing.issues);
+        const byProject = w.projects
+          .filter((p) => !projectId || p.id === projectId)
+          .map((p) => ({
+            projectId: p.id,
+            projectName: p.name,
+            ...projectTestingStats(p.id, w.testing.issues),
+          }));
+        return { workspace: ws, byProject };
+      },
+    }),
+    create_testing_issue: tool({
+      description:
+        "Report and save a new Testing issue/bug in a workspace project. Use when the user reports a bug or uploads a screenshot of an issue with clear project context.",
+      inputSchema: z.object({
+        projectId: z.string(),
+        title: z.string().min(2),
+        description: z.string().nullish(),
+        category: z.string().nullish(),
+        priority: z.enum(["P0", "P1", "P2", "P3"]).nullish(),
+        severity: z.enum(["Blocker", "Critical", "Major", "Minor", "Cosmetic"]).nullish(),
+        assigneeId: z.string().nullish(),
+        stepsToReproduce: z.string().nullish(),
+        expectedResult: z.string().nullish(),
+        actualResult: z.string().nullish(),
+        environment: z.string().nullish(),
+        labels: z.array(z.string()).nullish(),
+      }),
+      execute: async (input) => {
+        const w = await loadWorkspace(ctx);
+        if (!w.testing.available) return { saved: false, error: "Testing tables are not set up yet." };
+        const proj = w.projects.find((p) => p.id === input.projectId);
+        if (!proj) return { saved: false, error: "Project not found." };
+        const issueKey = nextTestingIssueKey(proj, w.testing.issues);
+        const r = await createTestingIssueOp(ctx, {
+          issueKey,
+          projectId: proj.id,
+          title: input.title,
+          description: input.description ?? "",
+          category: input.category ?? "UI/UX",
+          priority: input.priority ?? "P2",
+          severity: input.severity ?? "Major",
+          assigneeId: input.assigneeId ?? null,
+          stepsToReproduce: input.stepsToReproduce ?? "",
+          expectedResult: input.expectedResult ?? "",
+          actualResult: input.actualResult ?? "",
+          environment: input.environment ?? "",
+          labels: input.labels ?? [],
+        });
+        return r.ok
+          ? {
+              saved: true,
+              issueKey,
+              issue: r.data?.issue,
+              projectName: proj.name,
+              url: `/testing/${proj.id}`,
+            }
+          : { saved: false, error: r.error };
+      },
+    }),
+    update_testing_issue: tool({
+      description:
+        "Update an existing Testing issue's status, priority, severity, or assignee (e.g. move to qa_in_progress, reopen with reason, assign to a developer).",
+      inputSchema: z.object({
+        issueId: z.string(),
+        status: z
+          .enum([
+            "open",
+            "ready_for_dev",
+            "dev_in_progress",
+            "dev_review",
+            "dev_completed",
+            "dev_deployed",
+            "qa_in_progress",
+            "qa_passed",
+            "ready_for_release",
+            "prod_deployed",
+            "closed",
+            "reopened",
+            "invalid",
+            "rejected",
+          ])
+          .nullish(),
+        priority: z.enum(["P0", "P1", "P2", "P3"]).nullish(),
+        severity: z.enum(["Blocker", "Critical", "Major", "Minor", "Cosmetic"]).nullish(),
+        assigneeId: z.string().nullish(),
+        statusReason: z.string().nullish(),
+      }),
+      execute: async (input) => {
+        const w = await loadWorkspace(ctx);
+        const existing = w.testing.issues.find(
+          (i) => i.id === input.issueId || i.issueKey.toLowerCase() === input.issueId.toLowerCase(),
+        );
+        if (!existing) return { saved: false, error: "Testing issue not found." };
+        const r = await updateTestingIssueOp(ctx, existing, {
+          status: input.status ?? null,
+          priority: input.priority ?? null,
+          severity: input.severity ?? null,
+          assigneeId: input.assigneeId,
+          statusReason: input.statusReason ?? null,
+        });
+        return r.ok ? { saved: true, issue: r.data?.issue } : { saved: false, error: r.error };
+      },
+    }),
     propose_meeting: tool({
       description:
         "Propose a team meeting or calendar event (with title, date, start time, end time, attendees, location, video call link). Nothing is saved yet: the user sees an interactive Meeting Proposal Card in chat with 1-click Google Calendar, Outlook, .ics export, video link, and a [Confirm & Schedule] button. Use this whenever the user asks to schedule a meeting, sync, or call.",
@@ -1149,6 +1323,16 @@ function buildTools(
       },
     }),
   };
+
+  if (!allowedTools) return allTools;
+
+  const filtered: Record<string, any> = {};
+  for (const [name, toolInstance] of Object.entries(allTools)) {
+    if (allowedTools[name] !== false) {
+      filtered[name] = toolInstance;
+    }
+  }
+  return filtered;
 }
 
 function systemPrompt(
@@ -1228,6 +1412,7 @@ Rules:
   * Only if the requested time today has ALREADY passed relative to ${timeStr}, inform the user and suggest tomorrow at that time or a later time slot today.
   * When you propose a meeting with propose_meeting, DO NOT repeat the list of attendees, dates, times, and video link in your text! The interactive card already renders all of those details. Keep your text reply to 1-2 concise sentences directing the user to review and click 'Confirm & Schedule' on the card above. Never ask 'Would you like to confirm it now?' since the card already has action buttons.
 - You also control the Sales CRM module: use list_crm_pipeline, list_crm_companies, list_crm_contacts, list_crm_activities to read CRM state, and create_crm_company, create_crm_contact, create_crm_deal, update_crm_deal, log_crm_activity, complete_crm_activity to manage leads, deals, companies, contacts, and reminders.
+- You also control the Testing & QA module (formerly Beacon): use list_testing_issues, get_testing_summary, create_testing_issue, and update_testing_issue to inspect bugs, summarize release readiness, create structured bug reports (including from uploaded screenshots), and move issues through the dev/QA lifecycle. When reporting an issue from a screenshot, only state what is clearly visible and ask a brief question if the target project is ambiguous. Never output raw Base64 data. After creating an issue, present a clean summary with Issue ID, Title, Project, Priority, Status, Assignee, and a link to the Issue Workspace.
 - Distinguish facts ("Priya has 3 open tasks") from inferences ("so she may have capacity").
 - Interpret indirect requests: "Rahul, handle the API integration by Friday" means create a task "API integration" assigned to Rahul due Friday. "Whose bucket is empty?" means who has no open tasks.
 - Resolve people by name against the directory. If a name matches nobody, or several people, or the project is unclear, ask a short clarifying question listing the options instead of acting. Never assign to someone not in the directory.
@@ -1339,14 +1524,47 @@ export async function handleChat(request: Request): Promise<Response> {
     .maybeSingle();
   if (!thread) return json(404, "Conversation not found.");
 
-  const userKey = request.headers.get("x-user-ai-key") || body.userApiKey;
-  const userModel = request.headers.get("x-user-ai-model") || body.userModel;
-  const userProvider = request.headers.get("x-user-ai-provider") || body.userProvider;
+  const { data: userRoleRow } = await sb
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", userId)
+    .maybeSingle();
+  const userRole = userRoleRow?.role || "member";
+
+  // Check centralized workspace AI policy & API management
+  const { settings: wsSettings, decryptedKey: wsSharedKey } = await loadWorkspaceSettingsServer(sb);
+
+  if (!wsSettings.ai.enabled && userRole !== "admin") {
+    return json(403, "Askivo AI has been disabled across this workspace by an administrator.");
+  }
+  if (wsSettings.ai.accessMode === "admin_only" && userRole !== "admin") {
+    return json(403, "Askivo AI is restricted to workspace administrators.");
+  }
+  if (wsSettings.ai.accessMode === "admin_manager" && userRole === "member") {
+    return json(403, "Askivo AI is restricted to workspace managers and administrators.");
+  }
+
+  let userKey = request.headers.get("x-user-ai-key") || body.userApiKey;
+  let userModel = request.headers.get("x-user-ai-model") || body.userModel;
+  let userProvider = request.headers.get("x-user-ai-provider") || body.userProvider;
+
+  // Centralized API Mode resolution
+  if (wsSettings.apiManagement.mode === "workspace" && wsSharedKey) {
+    userKey = wsSharedKey;
+    userProvider = wsSettings.apiManagement.sharedProvider;
+    userModel = wsSettings.apiManagement.sharedModel;
+  } else if (wsSettings.apiManagement.mode === "hybrid") {
+    if ((!userKey || !userKey.trim()) && wsSharedKey) {
+      userKey = wsSharedKey;
+      userProvider = wsSettings.apiManagement.sharedProvider;
+      userModel = wsSettings.apiManagement.sharedModel;
+    }
+  }
 
   if (!userKey || !userKey.trim()) {
     return json(
       400,
-      "Askivo AI is not configured. Please click 'Configure AI' in the top bar to set up your API key.",
+      "Askivo AI is not configured. Please click 'Configure AI' in the top bar to set up your API key, or ask an administrator to configure the workspace API key in Customize Workspace.",
     );
   }
 
@@ -1536,9 +1754,13 @@ export async function handleChat(request: Request): Promise<Response> {
 
   const result = streamText({
     model: modelInstance,
-    system: systemPrompt(ctx, w, tz, body.projectId ?? null),
+    system:
+      systemPrompt(ctx, w, tz, body.projectId ?? null) +
+      (wsSettings.ai.workspaceInstructions
+        ? `\n\n[Workspace Custom Instructions]:\n${wsSettings.ai.workspaceInstructions}`
+        : ""),
     messages: await convertToModelMessages(history),
-    tools: buildTools(ctx, appUrl, latestUploadedImage),
+    tools: buildTools(ctx, appUrl, latestUploadedImage, wsSettings.ai.tools),
     stopWhen: stepCountIs(50),
     abortSignal: request.signal,
     maxRetries: 2,

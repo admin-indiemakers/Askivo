@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { formatDistanceToNow } from "date-fns";
 import {
   AudioLines,
   Bell,
   Bot,
+  Brain,
   Briefcase,
+  Bug,
   Building2,
   Calendar,
   ChevronsUpDown,
@@ -16,6 +18,7 @@ import {
   ListChecks,
   Maximize2,
   Menu,
+  MessageSquare,
   Minimize2,
   PanelLeftClose,
   PanelLeftOpen,
@@ -33,8 +36,13 @@ import {
   LogOut,
   RadioTower,
   ChevronDown,
+  Sliders,
+  Sparkles,
+  Wand2,
+  Zap,
 } from "lucide-react";
 import askivoMark from "@/assets/askivo-mark.png";
+import { useWorkspaceSettings } from "@/lib/workspace-settings-hook";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -70,13 +78,32 @@ import { VoiceAgent } from "./voice-agent";
 import { useUserAiConfig } from "@/lib/ai/user-ai-config";
 import { cn } from "@/lib/utils";
 
-const NAV = [
+const NAV_ICONS: Record<string, any> = {
+  LayoutGrid,
+  Bot,
+  ListChecks,
+  FolderKanban,
+  Briefcase,
+  Bug,
+  RadioTower: Bug,
+  Users,
+  Calendar,
+  GanttChart,
+  BarChart3,
+  FileText,
+  StickyNote,
+  Bell,
+  Settings,
+  Sliders,
+};
+
+const DEFAULT_NAV = [
   { to: "/", label: "Overview", icon: LayoutGrid },
   { to: "/ai", label: "AI Assistant", icon: Bot },
   { to: "/tasks", label: "My Tasks", icon: ListChecks },
   { to: "/projects", label: "Projects", icon: FolderKanban },
   { to: "/sales", label: "Sales CRM", icon: Briefcase },
-  { to: "/beacon", label: "Beacon", icon: RadioTower },
+  { to: "/testing", label: "Testing", icon: Bug },
   { to: "/team", label: "Team", icon: Users },
   { to: "/calendar", label: "Calendar", icon: Calendar },
   { to: "/timeline", label: "Timeline", icon: GanttChart },
@@ -86,6 +113,22 @@ const NAV = [
   { to: "/notifications", label: "Notifications", icon: Bell },
   { to: "/settings", label: "Settings", icon: Settings },
 ] as const;
+
+function isDarkColor(hex?: string): boolean {
+  if (!hex || !hex.startsWith("#") || (hex.length !== 7 && hex.length !== 4)) return false;
+  let r = 0, g = 0, b = 0;
+  if (hex.length === 7) {
+    r = parseInt(hex.slice(1, 3), 16);
+    g = parseInt(hex.slice(3, 5), 16);
+    b = parseInt(hex.slice(5, 7), 16);
+  } else {
+    r = parseInt(hex[1] + hex[1], 16);
+    g = parseInt(hex[2] + hex[2], 16);
+    b = parseInt(hex[3] + hex[3], 16);
+  }
+  const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+  return luma < 128;
+}
 
 function SidebarNav({
   collapsed,
@@ -99,10 +142,12 @@ function SidebarNav({
   onSearch?: () => void;
 }) {
   const { state, ui } = useStore();
+  const { settings, getVisibleNavigation } = useWorkspaceSettings();
   const path = useRouterState({ select: (r) => r.location.pathname });
   const me = memberById(state, state.meId);
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const isDarkSidebar = isDarkColor(settings.branding.sidebarBackgroundColor);
   const signOut = async () => {
     await qc.cancelQueries();
     qc.clear();
@@ -113,6 +158,30 @@ function SidebarNav({
   const favs = state.projects.slice(0, 3);
   const recent = state.projects.slice(3, 6);
   const isActive = (to: string) => (to === "/" ? path === "/" : path.startsWith(to));
+
+  const visibleNav = useMemo(() => {
+    const raw = getVisibleNavigation(state.myRole || "member", state.meId);
+    const mapped = raw.map((item) => ({
+      to: item.path,
+      label: item.label,
+      icon: NAV_ICONS[item.icon] || LayoutGrid,
+    }));
+    // Include Customize Workspace for Admins
+    if (state.myRole === "admin") {
+      const settingsIndex = mapped.findIndex((m) => m.to === "/settings");
+      const customizeItem = {
+        to: "/customize",
+        label: "Customize Workspace",
+        icon: Sliders,
+      };
+      if (settingsIndex >= 0) {
+        mapped.splice(settingsIndex, 0, customizeItem);
+      } else {
+        mapped.push(customizeItem);
+      }
+    }
+    return mapped;
+  }, [getVisibleNavigation, state.myRole, state.meId]);
 
   const [favsOpen, setFavsOpen] = useState(() => {
     if (typeof window !== "undefined") {
@@ -146,7 +215,20 @@ function SidebarNav({
   };
 
   return (
-    <div className="flex h-full flex-col select-none touch-none bg-gradient-to-b from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7]">
+    <div
+      className={cn(
+        "flex h-full flex-col select-none touch-none",
+        !settings.branding.sidebarBackgroundColor || settings.branding.sidebarBackgroundColor === "#FAF6EE"
+          ? "bg-gradient-to-b from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7]"
+          : "",
+      )}
+      style={{
+        backgroundColor:
+          settings.branding.sidebarBackgroundColor && settings.branding.sidebarBackgroundColor !== "#FAF6EE"
+            ? settings.branding.sidebarBackgroundColor
+            : undefined,
+      }}
+    >
       {/* Workspace Branding / Switcher & Minimize Toggle */}
       <div
         className={cn(
@@ -162,14 +244,14 @@ function SidebarNav({
                 title="Acme Inc. workspace"
               >
                 <img
-                  src={askivoMark}
-                  alt="Askivo"
+                  src={settings.branding.logoUrl || askivoMark}
+                  alt={settings.branding.name || "Askivo"}
                   className="size-7 rounded-lg object-contain"
                 />
               </DropdownMenuTrigger>
               <DropdownMenuContent side="right" align="start" className="w-56 bg-[#FAF8F5] border border-[#E8E3D8]">
                 <DropdownMenuLabel>Workspaces</DropdownMenuLabel>
-                <DropdownMenuItem>Acme Inc. ✓</DropdownMenuItem>
+                <DropdownMenuItem>{settings.branding.name || "Acme Inc."} ✓</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => toast.info("Multiple workspaces are coming soon.")}>
                   + Create workspace
                 </DropdownMenuItem>
@@ -192,26 +274,41 @@ function SidebarNav({
           <>
             <DropdownMenu>
               <DropdownMenuTrigger
-                className="flex min-w-0 flex-1 items-center gap-2 rounded-xl p-1.5 text-left hover:bg-[#EFECE5] transition-colors cursor-pointer"
+                className={cn(
+                  "flex min-w-0 flex-1 items-center gap-2 rounded-xl p-1.5 text-left transition-colors cursor-pointer",
+                  isDarkSidebar ? "hover:bg-white/10" : "hover:bg-[#EFECE5]",
+                )}
               >
                 <img
-                  src={askivoMark}
-                  alt="Askivo"
+                  src={settings.branding.logoUrl || askivoMark}
+                  alt={settings.branding.name || "Askivo"}
                   className="size-7 rounded-lg object-contain shrink-0"
                 />
                 <span className="min-w-0 flex-1 whitespace-nowrap overflow-hidden">
-                  <span className="block text-sm font-bold tracking-tight text-[#111111] whitespace-nowrap">
-                    ASKIVO
+                  <span
+                    className={cn(
+                      "block text-sm font-bold tracking-tight whitespace-nowrap truncate",
+                      isDarkSidebar ? "text-white" : "text-[#111111]",
+                    )}
+                  >
+                    {settings.branding.name || "ASKIVO"}
                   </span>
-                  <span className="block truncate text-[11px] text-[#777777] whitespace-nowrap">
-                    Acme Inc. workspace
+                  <span
+                    className={cn(
+                      "block truncate text-[11px] whitespace-nowrap",
+                      isDarkSidebar ? "text-white/70" : "text-[#777777]",
+                    )}
+                  >
+                    {settings.branding.description || "Acme Inc. workspace"}
                   </span>
                 </span>
-                <ChevronsUpDown className="size-3.5 text-[#888888] shrink-0" />
+                <ChevronsUpDown
+                  className={cn("size-3.5 shrink-0", isDarkSidebar ? "text-white/60" : "text-[#888888]")}
+                />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="w-56 bg-[#FAF8F5] border border-[#E8E3D8]">
                 <DropdownMenuLabel>Workspaces</DropdownMenuLabel>
-                <DropdownMenuItem>Acme Inc. ✓</DropdownMenuItem>
+                <DropdownMenuItem>{settings.branding.name || "Acme Inc."} ✓</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => toast.info("Multiple workspaces are coming soon.")}>
                   + Create workspace
                 </DropdownMenuItem>
@@ -222,7 +319,12 @@ function SidebarNav({
               <button
                 type="button"
                 onClick={onToggleCollapse}
-                className="flex size-8 items-center justify-center rounded-xl text-[#777777] hover:text-[#111111] hover:bg-[#EFECE5] transition-colors cursor-pointer shrink-0 ml-1"
+                className={cn(
+                  "flex size-8 items-center justify-center rounded-xl transition-colors cursor-pointer shrink-0 ml-1",
+                  isDarkSidebar
+                    ? "text-white/70 hover:text-white hover:bg-white/15"
+                    : "text-[#777777] hover:text-[#111111] hover:bg-[#EFECE5]",
+                )}
                 title="Minimize sidebar"
                 aria-label="Minimize sidebar"
               >
@@ -239,6 +341,20 @@ function SidebarNav({
           <DropdownMenuTrigger asChild>
             <Button
               size="sm"
+              style={{
+                backgroundColor:
+                  settings.branding.buttonColor &&
+                    settings.branding.buttonColor !== "#008080" &&
+                    settings.branding.buttonColor !== "#111111"
+                    ? settings.branding.buttonColor
+                    : undefined,
+                borderRadius:
+                  settings.branding.buttonRadius === "full"
+                    ? "9999px"
+                    : settings.branding.buttonRadius === "xl"
+                      ? "1rem"
+                      : undefined,
+              }}
               className={cn(
                 "bg-[#111111] text-white hover:bg-[#222222] text-xs font-medium h-9 rounded-xl cursor-pointer shadow-2xs shrink-0 transition-all",
                 collapsed ? "size-9 p-0 flex items-center justify-center" : "w-full gap-2",
@@ -284,19 +400,43 @@ function SidebarNav({
             onSearch?.();
           }}
           className={cn(
-            "flex h-9 items-center rounded-xl border border-[#E9E4DC] bg-white hover:bg-[#FAF8F5] text-xs text-muted-foreground shadow-2xs transition-all cursor-pointer group shrink-0",
+            "flex h-9 items-center rounded-xl border text-xs shadow-2xs transition-all cursor-pointer group shrink-0",
+            isDarkSidebar
+              ? "border-white/15 bg-white/10 text-white/70 hover:bg-white/15 hover:text-white"
+              : "border-[#E9E4DC] bg-white hover:bg-[#FAF8F5] text-muted-foreground",
             collapsed ? "size-9 p-0 justify-center" : "w-full px-3 gap-2",
           )}
           title={collapsed ? "Search projects, tasks, people… (⌘K)" : undefined}
           aria-label="Search projects, tasks, people"
         >
-          <Search className="size-3.5 shrink-0 text-[#777777] group-hover:text-[#111111] transition-colors" />
+          <Search
+            className={cn(
+              "size-3.5 shrink-0 transition-colors",
+              isDarkSidebar
+                ? "text-white/60 group-hover:text-white"
+                : "text-[#777777] group-hover:text-[#111111]",
+            )}
+          />
           {!collapsed && (
             <>
-              <span className="flex-1 text-left font-normal truncate text-[11px] text-[#666666] group-hover:text-[#111111] transition-colors whitespace-nowrap">
+              <span
+                className={cn(
+                  "flex-1 text-left font-normal truncate text-[11px] transition-colors whitespace-nowrap",
+                  isDarkSidebar
+                    ? "text-white/70 group-hover:text-white"
+                    : "text-[#666666] group-hover:text-[#111111]",
+                )}
+              >
                 Search projects, tasks…
               </span>
-              <kbd className="rounded-full border border-[#E9E4DC] bg-[#FAF8F5] px-2 py-0.5 text-[9px] font-medium text-[#777777] whitespace-nowrap shrink-0">
+              <kbd
+                className={cn(
+                  "rounded-full border px-2 py-0.5 text-[9px] font-medium whitespace-nowrap shrink-0",
+                  isDarkSidebar
+                    ? "border-white/15 bg-white/10 text-white/70"
+                    : "border-[#E9E4DC] bg-[#FAF8F5] text-[#777777]",
+                )}
+              >
                 ⌘K
               </kbd>
             </>
@@ -305,14 +445,21 @@ function SidebarNav({
       </div>
 
       {/* Rail Mode Subtle Divider */}
-      {collapsed && <div className="w-8 h-px bg-[#E8E3D8] mx-auto mb-2 shrink-0" />}
+      {collapsed && (
+        <div
+          className={cn(
+            "w-8 h-px mx-auto mb-2 shrink-0",
+            isDarkSidebar ? "bg-white/15" : "bg-[#E8E3D8]",
+          )}
+        />
+      )}
 
       {/* Main Nav Items */}
       <nav
         className="flex-1 space-y-1 overflow-y-auto px-2 pb-3 no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
         aria-label="Main"
       >
-        {NAV.map((n) => {
+        {visibleNav.map((n) => {
           const active = isActive(n.to);
           return (
             <Link
@@ -323,13 +470,26 @@ function SidebarNav({
               className={cn(
                 "relative flex h-9 items-center rounded-xl text-xs transition-colors shrink-0",
                 active
-                  ? "bg-white font-semibold text-[#111111] shadow-2xs border border-[#E9E4DC]"
-                  : "text-[#6B7280] hover:bg-white/70 hover:text-[#111111]",
+                  ? isDarkSidebar
+                    ? "bg-white/20 font-semibold text-white shadow-2xs border border-white/20"
+                    : "bg-white font-semibold text-[#111111] shadow-2xs border border-[#E9E4DC]"
+                  : isDarkSidebar
+                    ? "text-white/75 hover:bg-white/10 hover:text-white"
+                    : "text-[#6B7280] hover:bg-white/70 hover:text-[#111111]",
                 collapsed ? "size-9 mx-auto justify-center p-0" : "w-full px-2.5 gap-2.5",
               )}
             >
               <n.icon
-                className={cn("size-4 shrink-0", active ? "text-[#111111]" : "text-[#777777]")}
+                className={cn(
+                  "size-4 shrink-0",
+                  active
+                    ? isDarkSidebar
+                      ? "text-white"
+                      : "text-[#111111]"
+                    : isDarkSidebar
+                      ? "text-white/70"
+                      : "text-[#777777]",
+                )}
               />
               {!collapsed && (
                 <span className="flex-1 truncate whitespace-nowrap text-xs">{n.label}</span>
@@ -352,12 +512,24 @@ function SidebarNav({
             <CollapsibleTrigger asChild>
               <button
                 type="button"
-                className="group flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wider text-[#777777] hover:bg-[#EFECE5] hover:text-[#111111] transition-colors cursor-pointer select-none"
+                className={cn(
+                  "group flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wider transition-colors cursor-pointer select-none",
+                  isDarkSidebar
+                    ? "text-white/70 hover:bg-white/10 hover:text-white"
+                    : "text-[#777777] hover:bg-[#EFECE5] hover:text-[#111111]",
+                )}
               >
                 <span className="flex items-center gap-1.5">
                   <Star className="size-3 text-[#888888] group-hover:text-amber-500 transition-colors" />
                   <span>Favorites</span>
-                  <span className="ml-1 rounded-full bg-[#E5E0D5] dark:bg-muted px-1.5 py-0.2 text-[9px] font-bold text-[#666666]">
+                  <span
+                    className={cn(
+                      "ml-1 rounded-full px-1.5 py-0.2 text-[9px] font-bold",
+                      isDarkSidebar
+                        ? "bg-white/20 text-white"
+                        : "bg-[#E5E0D5] text-[#666666]",
+                    )}
+                  >
                     {favs.length}
                   </span>
                 </span>
@@ -379,8 +551,12 @@ function SidebarNav({
                   className={cn(
                     "flex items-center gap-2.5 rounded-xl pl-5 pr-2.5 py-1.5 text-xs transition-colors",
                     path === `/projects/${p.id}`
-                      ? "bg-[#FFFFFF] font-semibold text-[#171717] shadow-2xs border border-[#E9E4DC]"
-                      : "text-[#6B7280] hover:bg-[#FFFFFF]/70 hover:text-[#171717]",
+                      ? isDarkSidebar
+                        ? "bg-white/20 font-semibold text-white shadow-2xs border border-white/20"
+                        : "bg-[#FFFFFF] font-semibold text-[#171717] shadow-2xs border border-[#E9E4DC]"
+                      : isDarkSidebar
+                        ? "text-white/75 hover:bg-white/10 hover:text-white"
+                        : "text-[#6B7280] hover:bg-[#FFFFFF]/70 hover:text-[#171717]",
                   )}
                 >
                   <span className={cn("size-2 rounded-full shrink-0", colorClass(p.color))} />
@@ -397,12 +573,24 @@ function SidebarNav({
             <CollapsibleTrigger asChild>
               <button
                 type="button"
-                className="group flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wider text-[#777777] hover:bg-[#EFECE5] hover:text-[#111111] transition-colors cursor-pointer select-none"
+                className={cn(
+                  "group flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wider transition-colors cursor-pointer select-none",
+                  isDarkSidebar
+                    ? "text-white/70 hover:bg-white/10 hover:text-white"
+                    : "text-[#777777] hover:bg-[#EFECE5] hover:text-[#111111]",
+                )}
               >
                 <span className="flex items-center gap-1.5">
                   <Clock className="size-3 text-[#888888] group-hover:text-primary transition-colors" />
                   <span>Recent Projects</span>
-                  <span className="ml-1 rounded-full bg-[#E5E0D5] dark:bg-muted px-1.5 py-0.2 text-[9px] font-bold text-[#666666]">
+                  <span
+                    className={cn(
+                      "ml-1 rounded-full px-1.5 py-0.2 text-[9px] font-bold",
+                      isDarkSidebar
+                        ? "bg-white/20 text-white"
+                        : "bg-[#E5E0D5] text-[#666666]",
+                    )}
+                  >
                     {recent.length}
                   </span>
                 </span>
@@ -424,8 +612,12 @@ function SidebarNav({
                   className={cn(
                     "flex items-center gap-2.5 rounded-xl pl-5 pr-2.5 py-1.5 text-xs transition-colors",
                     path === `/projects/${p.id}`
-                      ? "bg-[#FFFFFF] font-semibold text-[#171717] shadow-2xs border border-[#E9E4DC]"
-                      : "text-[#6B7280] hover:bg-[#FFFFFF]/70 hover:text-[#171717]",
+                      ? isDarkSidebar
+                        ? "bg-white/20 font-semibold text-white shadow-2xs border border-white/20"
+                        : "bg-[#FFFFFF] font-semibold text-[#171717] shadow-2xs border border-[#E9E4DC]"
+                      : isDarkSidebar
+                        ? "text-white/75 hover:bg-white/10 hover:text-white"
+                        : "text-[#6B7280] hover:bg-[#FFFFFF]/70 hover:text-[#171717]",
                   )}
                 >
                   <span className={cn("size-2 rounded-full shrink-0", colorClass(p.color))} />
@@ -515,11 +707,19 @@ function SidebarNav({
       </nav>
 
       {/* User Profile Footer */}
-      <div className="border-t border-[#E8E3D8] p-2 shrink-0">
+      <div
+        className={cn(
+          "border-t p-2 shrink-0 transition-colors",
+          isDarkSidebar ? "border-white/10" : "border-[#E8E3D8]",
+        )}
+      >
         <DropdownMenu>
           <DropdownMenuTrigger
             className={cn(
-              "flex items-center rounded-xl hover:bg-[#EFECE5] transition-colors cursor-pointer",
+              "flex items-center rounded-xl transition-colors cursor-pointer",
+              isDarkSidebar
+                ? "hover:bg-white/10 text-white"
+                : "hover:bg-[#EFECE5] text-[#111111]",
               collapsed ? "size-9 mx-auto justify-center p-0" : "w-full gap-2.5 p-1.5 text-left",
             )}
             title={collapsed ? `${me?.name || "User"} (${me?.role || "Member"})` : undefined}
@@ -528,18 +728,41 @@ function SidebarNav({
             {!collapsed && (
               <>
                 <span className="min-w-0 flex-1 whitespace-nowrap overflow-hidden">
-                  <span className="block truncate text-xs font-semibold text-[#111111] whitespace-nowrap">
+                  <span
+                    className={cn(
+                      "block truncate text-xs font-semibold whitespace-nowrap",
+                      isDarkSidebar ? "text-white" : "text-[#111111]",
+                    )}
+                  >
                     {me?.name}
                   </span>
-                  <span className="block truncate text-[11px] text-[#777777] whitespace-nowrap">
+                  <span
+                    className={cn(
+                      "block truncate text-[11px] whitespace-nowrap",
+                      isDarkSidebar ? "text-white/70" : "text-[#777777]",
+                    )}
+                  >
                     {me?.role} · {state.myRole ? ROLE_LABEL[state.myRole] : "Member"}
                   </span>
                 </span>
-                <ChevronsUpDown className="size-3.5 text-[#888888] shrink-0" />
+                <ChevronsUpDown
+                  className={cn(
+                    "size-3.5 shrink-0",
+                    isDarkSidebar ? "text-white/70" : "text-[#888888]",
+                  )}
+                />
               </>
             )}
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-52 bg-[#FAF8F5] border border-[#E8E3D8]">
+            {state.myRole === "admin" && (
+              <DropdownMenuItem asChild>
+                <Link to="/customize">
+                  <Sliders className="size-4 mr-2 text-[#008080]" />
+                  Customize Workspace
+                </Link>
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem asChild>
               <Link to="/settings">
                 <Settings className="size-4 mr-2" />
@@ -570,6 +793,17 @@ export function GlobalSearch({ open, setOpen }: { open: boolean; setOpen: (v: bo
       <CommandInput placeholder="Search projects, tasks, people, docs…" />
       <CommandList>
         <CommandEmpty>No results.</CommandEmpty>
+        {state.myRole === "admin" && (
+          <CommandGroup heading="Administration">
+            <CommandItem
+              value="customize workspace settings branding permissions navigation dashboard control center"
+              onSelect={() => go(() => navigate({ to: "/customize" }))}
+            >
+              <Sliders className="size-4 mr-2 text-[#008080]" />
+              Customize Workspace
+            </CommandItem>
+          </CommandGroup>
+        )}
         <CommandGroup heading="Projects">
           {state.projects.map((p) => (
             <CommandItem
@@ -751,7 +985,8 @@ export function NotificationBell() {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { ui } = useStore();
+  const { state, ui } = useStore();
+  const { settings } = useWorkspaceSettings();
   const { isConnected: isAiConnected } = useUserAiConfig();
   const navigate = useNavigate();
   const [mobileAi, setMobileAi] = useState(false);
@@ -888,27 +1123,74 @@ export function AppShell({ children }: { children: ReactNode }) {
     prevPathRef.current = path;
   }, [path, ui]);
 
-  const showAiDock = wide && ui.aiOpen && !isAiPage;
+  const myMemberOverride = settings.permissions?.memberOverrides?.[state.meId];
+  const canUseAi = settings.ai.enabled !== false && myMemberOverride?.aiAccess !== false;
+  const canUseSideAi =
+    canUseAi && settings.ai.launcherEnabled !== false && myMemberOverride?.sideAiChat !== false;
+  const showAiDock = canUseSideAi && wide && ui.aiOpen && !isAiPage;
+
+  const launcherIconMap = {
+    bot: Bot,
+    sparkles: Sparkles,
+    message: MessageSquare,
+    zap: Zap,
+    brain: Brain,
+    wand: Wand2,
+  } as const;
+  const LauncherIcon = launcherIconMap[settings.ai.launcherIcon || "bot"] || Bot;
 
   return (
     <div className="fixed inset-0 h-screen w-screen overflow-hidden overscroll-none touch-pan-y bg-white dark:bg-background p-3 sm:p-3.5 text-[#111111] flex gap-3 sm:gap-3.5 select-none">
       {/* 1. Main Dashboard Container (Sidebar + Main Workspace) */}
-      <div className="flex-1 flex h-full min-w-0 overflow-hidden overscroll-none rounded-[28px] md:rounded-[32px] border border-[#DDD7CB] dark:border-border bg-gradient-to-b from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] text-[#111111] font-sans antialiased shadow-[0_14px_45px_-10px_rgba(0,0,0,0.13),0_6px_18px_-2px_rgba(0,0,0,0.06),0_1px_3px_rgba(0,0,0,0.05)]">
-        {/* Persistent Left Sidebar (Desktop) */}
+      <div
+        className={cn(
+          "flex-1 flex h-full min-w-0 overflow-hidden overscroll-none rounded-[28px] md:rounded-[32px] border border-[#DDD7CB] dark:border-border text-[#111111] font-sans antialiased shadow-[0_14px_45px_-10px_rgba(0,0,0,0.13),0_6px_18px_-2px_rgba(0,0,0,0.06),0_1px_3px_rgba(0,0,0,0.05)]",
+          !settings.branding.backgroundColor || settings.branding.backgroundColor === "#FAF6EE"
+            ? "bg-gradient-to-b from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7]"
+            : "",
+        )}
+        style={{
+          backgroundColor:
+            settings.branding.backgroundColor && settings.branding.backgroundColor !== "#FAF6EE"
+              ? settings.branding.backgroundColor
+              : undefined,
+        }}
+      >
+        {/* Persistent Sidebar (Desktop) */}
         <aside
           className={cn(
-            "hidden md:flex flex-col h-full overflow-hidden overscroll-none border-r border-[#E9E4DC] dark:border-border bg-gradient-to-b from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] transition-[width] duration-300 ease-[cubic-bezier(0.2,0,0,1)] z-20 shrink-0 select-none",
+            "hidden md:flex flex-col h-full overflow-hidden overscroll-none border-[#E9E4DC] dark:border-border transition-[width] duration-300 ease-[cubic-bezier(0.2,0,0,1)] z-20 shrink-0 select-none",
+            settings.layout?.sidebarPosition === "right" ? "order-last border-l" : "border-r",
             !ui.sidebarOpen
               ? "w-0 border-none"
               : sidebarCollapsed
                 ? "w-[68px]"
-                : "w-[275px]",
+                : settings.layout?.sidebarWidth === "compact"
+                  ? "w-[225px]"
+                  : settings.layout?.sidebarWidth === "wide"
+                    ? "w-[310px]"
+                    : "w-[275px]",
+            !settings.branding.sidebarBackgroundColor || settings.branding.sidebarBackgroundColor === "#FAF6EE"
+              ? "bg-gradient-to-b from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7]"
+              : "",
           )}
+          style={{
+            backgroundColor:
+              settings.branding.sidebarBackgroundColor && settings.branding.sidebarBackgroundColor !== "#FAF6EE"
+                ? settings.branding.sidebarBackgroundColor
+                : undefined,
+          }}
         >
           <div
             className={cn(
               "h-full flex flex-col shrink-0 overflow-hidden overscroll-none transition-[width] duration-300 ease-[cubic-bezier(0.2,0,0,1)]",
-              sidebarCollapsed ? "w-[68px]" : "w-[275px]",
+              sidebarCollapsed
+                ? "w-[68px]"
+                : settings.layout?.sidebarWidth === "compact"
+                  ? "w-[225px]"
+                  : settings.layout?.sidebarWidth === "wide"
+                    ? "w-[310px]"
+                    : "w-[275px]",
             )}
           >
             <SidebarNav
@@ -923,7 +1205,19 @@ export function AppShell({ children }: { children: ReactNode }) {
         <Sheet open={ui.mobileNav} onOpenChange={ui.setMobileNav}>
           <SheetContent
             side="left"
-            className="w-[280px] max-w-[80vw] bg-gradient-to-b from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-0 text-[#111111] border-r border-[#E9E4DC]"
+            hideClose
+            className={cn(
+              "w-[280px] max-w-[80vw] p-0 text-[#111111] border-r border-[#E9E4DC]",
+              !settings.branding.sidebarBackgroundColor || settings.branding.sidebarBackgroundColor === "#FAF6EE"
+                ? "bg-gradient-to-b from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7]"
+                : "",
+            )}
+            style={{
+              backgroundColor:
+                settings.branding.sidebarBackgroundColor && settings.branding.sidebarBackgroundColor !== "#FAF6EE"
+                  ? settings.branding.sidebarBackgroundColor
+                  : undefined,
+            }}
           >
             <SheetTitle className="sr-only">Navigation</SheetTitle>
             <SidebarNav
@@ -944,23 +1238,76 @@ export function AppShell({ children }: { children: ReactNode }) {
           ) : (
             /* Regular Workspace Pages */
             <>
-              {/* Mobile-only Header for Navigation Trigger */}
-              <header className="md:hidden flex h-12 shrink-0 items-center px-4 z-10 bg-transparent">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-8 text-[#777777] hover:text-[#111111] hover:bg-[#EFECE5]"
-                  aria-label="Open navigation"
-                  onClick={() => ui.setMobileNav(true)}
-                >
-                  <Menu className="size-4" />
-                </Button>
+              {/* Mobile Top Header: Drawer Trigger + Brand Logo & Name + Quick Actions */}
+              <header className="md:hidden flex h-14 shrink-0 items-center justify-between px-3 sm:px-4 z-20 bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] border-b border-[#E9E4DC] shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-10 text-[#171717] hover:text-[#008080] hover:bg-[#EFECE5] rounded-xl cursor-pointer active:scale-95 transition-all shrink-0"
+                    aria-label="Open navigation drawer"
+                    onClick={() => ui.setMobileNav(true)}
+                  >
+                    <Menu className="size-6 stroke-[2.2]" />
+                  </Button>
+
+                  <Link
+                    to="/"
+                    className="flex items-center gap-2 select-none group cursor-pointer"
+                    aria-label="Askivo home"
+                  >
+                    <img
+                      src={settings.branding.logoUrl || askivoMark}
+                      alt={settings.branding.name || "Askivo logo"}
+                      className="size-7 rounded-lg object-contain shadow-2xs group-hover:scale-105 transition-transform shrink-0"
+                    />
+                    <span className="text-base font-extrabold tracking-tight text-[#171717] truncate max-w-[140px]">
+                      {settings.branding.name || "Askivo"}
+                    </span>
+                  </Link>
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-9 text-[#6B7280] hover:text-[#171717] hover:bg-[#EFECE5] rounded-xl cursor-pointer"
+                    aria-label="Search workspace"
+                    onClick={() => setSearch(true)}
+                  >
+                    <Search className="size-4.5" />
+                  </Button>
+                  <NotificationBell />
+                </div>
               </header>
 
-              <main className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain bg-white dark:bg-background no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden select-text">
+              <main
+                className={cn(
+                  "flex-1 overflow-y-auto overflow-x-hidden overscroll-contain no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden select-text transition-colors",
+                  (!settings.branding.backgroundColor || settings.branding.backgroundColor === "#FAF6EE") &&
+                  "bg-white dark:bg-background",
+                )}
+                style={
+                  settings.branding.backgroundColor && settings.branding.backgroundColor !== "#FAF6EE"
+                    ? { backgroundColor: settings.branding.backgroundColor }
+                    : undefined
+                }
+              >
                 <div
                   className={cn(
-                    "mx-auto max-w-[1280px] py-6 transition-all duration-200",
+                    "mx-auto transition-all duration-200",
+                    settings.layout?.contentWidth === "compact"
+                      ? "max-w-[1024px]"
+                      : settings.layout?.contentWidth === "wide"
+                        ? "max-w-[1536px]"
+                        : settings.layout?.contentWidth === "full"
+                          ? "max-w-none"
+                          : "max-w-[1280px]",
+                    settings.layout?.pageDensity === "compact"
+                      ? "py-3"
+                      : settings.layout?.pageDensity === "spacious"
+                        ? "py-8"
+                        : "py-6",
                     showAiDock ? "px-3 sm:px-5 md:px-6" : "px-4 sm:px-6 md:px-8",
                   )}
                 >
@@ -1046,7 +1393,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       )}
 
       {/* Floating Bottom-Right AI Assistant Trigger Icon */}
-      {!isAiPage && !ui.aiOpen && (
+      {canUseSideAi && !isAiPage && !ui.aiOpen && (
         <div className="fixed bottom-6 right-6 z-40">
           <button
             type="button"
@@ -1056,10 +1403,14 @@ export function AppShell({ children }: { children: ReactNode }) {
               if (wide) ui.setAiOpen(true);
               else setMobileAi(true);
             }}
-            className="group relative flex size-13 items-center justify-center rounded-full bg-[#111111] text-white shadow-[0_8px_24px_rgba(0,0,0,0.24)] hover:shadow-[0_12px_28px_rgba(0,0,0,0.32)] hover:scale-105 active:scale-95 transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 cursor-pointer"
+            style={{
+              backgroundColor: settings.ai.launcherColor || "#111111",
+              color: settings.ai.launcherIconColor || "#FFFFFF",
+            }}
+            className="group relative flex size-13 items-center justify-center rounded-full shadow-[0_8px_24px_rgba(0,0,0,0.24)] hover:shadow-[0_12px_28px_rgba(0,0,0,0.32)] hover:scale-105 active:scale-95 transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 cursor-pointer"
           >
-            <Bot className="size-6 text-white transition-transform group-hover:rotate-6" />
-            {isAiConnected && (
+            <LauncherIcon className="size-6 transition-transform group-hover:rotate-6" />
+            {isAiConnected && settings.ai.launcherShowStatusDot !== false && (
               <span className="absolute -top-1 -right-1 flex size-3.5">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                 <span className="relative inline-flex size-3.5 rounded-full border-2 border-white bg-emerald-500" />
@@ -1073,6 +1424,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <Sheet open={mobileAi} onOpenChange={setMobileAi}>
         <SheetContent
           side="right"
+          hideClose
           className="w-full sm:max-w-md p-0 bg-[#FAF8F5] border-l border-[#E8E3D8] text-[#111111]"
         >
           <SheetTitle className="sr-only">AI Assistant</SheetTitle>

@@ -62,6 +62,7 @@ import {
   generateOutlookCalendarUrl,
 } from "@/lib/calendar-links";
 import { cn } from "@/lib/utils";
+import { useWorkspaceSettings } from "@/lib/workspace-settings-hook";
 
 export const Route = createFileRoute("/_authenticated/calendar")({
   head: pageHead(
@@ -87,6 +88,8 @@ function formatEventTime(startIso: string, endIso?: string) {
 function CalendarPage() {
   const { state, ui } = useStore();
   const { createCalendarEvent, deleteCalendarEvent } = useActions();
+  const { settings } = useWorkspaceSettings();
+  const bannerBg = settings.branding.bannerBackgroundColor || "";
   const dispatchEmail = useServerFn(sendCalendarEventEmail);
 
   const selectableMembers = useMemo(() => {
@@ -104,6 +107,7 @@ function CalendarPage() {
   const [proj, setProj] = useState("all");
   const [who, setWho] = useState("all");
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
+  const [mobileActiveDate, setMobileActiveDate] = useState<Date>(() => new Date());
 
   // Selected meeting view / details modal
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
@@ -157,6 +161,11 @@ function CalendarPage() {
   const selectedIso = selectedDate ? formatISO(selectedDate, { representation: "date" }) : null;
   const selectedDayTasks = selectedIso ? tasks.filter((t) => t.dueDate === selectedIso) : [];
   const selectedDayMilestones = selectedIso ? milestones.filter((m) => m.date === selectedIso) : [];
+
+  const activeIso = formatISO(mobileActiveDate, { representation: "date" });
+  const activeDayTasks = tasks.filter((t) => t.dueDate === activeIso);
+  const activeDayMilestones = milestones.filter((m) => m.date === activeIso);
+  const activeDayEvents = events.filter((e) => e.date === activeIso);
 
   const handleOpenCreateMeeting = (defaultDate?: string) => {
     const todayStr = format(new Date(), "yyyy-MM-dd");
@@ -251,9 +260,9 @@ function CalendarPage() {
   }, [selectedEvent]);
 
   return (
-    <div className="calendar-root space-y-3.5">
+    <div className="calendar-root space-y-3 sm:space-y-4 pb-24 sm:pb-16">
       {/* 1. Top Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-0.5">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-0.5">
         <div>
           <div className="inline-flex items-center gap-2 rounded-full border border-[#E9E4DC] bg-[#FFFFFF] px-3 py-1 text-xs font-medium text-[#6B7280] shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
             <span className="size-2 rounded-full bg-[#008080]" />
@@ -268,70 +277,81 @@ function CalendarPage() {
         </div>
 
         {/* Action Controls */}
-        <div className="flex flex-wrap items-center gap-2">
-          <Select value={proj} onValueChange={setProj}>
-            <SelectTrigger
-              className="h-9 w-36 sm:w-40 rounded-full border-[#E9E4DC] bg-[#FFFFFF] text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#FAF6EE] cursor-pointer"
-              aria-label="Project filter"
+        <div
+          className={cn(
+            "flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto",
+            ui.aiOpen && "sm:flex-wrap",
+          )}
+        >
+          <div className="grid grid-cols-2 gap-2 w-full sm:w-auto">
+            <Select value={proj} onValueChange={setProj}>
+              <SelectTrigger
+                className="h-9 w-full sm:w-36 md:w-40 rounded-full border-[#E9E4DC] bg-[#FFFFFF] text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#FAF6EE] cursor-pointer"
+                aria-label="Project filter"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All projects</SelectItem>
+                {state.projects.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select value={who} onValueChange={setWho}>
+              <SelectTrigger
+                className="h-9 w-full sm:w-36 md:w-40 rounded-full border-[#E9E4DC] bg-[#FFFFFF] text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#FAF6EE] cursor-pointer"
+                aria-label="Assignee filter"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Everyone</SelectItem>
+                {state.members.map((m) => (
+                  <SelectItem key={m.id} value={m.id}>
+                    {m.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => handleOpenCreateMeeting()}
+              className="h-9 rounded-full border-[#E9E4DC] bg-[#FFFFFF] hover:bg-[#FAF6EE] text-xs font-semibold text-[#171717] shadow-2xs gap-1.5 px-3.5 cursor-pointer justify-center"
             >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All projects</SelectItem>
-              {state.projects.map((p) => (
-                <SelectItem key={p.id} value={p.id}>
-                  {p.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+              <Video className="size-3.5 text-purple-600" />
+              Meeting
+            </Button>
 
-          <Select value={who} onValueChange={setWho}>
-            <SelectTrigger
-              className="h-9 w-36 sm:w-40 rounded-full border-[#E9E4DC] bg-[#FFFFFF] text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#FAF6EE] cursor-pointer"
-              aria-label="Assignee filter"
+            <Button
+              size="sm"
+              onClick={() => ui.setCreateTaskOpen({})}
+              className="h-9 rounded-full bg-[#008080] hover:bg-[#007070] text-white shadow-xs text-xs font-semibold gap-1.5 px-4 cursor-pointer justify-center"
             >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Everyone</SelectItem>
-              {state.members.map((m) => (
-                <SelectItem key={m.id} value={m.id}>
-                  {m.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => handleOpenCreateMeeting()}
-            className="h-9 rounded-full border-[#E9E4DC] bg-[#FFFFFF] hover:bg-[#FAF6EE] text-xs font-semibold text-[#171717] shadow-2xs gap-1.5 px-3.5 cursor-pointer"
-          >
-            <Video className="size-3.5 text-purple-600" />
-            Meeting
-          </Button>
-
-          <Button
-            size="sm"
-            onClick={() => ui.setCreateTaskOpen({})}
-            className="h-9 rounded-full bg-[#008080] hover:bg-[#007070] text-white shadow-xs text-xs font-semibold gap-1.5 px-4 cursor-pointer"
-          >
-            <Plus className="size-3.5 stroke-[2.5]" />
-            Task
-          </Button>
+              <Plus className="size-3.5 stroke-[2.5]" />
+              Task
+            </Button>
+          </div>
         </div>
       </div>
 
       {/* 2. Calendar Overview Card */}
       <div
         className={cn(
-          "calendar-overview-card relative overflow-hidden rounded-[20px] border border-[#E9E4DC] bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-3.5 sm:p-4 shadow-[0_3px_12px_rgba(0,0,0,0.04)] justify-between gap-3",
+          "calendar-overview-card relative overflow-hidden rounded-[20px] border border-[#E9E4DC] p-3.5 sm:p-4 shadow-[0_3px_12px_rgba(0,0,0,0.04)] justify-between gap-3",
+          !bannerBg && "bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7]",
           ui.aiOpen
-            ? "flex flex-col xl:flex-row xl:items-center"
+            ? "flex flex-col 2xl:flex-row 2xl:items-center"
             : "flex flex-col lg:flex-row lg:items-center",
         )}
+        style={bannerBg ? { background: bannerBg } : undefined}
       >
         <svg
           className="pointer-events-none absolute right-0 top-0 h-full w-2/3 opacity-30 select-none"
@@ -360,11 +380,11 @@ function CalendarPage() {
         </svg>
 
         {/* Left: Heading, Icon, Description */}
-        <div className="relative z-10 flex items-center gap-3 shrink-0">
+        <div className="relative z-10 flex items-center gap-3 min-w-0">
           <div className="flex size-9 sm:size-10 shrink-0 items-center justify-center rounded-xl bg-[#F7EFE2] text-[#8C6D3F] shadow-2xs">
             <CalendarIcon className="size-4.5 sm:size-5" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h2 className="text-sm sm:text-base font-bold text-[#171717] tracking-tight">
               Calendar Overview
             </h2>
@@ -379,12 +399,12 @@ function CalendarPage() {
           className={cn(
             "relative z-10 items-center flex-1",
             ui.aiOpen
-              ? "grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 md:gap-4 w-full xl:max-w-2xl"
-              : "grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 md:gap-5 max-w-2xl",
+              ? "grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 w-full 2xl:max-w-2xl"
+              : "grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 md:gap-5 max-w-2xl",
           )}
         >
           {/* 1. Scheduled Meetings */}
-          <div className="flex items-center gap-2.5 min-w-0 border-l border-[#E9E4DC]/80 pl-3">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 rounded-xl bg-white/60 sm:bg-transparent border border-[#E9E4DC]/60 sm:border-none sm:border-l sm:border-[#E9E4DC]/80 p-2 sm:p-0 sm:pl-3">
             <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#F5EEFB] text-[#7E22CE]">
               <Video className="size-3.5" />
             </div>
@@ -399,7 +419,7 @@ function CalendarPage() {
           </div>
 
           {/* 2. Tasks Due */}
-          <div className="flex items-center gap-2.5 min-w-0 border-l border-[#E9E4DC]/80 pl-3">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 rounded-xl bg-white/60 sm:bg-transparent border border-[#E9E4DC]/60 sm:border-none sm:border-l sm:border-[#E9E4DC]/80 p-2 sm:p-0 sm:pl-3">
             <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#F3EFEA] text-[#57534E]">
               <Clock className="size-3.5" />
             </div>
@@ -414,7 +434,7 @@ function CalendarPage() {
           </div>
 
           {/* 3. Milestones */}
-          <div className="flex items-center gap-2.5 min-w-0 border-l border-[#E9E4DC]/80 pl-3">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 rounded-xl bg-white/60 sm:bg-transparent border border-[#E9E4DC]/60 sm:border-none sm:border-l sm:border-[#E9E4DC]/80 p-2 sm:p-0 sm:pl-3">
             <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#FEF3C7] text-[#B45309]">
               <Flag className="size-3.5" />
             </div>
@@ -429,7 +449,7 @@ function CalendarPage() {
           </div>
 
           {/* 4. Completed Tasks */}
-          <div className="flex items-center gap-2.5 min-w-0 border-l border-[#E9E4DC]/80 pl-3">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 rounded-xl bg-white/60 sm:bg-transparent border border-[#E9E4DC]/60 sm:border-none sm:border-l sm:border-[#E9E4DC]/80 p-2 sm:p-0 sm:pl-3">
             <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#EAF5EE] text-[#1E7E4E]">
               <CheckCircle2 className="size-3.5" />
             </div>
@@ -446,40 +466,46 @@ function CalendarPage() {
       </div>
 
       {/* 3. Calendar Navigation Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
-        <div className="flex items-center gap-1.5">
-          <Button
-            variant="outline"
-            size="icon"
-            className="size-7 sm:size-8 rounded-full border-[#E9E4DC] bg-[#FFFFFF] hover:bg-[#FAF6EE] text-[#171717] shadow-2xs cursor-pointer"
-            aria-label="Previous"
-            onClick={() => step(-1)}
-          >
-            <ChevronLeft className="size-3.5 sm:size-4" />
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-7 sm:h-8 rounded-full border-[#E9E4DC] bg-[#FFFFFF] hover:bg-[#FAF6EE] text-xs font-semibold text-[#171717] px-3 shadow-2xs cursor-pointer"
-            onClick={() => setCursor(new Date())}
-          >
-            Today
-          </Button>
-          <Button
-            variant="outline"
-            size="icon"
-            className="size-7 sm:size-8 rounded-full border-[#E9E4DC] bg-[#FFFFFF] hover:bg-[#FAF6EE] text-[#171717] shadow-2xs cursor-pointer"
-            aria-label="Next"
-            onClick={() => step(1)}
-          >
-            <ChevronRight className="size-3.5 sm:size-4" />
-          </Button>
-          <h2 className="ml-2 text-sm sm:text-base font-bold text-[#171717] tracking-tight">
+      <div className="flex flex-col xs:flex-row items-stretch xs:items-center justify-between gap-2.5 pt-0.5">
+        <div className="flex items-center justify-between xs:justify-start gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-1">
+            <Button
+              variant="outline"
+              size="icon"
+              className="size-7 sm:size-8 rounded-full border-[#E9E4DC] bg-[#FFFFFF] hover:bg-[#FAF6EE] text-[#171717] shadow-2xs cursor-pointer shrink-0"
+              aria-label="Previous"
+              onClick={() => step(-1)}
+            >
+              <ChevronLeft className="size-3.5 sm:size-4" />
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 sm:h-8 rounded-full border-[#E9E4DC] bg-[#FFFFFF] hover:bg-[#FAF6EE] text-xs font-semibold text-[#171717] px-2.5 sm:px-3 shadow-2xs cursor-pointer shrink-0"
+              onClick={() => {
+                const now = new Date();
+                setCursor(now);
+                setMobileActiveDate(now);
+              }}
+            >
+              Today
+            </Button>
+            <Button
+              variant="outline"
+              size="icon"
+              className="size-7 sm:size-8 rounded-full border-[#E9E4DC] bg-[#FFFFFF] hover:bg-[#FAF6EE] text-[#171717] shadow-2xs cursor-pointer shrink-0"
+              aria-label="Next"
+              onClick={() => step(1)}
+            >
+              <ChevronRight className="size-3.5 sm:size-4" />
+            </Button>
+          </div>
+          <h2 className="text-sm sm:text-base font-bold text-[#171717] tracking-tight whitespace-nowrap pl-1">
             {format(cursor, mode === "day" ? "EEEE, MMMM d, yyyy" : "MMMM yyyy")}
           </h2>
         </div>
 
-        <div className="flex items-center gap-0.5 rounded-full bg-[#FFFFFF] p-1 border border-[#E9E4DC] shadow-2xs">
+        <div className="flex items-center justify-center gap-0.5 rounded-full bg-[#FFFFFF] p-1 border border-[#E9E4DC] shadow-2xs shrink-0 self-center xs:self-auto">
           {(["month", "week", "day"] as const).map((m) => (
             <button
               key={m}
@@ -502,29 +528,44 @@ function CalendarPage() {
         {mode !== "day" && (
           <div className="grid grid-cols-7 border-b border-[#E9E4DC] bg-[#FAF6EE]">
             {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
-              <div key={d} className="px-2 py-1.5 text-center text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">
+              <div key={d} className="px-1 sm:px-2 py-1.5 text-center text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">
                 {d}
               </div>
             ))}
           </div>
         )}
-        <div className={cn("grid", mode === "day" ? "grid-cols-1" : "grid-cols-7")}>
+
+        {/* Month & Day Grid (and Desktop Week Grid) */}
+        <div
+          className={cn(
+            "grid",
+            mode === "day" ? "grid-cols-1" : "grid-cols-7",
+            mode === "week" && "hidden sm:grid",
+          )}
+        >
           {days.map((day) => {
             const iso = formatISO(day, { representation: "date" });
             const dt = tasks.filter((t) => t.dueDate === iso);
             const dm = milestones.filter((m) => m.date === iso);
-            const isSelected = selectedDate ? isSameDay(day, selectedDate) : false;
             const de = events.filter((e) => e.date === iso);
+            const isSelected = selectedDate ? isSameDay(day, selectedDate) : false;
+            const isActive = isSameDay(day, mobileActiveDate);
             const totalItems = de.length + dm.length + dt.length;
 
             return (
               <div
                 key={iso}
-                onClick={() => setSelectedDate(day)}
+                onClick={() => {
+                  setMobileActiveDate(day);
+                  if (typeof window !== "undefined" && window.innerWidth >= 768) {
+                    setSelectedDate(day);
+                  }
+                }}
                 className={cn(
                   "group relative border-b border-r border-[#E9E4DC]/70 p-1 sm:p-1.5 cursor-pointer transition-colors hover:bg-[#FAF6EE]/50",
-                  mode === "month" ? "h-14 sm:h-16 lg:h-[66px] overflow-hidden" : "min-h-48",
+                  mode === "month" ? "min-h-[50px] sm:h-16 lg:h-[70px] overflow-hidden" : "min-h-48",
                   mode === "month" && !isSameMonth(day, cursor) && "bg-[#FAF8F5]/60 text-[#A8A29E]",
+                  isActive && "bg-teal-50/50 sm:bg-transparent ring-1 ring-inset ring-[#008080]/30 sm:ring-0",
                   isSelected && "ring-2 ring-[#008080] ring-inset bg-[#FAF6EE]/70",
                 )}
               >
@@ -534,12 +575,14 @@ function CalendarPage() {
                       "flex size-5 sm:size-5.5 items-center justify-center rounded-full text-[10.5px] font-medium transition-colors",
                       isToday(day)
                         ? "bg-[#008080] font-bold text-white shadow-2xs"
-                        : "text-[#171717] group-hover:font-semibold",
+                        : isActive
+                          ? "bg-teal-100 text-[#008080] font-bold sm:bg-transparent sm:text-[#171717]"
+                          : "text-[#171717] group-hover:font-semibold",
                     )}
                   >
                     {format(day, "d")}
                   </span>
-                  <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <div className="hidden sm:flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
                     <button
                       aria-label={`Schedule meeting on ${iso}`}
                       title="Schedule meeting"
@@ -565,12 +608,34 @@ function CalendarPage() {
                   </div>
                 </div>
 
-                <div className="space-y-0.5">
+                {/* Mobile View: Event Indicator Badges / Dots */}
+                <div className="sm:hidden flex flex-wrap items-center justify-center gap-1 pt-0.5">
+                  {de.length > 0 && (
+                    <span className="size-1.5 rounded-full bg-purple-600 ring-1 ring-purple-300" title={`${de.length} meeting(s)`} />
+                  )}
+                  {dm.length > 0 && (
+                    <span className="size-1.5 rounded-full bg-amber-500 ring-1 ring-amber-300" title={`${dm.length} milestone(s)`} />
+                  )}
+                  {dt.length > 0 && (
+                    <span className="size-1.5 rounded-full bg-[#008080] ring-1 ring-teal-300" title={`${dt.length} task(s)`} />
+                  )}
+                  {totalItems > 3 && (
+                    <span className="text-[8px] font-bold text-[#8C6D3F] leading-none">
+                      +{totalItems - 3}
+                    </span>
+                  )}
+                </div>
+
+                {/* Desktop View: Full Text Pills */}
+                <div className="hidden sm:block space-y-0.5">
                   {/* Meetings */}
                   {de.slice(0, mode === "month" ? 1 : 10).map((e) => (
                     <button
                       key={e.id}
-                      onClick={() => setSelectedEvent(e)}
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        setSelectedEvent(e);
+                      }}
                       className="flex w-full items-center gap-1 truncate rounded border border-purple-200/80 bg-purple-50/90 text-purple-950 hover:bg-purple-100 px-1 py-0.2 text-left text-[9.5px] font-medium transition-colors"
                     >
                       <Video className="size-2 shrink-0 text-purple-600" />
@@ -597,8 +662,8 @@ function CalendarPage() {
                     .map((t) => (
                       <button
                         key={t.id}
-                        onClick={(e) => {
-                          e.stopPropagation();
+                        onClick={(ev) => {
+                          ev.stopPropagation();
                           ui.setOpenTaskId(t.id);
                         }}
                         className={cn(
@@ -626,7 +691,253 @@ function CalendarPage() {
             );
           })}
         </div>
+
+        {/* Mobile Week View: Stacked 7-Day Agenda List */}
+        {mode === "week" && (
+          <div className="sm:hidden divide-y divide-[#E9E4DC]/80 bg-white">
+            {days.map((day) => {
+              const iso = formatISO(day, { representation: "date" });
+              const dt = tasks.filter((t) => t.dueDate === iso);
+              const dm = milestones.filter((m) => m.date === iso);
+              const de = events.filter((e) => e.date === iso);
+              const isCurToday = isToday(day);
+
+              return (
+                <div
+                  key={iso}
+                  className={cn(
+                    "p-3 space-y-2 transition-colors",
+                    isCurToday ? "bg-teal-50/30" : "hover:bg-[#FAF8F5]",
+                  )}
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={cn(
+                          "flex size-6 items-center justify-center rounded-full text-xs font-bold",
+                          isCurToday ? "bg-[#008080] text-white" : "bg-[#FAF6EE] text-[#171717] border border-[#E9E4DC]",
+                        )}
+                      >
+                        {format(day, "d")}
+                      </span>
+                      <span className="text-xs font-bold text-[#171717]">
+                        {format(day, "EEEE")}
+                      </span>
+                      {isCurToday && (
+                        <span className="text-[10px] font-semibold text-[#008080] bg-teal-100/70 px-1.5 py-0.2 rounded-full">
+                          Today
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenCreateMeeting(iso)}
+                        className="p-1 rounded text-purple-700 hover:bg-purple-100/60"
+                        title="Schedule meeting"
+                        aria-label={`Schedule meeting on ${iso}`}
+                      >
+                        <Video className="size-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => ui.setCreateTaskOpen({ dueDate: iso })}
+                        className="p-1 rounded text-[#008080] hover:bg-teal-100/60"
+                        title="Add task"
+                        aria-label={`Add task on ${iso}`}
+                      >
+                        <Plus className="size-3" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Meetings */}
+                  {de.map((e) => (
+                    <button
+                      key={e.id}
+                      onClick={() => setSelectedEvent(e)}
+                      className="flex w-full items-center justify-between p-2 rounded-xl border border-purple-200/80 bg-purple-50/70 text-left gap-2"
+                    >
+                      <div className="flex items-center gap-1.5 truncate">
+                        <Video className="size-3 text-purple-600 shrink-0" />
+                        <span className="text-xs font-semibold text-purple-950 truncate">{e.title}</span>
+                      </div>
+                      <span className="text-[10px] text-purple-700 font-mono shrink-0">
+                        {formatEventTime(e.startTime)}
+                      </span>
+                    </button>
+                  ))}
+
+                  {/* Milestones */}
+                  {dm.map((m) => (
+                    <div key={m.id} className="p-2 rounded-xl border border-amber-200 bg-amber-50/80 text-xs font-medium text-amber-900 flex items-center justify-between">
+                      <span>◆ {m.title}</span>
+                      <span className="text-[10px] text-amber-700">{m.p.name}</span>
+                    </div>
+                  ))}
+
+                  {/* Tasks */}
+                  {dt.map((t) => (
+                    <button
+                      key={t.id}
+                      onClick={() => ui.setOpenTaskId(t.id)}
+                      className="flex w-full items-center justify-between p-2 rounded-xl border border-[#E9E4DC] bg-[#FAF8F5] text-left gap-2"
+                    >
+                      <div className="flex items-center gap-1.5 truncate">
+                        <span className={cn("size-2 shrink-0 rounded-full", colorClass(projectById(state, t.projectId)?.color ?? ""))} />
+                        <span className={cn("text-xs text-[#171717] truncate", t.status === "done" && "line-through text-[#9CA3AF]")}>
+                          {t.title}
+                        </span>
+                      </div>
+                      <PriorityPill priority={t.priority} />
+                    </button>
+                  ))}
+
+                  {de.length === 0 && dm.length === 0 && dt.length === 0 && (
+                    <p className="text-[10px] text-[#A8A29E] italic py-0.5">No scheduled events or deadlines</p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
+
+      {/* 5. Mobile Selected Day Agenda (Visible in Month View on mobile) */}
+      {mode === "month" && (
+        <div className="sm:hidden rounded-[20px] border border-[#E9E4DC] bg-white p-3.5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] space-y-3">
+          {/* Header */}
+          <div className="flex items-center justify-between pb-2 border-b border-[#E9E4DC]/80">
+            <div className="flex items-center gap-2">
+              <div className="flex size-7.5 items-center justify-center rounded-xl bg-[#FAF6EE] text-[#008080] border border-[#E9E4DC]">
+                <CalendarIcon className="size-3.5" />
+              </div>
+              <div>
+                <h3 className="text-xs font-bold text-[#171717] leading-tight">
+                  {isToday(mobileActiveDate) ? "Today · " : ""}
+                  {format(mobileActiveDate, "EEEE, MMM d, yyyy")}
+                </h3>
+                <p className="text-[10px] text-[#6B7280]">
+                  {activeDayEvents.length} meeting{activeDayEvents.length === 1 ? "" : "s"} · {activeDayTasks.length} task{activeDayTasks.length === 1 ? "" : "s"}
+                  {activeDayMilestones.length > 0 ? ` · ${activeDayMilestones.length} milestone${activeDayMilestones.length === 1 ? "" : "s"}` : ""}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => handleOpenCreateMeeting(activeIso)}
+                className="h-7 text-[11px] rounded-full px-2.5 gap-1 border-[#E9E4DC] bg-white text-[#171717]"
+              >
+                <Video className="size-3 text-purple-600" />
+                Meeting
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => ui.setCreateTaskOpen({ dueDate: activeIso })}
+                className="h-7 text-[11px] rounded-full px-2.5 gap-1 bg-[#008080] text-white hover:bg-[#007070]"
+              >
+                <Plus className="size-3" />
+                Task
+              </Button>
+            </div>
+          </div>
+
+          {/* Schedule List */}
+          <div className="space-y-2">
+            {/* Meetings */}
+            {activeDayEvents.map((e) => (
+              <div
+                key={e.id}
+                className="flex items-center justify-between p-2.5 rounded-xl border border-purple-200/80 bg-purple-50/50 gap-2"
+              >
+                <button
+                  type="button"
+                  onClick={() => setSelectedEvent(e)}
+                  className="flex-1 text-left min-w-0"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span className="flex size-5 shrink-0 items-center justify-center rounded-md bg-purple-100 text-purple-700">
+                      <Video className="size-3" />
+                    </span>
+                    <span className="font-semibold text-xs text-purple-950 truncate">
+                      {e.title}
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-purple-700 font-mono mt-0.5 pl-6.5">
+                    {formatEventTime(e.startTime, e.endTime)} · {e.location || "Virtual"}
+                  </p>
+                </button>
+
+                {e.meetingUrl && (
+                  <a
+                    href={e.meetingUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-purple-700 px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-purple-800"
+                  >
+                    <Video className="size-2.5" />
+                    Join
+                  </a>
+                )}
+              </div>
+            ))}
+
+            {/* Milestones */}
+            {activeDayMilestones.map((m) => (
+              <div
+                key={m.id}
+                className="flex items-center justify-between p-2.5 rounded-xl border border-amber-200 bg-amber-50/60 text-xs"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Flag className="size-3.5 text-amber-600 shrink-0" />
+                  <span className="font-medium text-amber-900 truncate">{m.title}</span>
+                </div>
+                <span className="text-[10px] text-amber-700 font-medium shrink-0">{m.p.name}</span>
+              </div>
+            ))}
+
+            {/* Tasks */}
+            {activeDayTasks.map((t) => {
+              const prj = projectById(state, t.projectId);
+              const assignee = memberById(state, t.assigneeId);
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => ui.setOpenTaskId(t.id)}
+                  className="flex w-full items-center justify-between p-2.5 rounded-xl border border-[#E9E4DC] bg-[#FAF8F5] hover:bg-white text-left transition-colors gap-2"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className={cn("size-2 shrink-0 rounded-full", colorClass(prj?.color ?? ""))} />
+                      <span className={cn("text-xs font-medium truncate text-[#171717]", t.status === "done" && "line-through text-[#9CA3AF]")}>
+                        {t.title}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 text-[10px] text-[#6B7280] mt-0.5 pl-3.5">
+                      {prj && <span className="truncate">{prj.name}</span>}
+                      {assignee && <span>· {assignee.name}</span>}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <PriorityPill priority={t.priority} />
+                    <StatusPill status={t.status} />
+                  </div>
+                </button>
+              );
+            })}
+
+            {/* Empty State */}
+            {activeDayEvents.length === 0 && activeDayMilestones.length === 0 && activeDayTasks.length === 0 && (
+              <div className="py-5 text-center text-xs text-[#6B7280]">
+                No meetings or tasks scheduled for this day.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Date Details Popup Dialog */}
       <Dialog open={!!selectedDate} onOpenChange={(open) => !open && setSelectedDate(null)}>

@@ -1,6 +1,21 @@
 import { useEffect, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { format, formatDistanceToNow } from "date-fns";
-import { Building2, Check, Mail, Phone, Plus, Trash2, User } from "lucide-react";
+import {
+  Bot,
+  Building2,
+  Calendar,
+  Check,
+  ExternalLink,
+  FolderKanban,
+  ListTodo,
+  Mail,
+  Pencil,
+  Phone,
+  Plus,
+  Trash2,
+  User,
+} from "lucide-react";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -112,7 +127,14 @@ export function DealDialog({
   defaultCompanyId?: string | undefined;
 }) {
   const { state } = useStore();
-  const { addCrmDeal, updateCrmDeal, deleteCrmDeal } = useActions();
+  const {
+    addCrmDeal,
+    updateCrmDeal,
+    deleteCrmDeal,
+    addCrmCompany,
+    addCrmContact,
+    updateCrmContact,
+  } = useActions();
   const isEdit = Boolean(deal);
   const canEdit = deal ? canEditCrmDeal(state.myRole, state.meId, deal) : true;
   const manager = canManage(state.myRole);
@@ -123,7 +145,11 @@ export function DealDialog({
   const [value, setValue] = useState("0");
   const [currency, setCurrency] = useState("INR");
   const [companyId, setCompanyId] = useState<string>("none");
+  const [newCompanyName, setNewCompanyName] = useState("");
   const [contactId, setContactId] = useState<string>("none");
+  const [contactName, setContactName] = useState("");
+  const [contactPhone, setContactPhone] = useState("");
+  const [contactEmail, setContactEmail] = useState("");
   const [projectId, setProjectId] = useState<string>("none");
   const [assigneeId, setAssigneeId] = useState<string>(state.meId || "none");
   const [followUpDate, setFollowUpDate] = useState<string>(d(3));
@@ -143,7 +169,12 @@ export function DealDialog({
       setValue(String(deal.value));
       setCurrency(deal.currency || "INR");
       setCompanyId(deal.companyId ?? "none");
+      setNewCompanyName("");
       setContactId(deal.contactId ?? "none");
+      const existingContact = crmContactById(state, deal.contactId);
+      setContactName(existingContact?.name ?? "");
+      setContactPhone(existingContact?.phone ?? "");
+      setContactEmail(existingContact?.email ?? "");
       setProjectId(deal.projectId ?? "none");
       setAssigneeId(deal.assigneeId ?? "none");
       setFollowUpDate(deal.followUpDate || d(3));
@@ -157,7 +188,11 @@ export function DealDialog({
       setValue("");
       setCurrency("INR");
       setCompanyId(defaultCompanyId ?? "none");
+      setNewCompanyName("");
       setContactId("none");
+      setContactName("");
+      setContactPhone("");
+      setContactEmail("");
       setProjectId(
         defaultProjectId && defaultProjectId !== "all"
           ? defaultProjectId
@@ -201,15 +236,67 @@ export function DealDialog({
       return;
     }
     setBusy(true);
+    let finalCompanyId: string | null = companyId === "none" ? null : companyId;
+    const finalProjectId: string | null = projectId === "none" ? null : projectId;
+
+    if (!finalCompanyId && newCompanyName.trim() && addCrmCompany) {
+      const createdCompany = await addCrmCompany({
+        name: newCompanyName.trim(),
+        industry: "",
+        companySize: "1-10",
+        website: "",
+        projectId: finalProjectId,
+        ownerId: chosenAssignee,
+        primaryContactId: null,
+        onboardingStatus: stage === "closed_won" ? "closed_won" : stage === "closed_lost" ? "new_lead" : stage,
+        onboardingProgress: 0,
+        onboardingChecklist: [],
+        notes: "",
+      });
+      if (createdCompany) {
+        finalCompanyId = createdCompany.id;
+      }
+    }
+
+    let finalContactId: string | null = contactId === "none" ? null : contactId;
+    if (!finalContactId && (contactName.trim() || contactPhone.trim() || contactEmail.trim()) && addCrmContact) {
+      const createdContact = await addCrmContact({
+        name: contactName.trim() || title.trim(),
+        companyId: finalCompanyId,
+        projectId: finalProjectId,
+        designation: "",
+        email: contactEmail.trim(),
+        phone: contactPhone.trim(),
+        status: stage === "closed_won" ? "customer" : "active",
+        ownerId: chosenAssignee,
+        lastContactedAt: new Date().toISOString(),
+        notes: "",
+      });
+      if (createdContact) {
+        finalContactId = createdContact.id;
+      }
+    } else if (finalContactId && updateCrmContact) {
+      const existingContact = crmContactById(state, finalContactId);
+      if (
+        existingContact &&
+        (existingContact.phone !== contactPhone.trim() || existingContact.email !== contactEmail.trim())
+      ) {
+        await updateCrmContact(finalContactId, {
+          phone: contactPhone.trim(),
+          email: contactEmail.trim(),
+        });
+      }
+    }
+
     const payload = {
       title: title.trim(),
       kind,
       stage,
       value: parsedVal,
       currency,
-      companyId: companyId === "none" ? null : companyId,
-      contactId: contactId === "none" ? null : contactId,
-      projectId: projectId === "none" ? null : projectId,
+      companyId: finalCompanyId,
+      contactId: finalContactId,
+      projectId: finalProjectId,
       assigneeId: chosenAssignee,
       followUpDate: followUpDate || d(3),
       priority,
@@ -308,12 +395,27 @@ export function DealDialog({
             </Select>
           </Field>
           <Field label="Contact">
-            <Select value={contactId} onValueChange={setContactId}>
+            <Select
+              value={contactId}
+              onValueChange={(v) => {
+                setContactId(v);
+                if (v === "none") {
+                  setContactName("");
+                  setContactPhone("");
+                  setContactEmail("");
+                } else {
+                  const c = crmContactById(state, v);
+                  setContactName(c?.name ?? "");
+                  setContactPhone(c?.phone ?? "");
+                  setContactEmail(c?.email ?? "");
+                }
+              }}
+            >
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="none">No contact</SelectItem>
+                <SelectItem value="none">+ New / No contact</SelectItem>
                 {contactsForCompany.map((c) => (
                   <SelectItem key={c.id} value={c.id}>
                     {c.name}
@@ -321,6 +423,42 @@ export function DealDialog({
                 ))}
               </SelectContent>
             </Select>
+          </Field>
+
+          {companyId === "none" && (
+            <Field label="New Company Name (optional)" className="col-span-2">
+              <Input
+                value={newCompanyName}
+                onChange={(e) => setNewCompanyName(e.target.value)}
+                placeholder="Type a new company name to create & link automatically"
+              />
+            </Field>
+          )}
+
+          {contactId === "none" && (
+            <Field label="Contact Person Name (optional)">
+              <Input
+                value={contactName}
+                onChange={(e) => setContactName(e.target.value)}
+                placeholder="e.g. Rahul Mehta"
+              />
+            </Field>
+          )}
+          <Field label="Mobile / Phone No" className={contactId === "none" ? "" : "col-span-1"}>
+            <Input
+              type="tel"
+              value={contactPhone}
+              onChange={(e) => setContactPhone(e.target.value)}
+              placeholder="+91 98765 43210"
+            />
+          </Field>
+          <Field label="Contact Email" className={contactId === "none" ? "col-span-2" : "col-span-1"}>
+            <Input
+              type="email"
+              value={contactEmail}
+              onChange={(e) => setContactEmail(e.target.value)}
+              placeholder="name@company.com"
+            />
           </Field>
           <Field label="Project">
             <Select value={projectId} onValueChange={setProjectId}>
@@ -1673,5 +1811,386 @@ export function ActivityDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/* ============================================================================
+   7. Deal Detail Sheet (Sales-to-Project Lifecycle Drawer)
+   ============================================================================ */
+
+export function DealDetailSheet({
+  deal,
+  open,
+  onOpenChange,
+  onEdit,
+  onLogActivity,
+}: {
+  deal: CrmDeal | null;
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+  onEdit: (deal: CrmDeal) => void;
+  onLogActivity: (deal: CrmDeal) => void;
+}) {
+  const store = useStore();
+  const { state } = store;
+  const ui = store?.ui;
+  const actions = useActions();
+  const [converting, setConverting] = useState(false);
+  const [scheduling, setScheduling] = useState(false);
+
+  if (!deal) return null;
+
+  const company = crmCompanyById(state, deal.companyId);
+  const contact = crmContactById(state, deal.contactId);
+  const project = projectById(state, deal.projectId);
+  const assignee = memberById(state, deal.assigneeId);
+  const activities = [...state.crmActivities]
+    .filter((a) => a.dealId === deal.id)
+    .sort((a, b) => b.activityAt.localeCompare(a.activityAt));
+  const canEdit = canEditCrmDeal(state.myRole, state.meId, deal);
+
+  const handleStageChange = async (nextStage: CrmDealStage) => {
+    const ok = await actions.updateCrmDeal(
+      deal.id,
+      {
+        stage: nextStage,
+        closedAt:
+          nextStage === "closed_won" || nextStage === "closed_lost"
+            ? new Date().toISOString()
+            : null,
+      },
+      `moved deal "${deal.title}" to ${CRM_DEAL_STAGES.find((s) => s.id === nextStage)?.label ?? nextStage}`,
+    );
+    if (ok) toast.success("Deal stage updated");
+  };
+
+  const handleConvertToProject = async () => {
+    if (!actions.addProject) return;
+    setConverting(true);
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      const deadline = deal.followUpDate || d(30);
+      const created = actions.addProject({
+        name: company ? `${company.name} — ${deal.title}` : deal.title,
+        description:
+          deal.notes ||
+          `Project converted from Sales CRM ${deal.kind === "lead" ? "lead" : "deal"} (${formatCrmCurrency(deal.value, deal.currency)}).`,
+        ownerId: deal.assigneeId || state.meId,
+        memberIds: Array.from(new Set([state.meId, ...(deal.assigneeId ? [deal.assigneeId] : [])])),
+        status: deal.stage === "closed_won" ? "in_progress" : "planning",
+        priority: deal.priority,
+        startDate: today,
+        deadline,
+        color: "primary",
+        milestones: [],
+      });
+      await actions.updateCrmDeal(deal.id, { projectId: created.id });
+      toast.success(`Project "${created.name}" created and linked to this deal`);
+    } finally {
+      setConverting(false);
+    }
+  };
+
+  const handleScheduleMeeting = async () => {
+    if (!actions.createCalendarEvent) {
+      onLogActivity(deal);
+      return;
+    }
+    setScheduling(true);
+    try {
+      const dateStr = deal.followUpDate || d(1);
+      const created = await actions.createCalendarEvent({
+        title: `Deal Sync: ${deal.title}`,
+        description: company ? `Client: ${company.name}` : "Sales CRM follow-up meeting",
+        date: dateStr,
+        startTime: `${dateStr}T10:00:00`,
+        endTime: `${dateStr}T10:30:00`,
+        projectId: deal.projectId || null,
+        attendeeIds: deal.assigneeId ? [deal.assigneeId] : [state.meId],
+        location: "Google Meet",
+        meetingUrl: "",
+      });
+      if (created) {
+        toast.success(`Meeting scheduled on ${dateStr}`);
+      }
+    } finally {
+      setScheduling(false);
+    }
+  };
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent className="w-full overflow-y-auto bg-[#FAF8F5] sm:max-w-xl p-5 sm:p-6">
+        <div className="space-y-5">
+          {/* Header */}
+          <div className="flex items-start justify-between gap-3 pr-6">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                <DealStagePill stage={deal.stage} />
+                <span className="rounded-full border border-[#E9E4DC] bg-white px-2.5 py-0.5 text-[11px] font-medium capitalize text-[#57534E]">
+                  {deal.kind}
+                </span>
+                <span className="rounded-full border border-[#E9E4DC] bg-white px-2.5 py-0.5 text-[11px] font-semibold capitalize text-[#57534E]">
+                  {deal.priority} priority
+                </span>
+              </div>
+              <SheetTitle className="text-lg font-bold text-[#171717] leading-snug">
+                {deal.title}
+              </SheetTitle>
+              <SheetDescription className="text-xs text-[#6B7280] mt-0.5">
+                {formatCrmCurrency(deal.value, deal.currency)}
+                {deal.followUpDate ? ` · Follow-up ${deal.followUpDate}` : ""}
+                {deal.source ? ` · Source: ${deal.source}` : ""}
+              </SheetDescription>
+            </div>
+            {canEdit && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="rounded-full border-[#E9E4DC] bg-white h-8 px-3 text-xs shrink-0 cursor-pointer"
+                onClick={() => onEdit(deal)}
+              >
+                <Pencil className="size-3.5 mr-1" />
+                Edit
+              </Button>
+            )}
+          </div>
+
+          {/* Stage Switcher */}
+          {canEdit && (
+            <div className="rounded-2xl border border-[#E9E4DC] bg-white p-3.5 flex items-center justify-between gap-3">
+              <span className="text-xs font-semibold text-[#171717]">Pipeline Stage</span>
+              <Select value={deal.stage} onValueChange={(v) => void handleStageChange(v as CrmDealStage)}>
+                <SelectTrigger className="h-8 w-44 rounded-full border-[#E9E4DC] bg-[#FAF6EE] text-xs font-semibold">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {CRM_DEAL_STAGES.map((s) => (
+                    <SelectItem key={s.id} value={s.id}>
+                      {s.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+
+          {/* Sales-to-Project Lifecycle Actions */}
+          <div className="rounded-2xl border border-[#E9E4DC] bg-white p-3.5 space-y-2.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+              Lifecycle &amp; AI Actions
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {!project ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={converting || !actions.addProject}
+                  onClick={() => void handleConvertToProject()}
+                  className="h-8 rounded-full bg-[#008080] hover:bg-[#007070] text-white text-xs font-semibold px-3 cursor-pointer"
+                >
+                  <FolderKanban className="size-3.5 mr-1.5" />
+                  {converting ? "Creating Project…" : "Convert to Project"}
+                </Button>
+              ) : (
+                <Link
+                  to="/projects/$projectId"
+                  params={{ projectId: project.id }}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[#008080]/30 bg-[#E6F4F4] px-3 text-xs font-semibold text-[#008080] hover:bg-[#d8eeee]"
+                >
+                  <FolderKanban className="size-3.5" />
+                  Open {project.name}
+                  <ExternalLink className="size-3" />
+                </Link>
+              )}
+
+              {ui?.setCreateTaskOpen && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    ui.setCreateTaskOpen({
+                      projectId: deal.projectId || undefined,
+                      dueDate: deal.followUpDate || undefined,
+                    })
+                  }
+                  className="h-8 rounded-full border-[#E9E4DC] bg-[#FAF8F5] hover:bg-[#FAF6EE] text-xs font-medium px-3 cursor-pointer"
+                >
+                  <ListTodo className="size-3.5 mr-1.5 text-[#008080]" />
+                  Create Task
+                </Button>
+              )}
+
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={scheduling}
+                onClick={() => void handleScheduleMeeting()}
+                className="h-8 rounded-full border-[#E9E4DC] bg-[#FAF8F5] hover:bg-[#FAF6EE] text-xs font-medium px-3 cursor-pointer"
+              >
+                <Calendar className="size-3.5 mr-1.5 text-purple-600" />
+                {scheduling ? "Scheduling…" : "Schedule Meeting"}
+              </Button>
+
+              {ui?.askAI && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    ui.askAI(
+                      `Analyze deal "${deal.title}" (${formatCrmCurrency(deal.value, deal.currency)}, stage: ${deal.stage}${company ? `, company: ${company.name}` : ""}). Suggest next follow-up steps and closing strategy.`,
+                    )
+                  }
+                  className="h-8 rounded-full border-[#E9E4DC] bg-[#FAF8F5] hover:bg-[#FAF6EE] text-xs font-medium px-3 cursor-pointer"
+                >
+                  <Bot className="size-3.5 mr-1.5 text-[#008080]" />
+                  Ask AI
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {/* Linked Records */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="rounded-2xl border border-[#E9E4DC] bg-white p-3.5 space-y-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                Company &amp; Contact
+              </p>
+              {company ? (
+                <div className="flex items-center gap-2">
+                  <CompanyAvatar name={company.name} />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[#171717] truncate">{company.name}</p>
+                    <p className="text-[11px] text-[#6B7280] truncate">{company.industry || "No industry"}</p>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-[#6B7280]">Direct deal (no company)</p>
+              )}
+              {contact && (
+                <div className="pt-2 mt-2 border-t border-[#E9E4DC]/60 space-y-1">
+                  <p className="text-xs font-medium text-[#171717] flex items-center gap-1.5">
+                    <User className="size-3 text-[#6B7280]" />
+                    {contact.name}
+                    {contact.designation && (
+                      <span className="text-[11px] text-[#6B7280]">· {contact.designation}</span>
+                    )}
+                  </p>
+                  <div className="flex flex-wrap gap-2.5 text-[11px]">
+                    {contact.email && (
+                      <a
+                        href={`mailto:${contact.email}`}
+                        className="inline-flex items-center gap-1 text-[#008080] hover:underline"
+                      >
+                        <Mail className="size-3" />
+                        {contact.email}
+                      </a>
+                    )}
+                    {contact.phone && (
+                      <a
+                        href={`tel:${contact.phone}`}
+                        className="inline-flex items-center gap-1 text-[#57534E] hover:underline"
+                      >
+                        <Phone className="size-3" />
+                        {contact.phone}
+                      </a>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-[#E9E4DC] bg-white p-3.5 space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                Owner &amp; Project
+              </p>
+              {assignee ? (
+                <div className="flex items-center gap-2">
+                  <MemberAvatar member={assignee} size="sm" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[#171717] truncate">{assignee.name}</p>
+                    <p className="text-[11px] text-[#6B7280] truncate">{assignee.role}</p>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-[#6B7280]">Unassigned</p>
+              )}
+              <div className="pt-2 border-t border-[#E9E4DC]/60">
+                <p className="text-[11px] text-[#6B7280]">Linked Project</p>
+                {project ? (
+                  <Link
+                    to="/projects/$projectId"
+                    params={{ projectId: project.id }}
+                    className="text-xs font-semibold text-[#008080] hover:underline inline-flex items-center gap-1 mt-0.5"
+                  >
+                    {project.name}
+                    <ExternalLink className="size-3" />
+                  </Link>
+                ) : (
+                  <p className="text-xs text-[#6B7280] mt-0.5">Not converted to project yet</p>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {deal.notes && (
+            <div className="rounded-2xl border border-[#E9E4DC] bg-white p-3.5 space-y-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">Notes</p>
+              <p className="text-xs text-[#333333] whitespace-pre-wrap leading-relaxed">{deal.notes}</p>
+            </div>
+          )}
+
+          {/* Deal Activity Timeline */}
+          <div className="rounded-2xl border border-[#E9E4DC] bg-white p-3.5 space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-bold text-[#171717]">
+                Deal Activity ({activities.length})
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => onLogActivity(deal)}
+                className="h-7 rounded-full border-[#E9E4DC] px-2.5 text-[11px] font-medium cursor-pointer"
+              >
+                <Plus className="size-3 mr-1" />
+                Log Activity
+              </Button>
+            </div>
+            {activities.length === 0 ? (
+              <p className="text-xs text-[#6B7280] py-2">
+                No activities logged for this deal yet.
+              </p>
+            ) : (
+              <div className="space-y-2 divide-y divide-[#E9E4DC]/60">
+                {activities.map((a) => (
+                  <div key={a.id} className="pt-2 first:pt-0 flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <ActivityTypePill type={a.type} />
+                        <span className="text-xs font-semibold text-[#171717] truncate">
+                          {a.title}
+                        </span>
+                      </div>
+                      {a.description && (
+                        <p className="text-[11px] text-[#6B7280] mt-0.5 line-clamp-2">
+                          {a.description}
+                        </p>
+                      )}
+                    </div>
+                    <span className="text-[10px] text-[#6B7280] shrink-0 whitespace-nowrap">
+                      {formatDistanceToNow(new Date(a.activityAt), { addSuffix: true })}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </SheetContent>
+    </Sheet>
   );
 }

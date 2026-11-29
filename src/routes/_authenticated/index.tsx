@@ -34,6 +34,7 @@ import { daysUntil, isOverdue, memberById, projectById, workspaceKpis } from "@/
 import { pageHead } from "@/lib/head";
 import { ProjectCard, ProjectRow } from "@/components/nexus/project-card";
 import type { ProjectStatus } from "@/lib/types";
+import { useWorkspaceSettings } from "@/lib/workspace-settings-hook";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/")({
@@ -51,6 +52,7 @@ function greeting() {
 
 function Overview() {
   const { state, ui } = useStore();
+  const { settings } = useWorkspaceSettings();
   const { updateTask } = useActions();
   const k = workspaceKpis(state);
   const me = memberById(state, state.meId);
@@ -169,11 +171,18 @@ function Overview() {
       {/* 2. Workspace Overview Card (Responsive Reflow) */}
       <div
         className={cn(
-          "dashboard-overview-card relative overflow-hidden rounded-[20px] border border-[#E9E4DC] bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] min-h-[120px] justify-between gap-4",
+          "dashboard-overview-card relative overflow-hidden rounded-[20px] border border-[#E9E4DC] p-5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] min-h-[120px] justify-between gap-4",
+          !settings.branding.bannerBackgroundColor &&
+            "bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7]",
           ui.aiOpen
-            ? "flex flex-col xl:flex-row xl:items-center"
+            ? "flex flex-col 2xl:flex-row 2xl:items-center"
             : "flex flex-col lg:flex-row lg:items-center",
         )}
+        style={
+          settings.branding.bannerBackgroundColor
+            ? { background: settings.branding.bannerBackgroundColor }
+            : undefined
+        }
       >
         {/* Subtle decorative background waves */}
         <svg
@@ -272,24 +281,42 @@ function Overview() {
           </div>
 
           {/* 4. Overdue Tasks */}
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 border-l border-[#E9E4DC]/80 pl-3 sm:pl-4">
-            <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-[#FDE8E8] text-[#E11D48]">
-              <AlertCircle className="size-4" />
+          {settings.dashboard.showOverdueCard && (
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 border-l border-[#E9E4DC]/80 pl-3 sm:pl-4">
+              <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-[#FDE8E8] text-[#E11D48]">
+                <AlertCircle className="size-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xl sm:text-2xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
+                  {k.overdue}
+                </p>
+                <p className="text-xs text-[#6B7280] font-medium mt-1 whitespace-nowrap">
+                  Overdue Tasks
+                </p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <p className="text-xl sm:text-2xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
-                {k.overdue}
-              </p>
-              <p className="text-xs text-[#6B7280] font-medium mt-1 whitespace-nowrap">
-                Overdue Tasks
-              </p>
-            </div>
-          </div>
+          )}
         </div>
       </div>
 
       {/* 3. Your Projects Card */}
-      <div className="rounded-[20px] border border-[#E9E4DC] bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-5 md:p-6 shadow-[0_3px_12px_rgba(0,0,0,0.04)] overflow-hidden">
+      <div
+        className={cn(
+          "rounded-[20px] border border-[#E9E4DC] p-4 sm:p-5 md:p-6 shadow-[0_3px_12px_rgba(0,0,0,0.04)] overflow-hidden transition-colors",
+          (!settings.branding.cardBackgroundColor || settings.branding.cardBackgroundColor === "#FFFFFF") &&
+            "bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7]",
+        )}
+        style={{
+          background:
+            settings.branding.cardBackgroundColor && settings.branding.cardBackgroundColor !== "#FFFFFF"
+              ? settings.branding.cardBackgroundColor
+              : undefined,
+          borderColor:
+            settings.branding.cardBorderColor && settings.branding.cardBorderColor !== "#E9E4DC"
+              ? settings.branding.cardBorderColor
+              : undefined,
+        }}
+      >
         {/* Card Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
           <div className="flex items-center gap-2">
@@ -299,7 +326,12 @@ function Overview() {
 
           <div className="flex items-center gap-2">
             {/* Status Filter Tabs */}
-            <div className="hidden sm:flex items-center gap-0.5 rounded-full bg-[#FFFFFF] p-1 border border-[#E9E4DC] shadow-2xs">
+            <div
+              className="flex items-center gap-0.5 rounded-full p-1 border border-[#E9E4DC] shadow-2xs overflow-x-auto no-scrollbar max-w-[200px] xs:max-w-[260px] sm:max-w-none transition-colors"
+              style={{
+                backgroundColor: settings.branding.tabContainerColor || "#FFFFFF",
+              }}
+            >
               {(["all", "in_progress", "planning", "completed", "at_risk"] as const).map((f) => {
                 const labels: Record<string, string> = {
                   all: "All",
@@ -313,11 +345,19 @@ function Overview() {
                   <button
                     key={f}
                     onClick={() => setFilter(f)}
+                    style={
+                      active && settings.branding.tabColor
+                        ? {
+                            backgroundColor: settings.branding.tabColor,
+                          }
+                        : undefined
+                    }
                     className={cn(
-                      "rounded-full px-3 py-1 text-xs font-medium transition-all cursor-pointer",
+                      "rounded-full px-2.5 sm:px-3 py-1 text-xs font-medium transition-all cursor-pointer shrink-0 whitespace-nowrap",
                       active
-                        ? "bg-[#FAF6EE] text-[#171717] font-semibold shadow-2xs border border-[#E9E4DC]/60"
+                        ? "text-[#171717] font-semibold shadow-2xs border border-[#E9E4DC]/60"
                         : "text-[#6B7280] hover:text-[#171717]",
+                      active && !settings.branding.tabColor && "bg-[#FAF6EE]",
                     )}
                   >
                     {labels[f]}
@@ -327,7 +367,7 @@ function Overview() {
             </div>
 
             {/* View Toggle */}
-            <div className="flex items-center gap-0.5 rounded-full bg-[#FFFFFF] p-1 border border-[#E9E4DC] shadow-2xs">
+            <div className="flex items-center gap-0.5 rounded-full bg-[#FFFFFF] p-1 border border-[#E9E4DC] shadow-2xs shrink-0">
               <button
                 aria-label="Grid view"
                 onClick={() => handleSetView("grid")}
@@ -366,17 +406,17 @@ function Overview() {
             ))}
           </div>
         ) : (
-          <div className="overflow-x-auto min-w-0">
-            <div className="hidden md:grid md:grid-cols-[minmax(180px,2fr)_1fr_120px_90px_100px] items-center gap-3 bg-[#FFFFFF] border border-[#E9E4DC]/80 rounded-xl px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-[#6B7280] mb-1.5 min-w-[540px] shadow-2xs">
+          <div className="w-full min-w-0">
+            <div className="hidden md:grid md:grid-cols-[minmax(200px,2.5fr)_1fr_130px_90px_100px] items-center gap-3 bg-[#FFFFFF] border border-[#E9E4DC]/80 rounded-xl px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-[#6B7280] mb-2 shadow-2xs">
               <span className="flex items-center gap-1">
                 PROJECT <ChevronsUpDown className="size-3 text-[#6B7280]" />
               </span>
               <span>TEAM</span>
               <span>PROGRESS</span>
               <span>HEALTH</span>
-              <span>STATUS</span>
+              <span className="text-right">STATUS</span>
             </div>
-            <div className="min-w-[540px]">
+            <div className="space-y-2 md:space-y-0 md:divide-y md:divide-[#E9E4DC]/60">
               {projects.map((p) => (
                 <ProjectRow key={p.id} project={p} />
               ))}
@@ -385,17 +425,42 @@ function Overview() {
         )}
       </div>
 
-      {/* 4. Bottom Section: Reflow Layout (3 cols on wide, 2 cols + full width Recent Activity with AI dock open) */}
+      {/* 4. Bottom Section: Reflow Layout */}
       <div
         className={cn(
-          "dashboard-bottom-grid grid gap-4",
+          "dashboard-bottom-grid grid",
+          settings.layout?.cardSpacing === "tight"
+            ? "gap-2.5"
+            : settings.layout?.cardSpacing === "relaxed"
+              ? "gap-6"
+              : "gap-4",
           ui.aiOpen
             ? "grid-cols-1 md:grid-cols-2"
-            : "grid-cols-1 md:grid-cols-2 lg:grid-cols-3",
+            : settings.layout?.dashboardGridColumns === "2"
+              ? "grid-cols-1 md:grid-cols-2"
+              : settings.layout?.dashboardGridColumns === "4"
+                ? "grid-cols-1 md:grid-cols-2 lg:grid-cols-4"
+                : "grid-cols-1 md:grid-cols-2 lg:grid-cols-3",
         )}
       >
         {/* Card 1: My Tasks */}
-        <div className="rounded-[20px] border border-[#E9E4DC] bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] flex flex-col min-w-0">
+        <div
+          className={cn(
+            "rounded-[20px] border border-[#E9E4DC] p-5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] flex flex-col min-w-0 transition-colors",
+            (!settings.branding.cardBackgroundColor || settings.branding.cardBackgroundColor === "#FFFFFF") &&
+              "bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7]",
+          )}
+          style={{
+            background:
+              settings.branding.cardBackgroundColor && settings.branding.cardBackgroundColor !== "#FFFFFF"
+                ? settings.branding.cardBackgroundColor
+                : undefined,
+            borderColor:
+              settings.branding.cardBorderColor && settings.branding.cardBorderColor !== "#E9E4DC"
+                ? settings.branding.cardBorderColor
+                : undefined,
+          }}
+        >
           <div className="flex items-center justify-between pb-3.5">
             <div className="flex items-center gap-2">
               <CheckSquare className="size-4 text-[#171717]" />
@@ -484,7 +549,23 @@ function Overview() {
         </div>
 
         {/* Card 2: Upcoming Deadlines */}
-        <div className="rounded-[20px] border border-[#E9E4DC] bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] flex flex-col min-w-0">
+        <div
+          className={cn(
+            "rounded-[20px] border border-[#E9E4DC] p-5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] flex flex-col min-w-0 transition-colors",
+            (!settings.branding.cardBackgroundColor || settings.branding.cardBackgroundColor === "#FFFFFF") &&
+              "bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7]",
+          )}
+          style={{
+            background:
+              settings.branding.cardBackgroundColor && settings.branding.cardBackgroundColor !== "#FFFFFF"
+                ? settings.branding.cardBackgroundColor
+                : undefined,
+            borderColor:
+              settings.branding.cardBorderColor && settings.branding.cardBorderColor !== "#E9E4DC"
+                ? settings.branding.cardBorderColor
+                : undefined,
+          }}
+        >
           <div className="flex items-center justify-between pb-3.5">
             <div className="flex items-center gap-2">
               <Calendar className="size-4 text-[#171717]" />
@@ -542,9 +623,21 @@ function Overview() {
         {/* Card 3: Recent Activity (Spans Full Width in 2-col mode) */}
         <div
           className={cn(
-            "dashboard-recent-activity rounded-[20px] border border-[#E9E4DC] bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] flex flex-col min-w-0",
+            "dashboard-recent-activity rounded-[20px] border border-[#E9E4DC] p-5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] flex flex-col min-w-0 transition-colors",
+            (!settings.branding.cardBackgroundColor || settings.branding.cardBackgroundColor === "#FFFFFF") &&
+              "bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7]",
             ui.aiOpen ? "col-span-full md:col-span-2" : "",
           )}
+          style={{
+            background:
+              settings.branding.cardBackgroundColor && settings.branding.cardBackgroundColor !== "#FFFFFF"
+                ? settings.branding.cardBackgroundColor
+                : undefined,
+            borderColor:
+              settings.branding.cardBorderColor && settings.branding.cardBorderColor !== "#E9E4DC"
+                ? settings.branding.cardBorderColor
+                : undefined,
+          }}
         >
           <div className="flex items-center justify-between pb-3.5">
             <div className="flex items-center gap-2">
@@ -612,6 +705,62 @@ function Overview() {
           </div>
         </div>
       </div>
+
+      {/* 5. Testing & QA Issues Attention Strip (only when issues exist) */}
+      {state.testingIssues.filter((i) => !i.archived).length > 0 && (
+        <div
+          className={cn(
+            "rounded-[20px] border border-[#E9E4DC] p-5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] space-y-3",
+            (!settings.branding.cardBackgroundColor || settings.branding.cardBackgroundColor === "#FFFFFF") &&
+              "bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7]",
+          )}
+          style={{
+            background:
+              settings.branding.cardBackgroundColor && settings.branding.cardBackgroundColor !== "#FFFFFF"
+                ? settings.branding.cardBackgroundColor
+                : undefined,
+            borderColor:
+              settings.branding.cardBorderColor && settings.branding.cardBorderColor !== "#E9E4DC"
+                ? settings.branding.cardBorderColor
+                : undefined,
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-bold text-[#171717]">Testing &amp; QA Issues</h3>
+              <span className="rounded-full bg-white border border-[#E9E4DC] px-2 py-0.5 text-[11px] font-semibold text-[#57534E]">
+                {state.testingIssues.filter((i) => !i.archived).length} total
+              </span>
+            </div>
+            <Link to="/testing" className="text-xs font-semibold text-[#008080] hover:underline">
+              Open Testing →
+            </Link>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {state.testingIssues
+              .filter((i) => !i.archived)
+              .slice(0, 3)
+              .map((iss) => {
+                const proj = state.projects.find((pr) => pr.id === iss.projectId);
+                return (
+                  <Link
+                    key={iss.id}
+                    to="/testing/$projectId"
+                    params={{ projectId: iss.projectId }}
+                    className="rounded-xl border border-[#E9E4DC] bg-white p-3 hover:border-[#008080] transition-colors flex flex-col gap-1"
+                  >
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-mono font-bold text-[#008080]">{iss.issueKey}</span>
+                      <span className="text-[#6B7280]">{iss.priority} · {iss.severity}</span>
+                    </div>
+                    <p className="text-xs font-semibold text-[#171717] truncate">{iss.title}</p>
+                    <p className="text-[10px] text-[#6B7280] truncate">{proj?.name ?? "Project"}</p>
+                  </Link>
+                );
+              })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

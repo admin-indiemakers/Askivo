@@ -348,3 +348,188 @@ export const NOTE_COLORS: {
     border: "border-violet-200/80",
   },
 ];
+
+/* ============================================================================
+   Testing & QA Issue Management Types
+   ============================================================================ */
+
+export type TestingIssueStatus =
+  | "open"
+  | "ready_for_dev"
+  | "dev_in_progress"
+  | "dev_review"
+  | "dev_completed"
+  | "dev_deployed"
+  | "qa_in_progress"
+  | "qa_passed"
+  | "ready_for_release"
+  | "prod_deployed"
+  | "closed"
+  | "reopened"
+  | "invalid"
+  | "rejected";
+
+export type TestingIssuePhase = "open" | "dev" | "qa" | "resolved" | "rejected";
+export type TestingIssuePriority = "P0" | "P1" | "P2" | "P3";
+export type TestingIssueSeverity = "Blocker" | "Critical" | "Major" | "Minor" | "Cosmetic";
+export type TestingIssueCategory =
+  | "UI/UX"
+  | "Frontend"
+  | "Backend"
+  | "AI"
+  | "Functional"
+  | "Performance"
+  | "Security"
+  | "Database"
+  | "API"
+  | "Integration"
+  | "Accessibility"
+  | "Compatibility"
+  | "Other";
+
+export interface TestingAttachment {
+  id: string;
+  name: string;
+  url: string;
+  mimeType: string;
+  size: number;
+}
+
+export interface TestingIssue {
+  id: string;
+  issueKey: string;
+  projectId: string;
+  title: string;
+  description: string;
+  category: TestingIssueCategory | string;
+  priority: TestingIssuePriority;
+  severity: TestingIssueSeverity;
+  status: TestingIssueStatus;
+  assigneeId: string | null;
+  reporterId: string | null;
+  dueDate: string | null;
+  stepsToReproduce: string;
+  expectedResult: string;
+  actualResult: string;
+  reproducibility: string;
+  environment: string;
+  browser: string;
+  device: string;
+  os: string;
+  appVersion: string;
+  affectedModule: string;
+  url: string;
+  labels: string[];
+  attachments: TestingAttachment[];
+  relatedTaskIds: string[];
+  relatedIssueIds: string[];
+  duplicateOfId: string | null;
+  githubIssueNumber: number | null;
+  githubIssueUrl: string | null;
+  githubSyncStatus: "not_linked" | "synced" | "pending" | "error";
+  githubPrUrl: string | null;
+  githubBranch: string | null;
+  statusReason: string;
+  archived: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TestingIssueComment {
+  id: string;
+  issueId: string;
+  authorId: string | null;
+  body: string;
+  mentions: string[];
+  createdAt: string;
+}
+
+export interface TestingIssueHistoryEntry {
+  id: string;
+  issueId: string;
+  actorId: string | null;
+  action: string;
+  fromValue: string | null;
+  toValue: string | null;
+  reason: string;
+  createdAt: string;
+}
+
+export interface TestingGitHubConnection {
+  projectId: string;
+  repoOwner: string;
+  repoName: string;
+  syncMode: "manual" | "askivo_to_github" | "github_to_askivo" | "two_way";
+  autoCreateGithubIssues: boolean;
+  autoSyncComments: boolean;
+  statusLabelMap: Record<string, string>;
+  connected: boolean;
+  lastSyncedAt: string | null;
+  lastError: string | null;
+  updatedAt: string;
+}
+
+export const TESTING_STATUSES: {
+  id: TestingIssueStatus;
+  label: string;
+  phase: TestingIssuePhase;
+  dot: string;
+  pill: string;
+}[] = [
+  { id: "open", label: "Open", phase: "open", dot: "bg-sky-500", pill: "bg-sky-50 text-sky-700 border-sky-200" },
+  { id: "ready_for_dev", label: "Ready for Dev", phase: "open", dot: "bg-indigo-500", pill: "bg-indigo-50 text-indigo-700 border-indigo-200" },
+  { id: "dev_in_progress", label: "Dev In Progress", phase: "dev", dot: "bg-amber-500", pill: "bg-amber-50 text-amber-800 border-amber-200" },
+  { id: "dev_review", label: "Dev Review", phase: "dev", dot: "bg-violet-500", pill: "bg-violet-50 text-violet-700 border-violet-200" },
+  { id: "dev_completed", label: "Dev Completed", phase: "dev", dot: "bg-cyan-600", pill: "bg-cyan-50 text-cyan-800 border-cyan-200" },
+  { id: "dev_deployed", label: "Dev Deployed", phase: "qa", dot: "bg-teal-500", pill: "bg-teal-50 text-teal-800 border-teal-200" },
+  { id: "qa_in_progress", label: "QA In Progress", phase: "qa", dot: "bg-purple-500", pill: "bg-purple-50 text-purple-700 border-purple-200" },
+  { id: "qa_passed", label: "QA Passed", phase: "resolved", dot: "bg-emerald-500", pill: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  { id: "ready_for_release", label: "Ready for Release", phase: "resolved", dot: "bg-emerald-600", pill: "bg-emerald-50 text-emerald-800 border-emerald-200" },
+  { id: "prod_deployed", label: "Prod Deployed", phase: "resolved", dot: "bg-green-600", pill: "bg-green-50 text-green-800 border-green-200" },
+  { id: "closed", label: "Closed", phase: "resolved", dot: "bg-slate-500", pill: "bg-slate-100 text-slate-700 border-slate-200" },
+  { id: "reopened", label: "Reopened", phase: "open", dot: "bg-rose-500", pill: "bg-rose-50 text-rose-700 border-rose-200" },
+  { id: "invalid", label: "Invalid", phase: "rejected", dot: "bg-stone-400", pill: "bg-stone-100 text-stone-600 border-stone-200" },
+  { id: "rejected", label: "Rejected", phase: "rejected", dot: "bg-red-500", pill: "bg-red-50 text-red-700 border-red-200" },
+];
+
+export const TESTING_CATEGORIES: TestingIssueCategory[] = [
+  "UI/UX",
+  "Frontend",
+  "Backend",
+  "AI",
+  "Functional",
+  "Performance",
+  "Security",
+  "Database",
+  "API",
+  "Integration",
+  "Accessibility",
+  "Compatibility",
+  "Other",
+];
+
+export const TESTING_PRIORITIES: {
+  id: TestingIssuePriority;
+  label: string;
+  pill: string;
+}[] = [
+  { id: "P0", label: "P0 — Urgent", pill: "bg-red-50 text-red-700 border-red-200" },
+  { id: "P1", label: "P1 — High", pill: "bg-orange-50 text-orange-700 border-orange-200" },
+  { id: "P2", label: "P2 — Medium", pill: "bg-amber-50 text-amber-800 border-amber-200" },
+  { id: "P3", label: "P3 — Low", pill: "bg-slate-100 text-slate-600 border-slate-200" },
+];
+
+export const TESTING_SEVERITIES: TestingIssueSeverity[] = [
+  "Blocker",
+  "Critical",
+  "Major",
+  "Minor",
+  "Cosmetic",
+];
+
+export const TESTING_REPRODUCIBILITIES = [
+  "Always",
+  "Intermittent",
+  "Rare",
+  "Unable to Reproduce",
+] as const;

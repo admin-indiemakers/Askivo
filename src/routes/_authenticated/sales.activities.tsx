@@ -20,7 +20,8 @@ import {
 } from "@/lib/selectors";
 import { CRM_ACTIVITY_TYPES, type CrmActivity, type CrmActivityType } from "@/lib/types";
 import { Empty, MemberAvatar, Panel } from "@/components/nexus/bits";
-import { ACTIVITY_TYPE_META, ActivityTypePill, CrmKpiCard } from "@/components/nexus/crm-bits";
+import { ACTIVITY_TYPE_META, ActivityTypePill } from "@/components/nexus/crm-bits";
+import { useWorkspaceSettings } from "@/lib/workspace-settings-hook";
 import { ActivityDialog } from "@/components/nexus/crm-dialogs";
 import { useSalesCrmFilters } from "@/components/nexus/crm-shell";
 import { cn } from "@/lib/utils";
@@ -44,6 +45,15 @@ export function SalesActivitiesPage() {
   const { state } = useStore();
   const { updateCrmActivity } = useActions();
   const { projectId, range } = useSalesCrmFilters();
+  const { settings } = useWorkspaceSettings();
+  const customCardBg =
+    settings.branding.cardBackgroundColor && settings.branding.cardBackgroundColor !== "#FFFFFF"
+      ? settings.branding.cardBackgroundColor
+      : "";
+  const customCardBorder =
+    settings.branding.cardBorderColor && settings.branding.cardBorderColor !== "#E9E4DC"
+      ? settings.branding.cardBorderColor
+      : "";
 
   const [q, setQ] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | CrmActivityType>("all");
@@ -121,22 +131,29 @@ export function SalesActivitiesPage() {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        <CrmKpiCard
-          label="Total Activities"
-          value={kpis.total}
-          badge={
-            kpis.total ? `${Math.round((kpis.completed / kpis.total) * 100)}% done` : undefined
-          }
-        />
-        <CrmKpiCard label="Calls" value={kpis.calls} />
-        <CrmKpiCard label="Meetings" value={kpis.meetings} />
-        <CrmKpiCard label="Emails" value={kpis.emails} />
-        <CrmKpiCard label="Follow-ups" value={kpis.followUps} />
+      <div className="flex flex-wrap items-center gap-2 text-xs text-[#6B7280] px-1">
+        <span className="font-semibold text-[#171717]">{kpis.total}</span> activities
+        <span>·</span>
+        <span>{kpis.calls} calls</span>
+        <span>·</span>
+        <span>{kpis.meetings} meetings</span>
+        <span>·</span>
+        <span>{kpis.emails} emails</span>
+        <span>·</span>
+        <span>{kpis.followUps} follow-ups</span>
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[1fr_340px]">
-        <Panel className="overflow-hidden border-[#E9E4DC] bg-gradient-to-br from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-0 shadow-[0_3px_12px_rgba(0,0,0,0.04)]">
+        <Panel
+          className={cn(
+            "overflow-hidden border-[#E9E4DC] p-0 shadow-[0_3px_12px_rgba(0,0,0,0.04)] transition-colors",
+            !customCardBg && "bg-gradient-to-br from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7]",
+          )}
+          style={{
+            background: customCardBg || undefined,
+            borderColor: customCardBorder || undefined,
+          }}
+        >
           <div className="flex flex-wrap items-center gap-2 border-b border-[#E9E4DC] px-4 py-3">
             <div className="relative min-w-44 flex-1">
               <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />

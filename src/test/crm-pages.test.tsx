@@ -5,6 +5,14 @@ import { SalesPipelinePage } from "@/routes/_authenticated/sales.pipeline";
 import { SalesCompaniesPage } from "@/routes/_authenticated/sales.companies";
 import { SalesContactsPage } from "@/routes/_authenticated/sales.contacts";
 import { SalesActivitiesPage } from "@/routes/_authenticated/sales.activities";
+import { DEFAULT_WORKSPACE_SETTINGS } from "@/lib/workspace-settings";
+
+vi.mock("@/lib/workspace-settings-hook", () => ({
+  useWorkspaceSettings: () => ({
+    settings: DEFAULT_WORKSPACE_SETTINGS,
+    draftSettings: DEFAULT_WORKSPACE_SETTINGS,
+  }),
+}));
 
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
@@ -279,10 +287,20 @@ function renderInShell(projectId: string, ui: React.ReactNode) {
 }
 
 describe("Sales CRM pages", () => {
-  it("renders Pipeline board scoped by project and supports search & drag-drop", () => {
+  it("renders Pipeline board scoped by project and supports search, List view toggle & Sales Overview", () => {
     renderInShell("p-termjobs", <SalesPipelinePage />);
+    expect(screen.getByText("Sales Overview")).toBeInTheDocument();
     expect(screen.getByText("Job Platform Integration")).toBeInTheDocument();
     expect(screen.queryByText("Model Inference Plan")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText("List view"));
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Board view"));
+
+    fireEvent.click(screen.getByText("Job Platform Integration"));
+    expect(screen.getByText("Pipeline Stage")).toBeInTheDocument();
+    expect(screen.getByText("Open TermJobs")).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
 
     fireEvent.change(screen.getByLabelText("Search deals"), {
       target: { value: "nonexistent" },
@@ -302,7 +320,7 @@ describe("Sales CRM pages", () => {
     fireEvent.click(screen.getByLabelText("Grid view"));
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.getByText("Onboarding")).toBeInTheDocument();
-    expect(screen.getAllByText("50%").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText("50%").length).toBeGreaterThanOrEqual(1);
   });
 
   it("renders Contacts directory scoped by project and filters by search", () => {

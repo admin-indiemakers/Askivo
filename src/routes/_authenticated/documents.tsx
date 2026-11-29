@@ -479,30 +479,30 @@ export function DocsPage({
   }, [state, search, typeFilter, projectFilter, categoryFilter]);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-24 sm:pb-16">
       <PageHeader
         title="Documents"
         subtitle="Upload project files, specs, briefs, and shared workspace resources."
         actions={
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto">
             <Button
               type="button"
               size="sm"
               variant="outline"
               onClick={() => fileInputRef.current?.click()}
-              className="h-9 rounded-full border-[#E9E4DC] bg-[#FFFFFF] hover:bg-[#FAF6EE] text-xs font-semibold text-[#171717] px-4 shadow-2xs cursor-pointer gap-1.5"
+              className="h-9 w-full sm:w-auto rounded-full border-[#E9E4DC] bg-[#FFFFFF] hover:bg-[#FAF6EE] text-xs font-semibold text-[#171717] px-3 sm:px-4 shadow-2xs cursor-pointer gap-1.5 justify-center"
             >
               <Upload className="size-3.5" />
-              Upload files
+              <span className="truncate">Upload files</span>
             </Button>
             <Button
               type="button"
               size="sm"
               onClick={() => setCreateDialogOpen(true)}
-              className="h-9 rounded-full bg-[#008080] hover:bg-[#007070] text-white shadow-xs text-xs font-semibold gap-1.5 px-4 cursor-pointer"
+              className="h-9 w-full sm:w-auto rounded-full bg-[#008080] hover:bg-[#007070] text-white shadow-xs text-xs font-semibold gap-1.5 px-3 sm:px-4 cursor-pointer justify-center"
             >
               <Plus className="size-3.5 stroke-[2.5]" />
-              New document
+              <span className="truncate">New document</span>
             </Button>
           </div>
         }
@@ -546,17 +546,17 @@ export function DocsPage({
           }
         }}
         className={cn(
-          "flex cursor-pointer flex-col items-center justify-between gap-3 rounded-[20px] border-2 border-dashed px-5 py-4 transition-all sm:flex-row shadow-[0_3px_12px_rgba(0,0,0,0.03)]",
+          "flex cursor-pointer flex-col items-start justify-between gap-3 rounded-[20px] border-2 border-dashed p-4 sm:px-5 sm:py-4 transition-all sm:flex-row sm:items-center shadow-[0_3px_12px_rgba(0,0,0,0.03)]",
           dragActive
             ? "border-[#008080] bg-emerald-50/70"
             : "border-[#E9E4DC] bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] hover:border-[#008080]",
         )}
       >
-        <div className="flex items-center gap-3.5 text-left">
+        <div className="flex items-center gap-3.5 text-left w-full sm:w-auto">
           <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#FFFFFF] border border-[#E9E4DC] text-[#008080] shadow-2xs">
             <Upload className="size-4" />
           </div>
-          <div>
+          <div className="min-w-0 flex-1">
             <p className="text-sm font-bold text-[#171717]">
               Drag &amp; drop files here, or click to upload documents
             </p>
@@ -566,15 +566,15 @@ export function DocsPage({
             </p>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2 text-xs text-[#6B7280]">
-          <Badge variant="outline" className="border-[#E9E4DC] bg-white font-medium rounded-full shadow-2xs">
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:gap-2 text-xs text-[#6B7280] pl-13 sm:pl-0">
+          <Badge variant="outline" className="border-[#E9E4DC] bg-white font-medium rounded-full shadow-2xs text-[11px] sm:text-xs">
             {stats.total} total
           </Badge>
-          <Badge variant="outline" className="border-[#E9E4DC] bg-white font-medium rounded-full shadow-2xs">
+          <Badge variant="outline" className="border-[#E9E4DC] bg-white font-medium rounded-full shadow-2xs text-[11px] sm:text-xs">
             {stats.files} uploaded
           </Badge>
           {stats.bytes > 0 && (
-            <Badge variant="outline" className="border-[#E9E4DC] bg-white font-medium rounded-full shadow-2xs">
+            <Badge variant="outline" className="border-[#E9E4DC] bg-white font-medium rounded-full shadow-2xs text-[11px] sm:text-xs">
               {formatFileSize(stats.bytes)}
             </Badge>
           )}
@@ -593,53 +593,56 @@ export function DocsPage({
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
           <Tabs
             value={typeFilter}
             onValueChange={(v) => setTypeFilter(v as "all" | "file" | "doc")}
+            className="w-full sm:w-auto"
           >
-            <TabsList className="h-9 rounded-full bg-white p-1 border border-[#E9E4DC] shadow-2xs">
+            <TabsList className="grid grid-cols-3 h-9 w-full sm:w-auto rounded-full bg-white p-1 border border-[#E9E4DC] shadow-2xs">
               <TabsTrigger value="all" className="rounded-full text-xs data-[state=active]:bg-[#FAF6EE] data-[state=active]:text-[#171717] data-[state=active]:font-semibold data-[state=active]:shadow-2xs data-[state=active]:border data-[state=active]:border-[#E9E4DC]/60">
                 All ({stats.total})
               </TabsTrigger>
               <TabsTrigger value="file" className="rounded-full text-xs data-[state=active]:bg-[#FAF6EE] data-[state=active]:text-[#171717] data-[state=active]:font-semibold data-[state=active]:shadow-2xs data-[state=active]:border data-[state=active]:border-[#E9E4DC]/60">
                 Files ({stats.files})
               </TabsTrigger>
-              <TabsTrigger value="doc" className="text-xs">
+              <TabsTrigger value="doc" className="rounded-full text-xs data-[state=active]:bg-[#FAF6EE] data-[state=active]:text-[#171717] data-[state=active]:font-semibold data-[state=active]:shadow-2xs data-[state=active]:border data-[state=active]:border-[#E9E4DC]/60">
                 Docs ({stats.written})
               </TabsTrigger>
             </TabsList>
           </Tabs>
 
-          <Select value={projectFilter} onValueChange={setProjectFilter}>
-            <SelectTrigger className="h-8 w-[160px] border-[#E6E2D8] bg-white text-xs">
-              <FolderOpen className="mr-1.5 size-3.5 text-muted-foreground" />
-              <SelectValue placeholder="Project" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All projects</SelectItem>
-              <SelectItem value="none">Workspace-wide</SelectItem>
-              {state.projects.map((p) => (
-                <SelectItem key={p.id} value={p.id}>
-                  {p.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="grid grid-cols-2 gap-2 w-full sm:w-auto">
+            <Select value={projectFilter} onValueChange={setProjectFilter}>
+              <SelectTrigger className="h-9 w-full sm:w-[160px] rounded-full border-[#E9E4DC] bg-white text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#FAF6EE]">
+                <FolderOpen className="mr-1.5 size-3.5 text-muted-foreground" />
+                <SelectValue placeholder="Project" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All projects</SelectItem>
+                <SelectItem value="none">Workspace-wide</SelectItem>
+                {state.projects.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
-          <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-            <SelectTrigger className="h-8 w-[140px] border-[#E6E2D8] bg-white text-xs">
-              <SelectValue placeholder="Category" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All categories</SelectItem>
-              {DOC_CATEGORIES.map((c) => (
-                <SelectItem key={c} value={c}>
-                  {c}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+              <SelectTrigger className="h-9 w-full sm:w-[140px] rounded-full border-[#E9E4DC] bg-white text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#FAF6EE]">
+                <SelectValue placeholder="Category" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All categories</SelectItem>
+                {DOC_CATEGORIES.map((c) => (
+                  <SelectItem key={c} value={c}>
+                    {c}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
       </div>
 
@@ -720,6 +723,9 @@ export function DocsPage({
                         · {d.description}
                       </span>
                     )}
+                    <span className="sm:hidden text-[11px] text-muted-foreground/80">
+                      · {formatDistanceToNow(new Date(d.updatedAt), { addSuffix: true })}
+                    </span>
                   </div>
                 </div>
 
@@ -755,7 +761,7 @@ export function DocsPage({
                 </div>
 
                 <MemberAvatar member={author} />
-                <span className="w-24 text-right text-xs text-muted-foreground">
+                <span className="hidden sm:inline-block w-24 text-right text-xs text-muted-foreground shrink-0">
                   {formatDistanceToNow(new Date(d.updatedAt), { addSuffix: true })}
                 </span>
               </div>

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Search } from "lucide-react";
 import { useActions, useStore } from "@/lib/store";
 import { PRIORITIES, STATUSES, type Status, type Task } from "@/lib/types";
 import { DueLabel, Empty, MemberAvatar, PriorityPill, colorClass } from "./bits";
@@ -92,8 +92,8 @@ export function TaskTable({
   return (
     <div>
       {toolbar && (
-        <div className="flex flex-wrap items-center gap-2.5 pb-4 mb-2 border-b border-[#E9E4DC]/60">
-          <div className="relative min-w-44 flex-1">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 pb-3.5 mb-2 border-b border-[#E9E4DC]/60">
+          <div className="relative w-full sm:flex-1 min-w-0">
             <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-[#9CA3AF]" />
             <Input
               aria-label="Search tasks"
@@ -103,42 +103,147 @@ export function TaskTable({
               className="h-9 w-full rounded-full border-[#E9E4DC] bg-[#FFFFFF] pl-8 pr-3 text-xs placeholder:text-[#9CA3AF] text-[#171717] shadow-2xs focus-visible:ring-1 focus-visible:ring-[#008080]"
             />
           </div>
-          <Select value={status} onValueChange={setStatus}>
-            <SelectTrigger
-              className="h-9 w-36 sm:w-40 rounded-full border-[#E9E4DC] bg-[#FFFFFF] text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#F5F2ED] cursor-pointer"
-              aria-label="Filter status"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All statuses</SelectItem>
-              {STATUSES.map((s) => (
-                <SelectItem key={s.id} value={s.id}>
-                  {s.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select value={prio} onValueChange={setPrio}>
-            <SelectTrigger
-              className="h-9 w-36 sm:w-40 rounded-full border-[#E9E4DC] bg-[#FFFFFF] text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#F5F2ED] cursor-pointer"
-              aria-label="Filter priority"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All priorities</SelectItem>
-              {PRIORITIES.map((s) => (
-                <SelectItem key={s.id} value={s.id}>
-                  {s.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <Select value={status} onValueChange={setStatus}>
+              <SelectTrigger
+                className="h-9 flex-1 sm:w-36 rounded-full border-[#E9E4DC] bg-[#FFFFFF] text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#F5F2ED] cursor-pointer"
+                aria-label="Filter status"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All statuses</SelectItem>
+                {STATUSES.map((s) => (
+                  <SelectItem key={s.id} value={s.id}>
+                    {s.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={prio} onValueChange={setPrio}>
+              <SelectTrigger
+                className="h-9 flex-1 sm:w-36 rounded-full border-[#E9E4DC] bg-[#FFFFFF] text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#F5F2ED] cursor-pointer"
+                aria-label="Filter priority"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All priorities</SelectItem>
+                {PRIORITIES.map((s) => (
+                  <SelectItem key={s.id} value={s.id}>
+                    {s.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
       )}
-      <div className="overflow-x-auto overscroll-contain min-w-0">
-        <table className="w-full min-w-[540px] text-sm">
+
+      {/* 1. Mobile Task Cards (< md): Native touch-friendly card list */}
+      <div className="md:hidden space-y-2.5">
+        {rows.map((t) => {
+          const p = projectById(state, t.projectId);
+          const isDone = t.status === "done";
+          const assignee = memberById(state, t.assigneeId);
+          return (
+            <div
+              key={t.id}
+              onClick={() => ui.setOpenTaskId(t.id)}
+              className="group rounded-2xl border border-[#E9E4DC]/80 bg-white p-3.5 shadow-2xs hover:shadow-md transition-all active:scale-[0.99] cursor-pointer space-y-2.5"
+            >
+              {/* Row 1: Checkbox + Title + Quick Status Selector */}
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      updateTask(
+                        t.id,
+                        { status: isDone ? "todo" : "done" },
+                        isDone ? "reopened" : "completed",
+                      );
+                    }}
+                    className={cn(
+                      "mt-0.5 flex size-4.5 shrink-0 items-center justify-center rounded-md border transition-colors cursor-pointer",
+                      isDone
+                        ? "border-[#008080] bg-[#008080] text-white"
+                        : "border-[#D1D5DB] bg-white hover:border-[#9CA3AF]",
+                    )}
+                    aria-label={isDone ? "Mark incomplete" : "Mark complete"}
+                  >
+                    {isDone && <Check className="size-3 stroke-[3]" />}
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <p
+                      className={cn(
+                        "text-sm font-semibold text-[#171717] group-hover:text-[#008080] transition-colors leading-snug line-clamp-2",
+                        isDone && "line-through text-[#9CA3AF]",
+                      )}
+                    >
+                      {t.title}
+                    </p>
+                    {!hideProject && p && (
+                      <div className="flex items-center gap-1.5 mt-1">
+                        <span className={cn("size-2 rounded-full shrink-0", colorClass(p.color))} />
+                        <span className="text-[11px] font-medium text-[#6B7280] truncate">
+                          {p.name}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Inline Status Dropdown */}
+                <div onClick={(e) => e.stopPropagation()} className="shrink-0">
+                  <Select
+                    value={t.status}
+                    onValueChange={(v) =>
+                      updateTask(t.id, { status: v as Status }, "updated status of")
+                    }
+                  >
+                    <SelectTrigger
+                      className="h-7 w-28 rounded-lg border-[#E9E4DC] bg-[#FAF8F5] px-2 text-[11px] font-semibold text-[#171717] shadow-2xs hover:bg-[#F2EFE9] cursor-pointer"
+                      aria-label="Change status"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {STATUSES.map((s) => (
+                        <SelectItem key={s.id} value={s.id}>
+                          {s.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              {/* Row 2: Metadata Footer (Assignee + Priority + Due Date) */}
+              <div className="flex items-center justify-between pt-2 border-t border-[#E9E4DC]/60 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="inline-flex items-center gap-1.5 text-xs text-[#171717] truncate">
+                    <MemberAvatar member={assignee} size="xs" />
+                    <span className="text-[11px] font-medium text-[#6B7280] truncate">
+                      {assignee?.name.split(" ")[0] ?? "Unassigned"}
+                    </span>
+                  </span>
+                  <PriorityPill priority={t.priority} />
+                </div>
+
+                <div className="shrink-0">
+                  <DueLabel date={t.dueDate} done={isDone} />
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* 2. Desktop View (md and up): High-density sortable table */}
+      <div className="hidden md:block overflow-x-auto min-w-0">
+        <table className="w-full text-sm">
           <thead>
             <tr className="border border-[#E9E4DC]/80 bg-[#FFFFFF] rounded-xl shadow-2xs">
               <H k="title" className="pl-4 rounded-l-xl">
@@ -218,10 +323,11 @@ export function TaskTable({
             })}
           </tbody>
         </table>
-        {rows.length === 0 && (
-          <Empty title="No tasks match" hint="Try clearing filters or create a new task." />
-        )}
       </div>
+
+      {rows.length === 0 && (
+        <Empty title="No tasks match" hint="Try clearing filters or create a new task." />
+      )}
     </div>
   );
 }

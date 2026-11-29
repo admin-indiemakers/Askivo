@@ -197,7 +197,7 @@ describe("Calendar & Meeting Proposals", () => {
     const CalendarComponent = Route.options.component!;
     render(<CalendarComponent />);
 
-    const meetingButton = screen.getByText("Team Sync Meeting");
+    const meetingButton = screen.getAllByText("Team Sync Meeting")[0];
     expect(meetingButton).toBeTruthy();
 
     fireEvent.click(meetingButton);

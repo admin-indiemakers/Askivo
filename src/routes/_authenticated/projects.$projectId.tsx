@@ -200,6 +200,16 @@ function ProjectPage() {
           </Button>
           <Button
             size="sm"
+            variant="outline"
+            asChild
+            className="h-9 gap-1.5 rounded-full border border-[#E9E4DC] bg-white px-3.5 text-xs font-medium text-[#171717] shadow-2xs hover:bg-[#FAF6EE]"
+          >
+            <Link to="/testing/$projectId" params={{ projectId: p.id }}>
+              Testing ({state.testingIssues.filter((i) => i.projectId === p.id && !i.archived).length})
+            </Link>
+          </Button>
+          <Button
+            size="sm"
             className="h-9 gap-1.5 rounded-full bg-[#008080] px-4 text-xs font-medium text-white shadow-2xs hover:bg-[#006666]"
             onClick={() => ui.setCreateTaskOpen({ projectId: p.id })}
           >
@@ -246,12 +256,12 @@ function ProjectPage() {
       </div>
 
       <Tabs defaultValue="overview">
-        <TabsList className="mb-5 inline-flex flex-wrap items-center gap-1 rounded-full border border-[#E9E4DC] bg-[#FAF6EE] p-1">
+        <TabsList className="mb-5 inline-flex w-fit items-center gap-1 overflow-x-auto no-scrollbar max-w-full rounded-full border border-[#E9E4DC] bg-[#FAF6EE] p-1 touch-pan-x">
           {["overview", "tasks", "board", "timeline", "files", "activity"].map((t) => (
             <TabsTrigger
               key={t}
               value={t}
-              className="rounded-full px-4 py-1.5 text-xs font-medium text-[#6B7280] capitalize transition-colors data-[state=active]:border data-[state=active]:border-[#E9E4DC] data-[state=active]:bg-white data-[state=active]:font-semibold data-[state=active]:text-[#171717] data-[state=active]:shadow-2xs"
+              className="rounded-full px-3.5 sm:px-4 py-1.5 text-xs font-medium text-[#6B7280] capitalize transition-colors shrink-0 data-[state=active]:border data-[state=active]:border-[#E9E4DC] data-[state=active]:bg-white data-[state=active]:font-semibold data-[state=active]:text-[#171717] data-[state=active]:shadow-2xs"
             >
               {t}
             </TabsTrigger>

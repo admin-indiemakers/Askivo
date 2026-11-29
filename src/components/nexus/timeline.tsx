@@ -377,18 +377,18 @@ export function Timeline({
     <div className="flex flex-col rounded-[22px] border border-[#E9E4DC] bg-white shadow-[0_4px_20px_rgba(0,0,0,0.03)] overflow-hidden">
       {/* 1. Toolbar */}
       {!hideToolbar && (
-        <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 sm:p-4 bg-white border-b border-[#E9E4DC]">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 p-3 sm:p-4 bg-white border-b border-[#E9E4DC]">
           {/* Left Controls: Search, Filters, Group By, View Mode */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             {/* Search tasks */}
-            <div className="relative">
+            <div className="relative flex-1 sm:flex-initial">
               <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-[#9CA3AF]" />
               <input
                 type="text"
                 placeholder="Search tasks..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="h-8.5 w-36 sm:w-44 rounded-full border border-[#E9E4DC] bg-white pl-8 pr-7 text-xs text-[#171717] placeholder:text-[#9CA3AF] focus:border-[#008080] focus:outline-none focus:ring-1 focus:ring-[#008080] transition-colors"
+                className="h-8.5 w-full sm:w-44 rounded-full border border-[#E9E4DC] bg-white pl-8 pr-7 text-xs text-[#171717] placeholder:text-[#9CA3AF] focus:border-[#008080] focus:outline-none focus:ring-1 focus:ring-[#008080] transition-colors"
               />
               {searchQuery && (
                 <button
@@ -407,7 +407,7 @@ export function Timeline({
                 <button
                   type="button"
                   className={cn(
-                    "flex h-8.5 items-center gap-1.5 rounded-full border border-[#E9E4DC] px-3 text-xs font-medium text-[#404040] transition-colors hover:bg-[#FAF6EE]",
+                    "flex h-8.5 items-center gap-1.5 rounded-full border border-[#E9E4DC] px-3 text-xs font-medium text-[#404040] transition-colors hover:bg-[#FAF6EE] shrink-0",
                     statusFilter !== "all" && "border-[#008080] bg-[#E6F4F4] text-[#008080]",
                   )}
                 >
@@ -451,8 +451,8 @@ export function Timeline({
 
             {/* Group by */}
             <Select value={groupBy} onValueChange={(val: GroupByMode) => setGroupBy(val)}>
-              <SelectTrigger className="h-8.5 w-32 sm:w-36 rounded-full border-[#E9E4DC] bg-white text-xs font-medium text-[#404040] hover:bg-[#FAF6EE] focus:ring-1 focus:ring-[#008080]">
-                <span>
+              <SelectTrigger className="h-8.5 flex-1 sm:flex-initial sm:w-36 rounded-full border-[#E9E4DC] bg-white text-xs font-medium text-[#404040] hover:bg-[#FAF6EE] focus:ring-1 focus:ring-[#008080]">
+                <span className="truncate">
                   Group by: <span className="text-[#171717] capitalize">{groupBy}</span>
                 </span>
               </SelectTrigger>
@@ -466,8 +466,8 @@ export function Timeline({
 
             {/* View mode */}
             <Select value={viewMode} onValueChange={(val: ViewMode) => setViewMode(val)}>
-              <SelectTrigger className="h-8.5 w-32 sm:w-36 rounded-full border-[#E9E4DC] bg-white text-xs font-medium text-[#404040] hover:bg-[#FAF6EE] focus:ring-1 focus:ring-[#008080]">
-                <span>
+              <SelectTrigger className="h-8.5 flex-1 sm:flex-initial sm:w-36 rounded-full border-[#E9E4DC] bg-white text-xs font-medium text-[#404040] hover:bg-[#FAF6EE] focus:ring-1 focus:ring-[#008080]">
+                <span className="truncate">
                   View:{" "}
                   <span className="text-[#171717]">
                     {viewMode === "timeline" ? "Gantt" : viewMode === "compact" ? "Compact" : "Detailed"}
@@ -482,10 +482,10 @@ export function Timeline({
             </Select>
           </div>
 
-          {/* Right Controls: Date Navigator, Zoom, Reset & Timescale (ALWAYS aligned to right) */}
-          <div className="flex flex-wrap items-center gap-2 ml-auto justify-end shrink-0">
+          {/* Right Controls: Date Navigator, Zoom, Reset & Timescale */}
+          <div className="flex items-center justify-between sm:justify-end gap-1.5 sm:gap-2 w-full sm:w-auto overflow-x-auto no-scrollbar pt-1 sm:pt-0 shrink-0">
             {/* Date Navigator */}
-            <div className="flex items-center gap-1 rounded-full border border-[#E9E4DC] bg-[#FAF8F5] px-2 py-0.5 shadow-2xs">
+            <div className="flex items-center gap-1 rounded-full border border-[#E9E4DC] bg-[#FAF8F5] px-2 py-0.5 shadow-2xs shrink-0">
               <button
                 type="button"
                 onClick={() => setWeekOffset((w) => w - 1)}
@@ -518,7 +518,7 @@ export function Timeline({
             </div>
 
             {/* Zoom Controls */}
-            <div className="flex items-center rounded-full border border-[#E9E4DC] bg-white px-1 py-0.5 text-xs shadow-2xs">
+            <div className="flex items-center rounded-full border border-[#E9E4DC] bg-white px-1 py-0.5 text-xs shadow-2xs shrink-0">
               <button
                 type="button"
                 onClick={() => setZoomLevel((z) => Math.max(0.75, +(z - 0.25).toFixed(2)))}
@@ -528,7 +528,7 @@ export function Timeline({
               >
                 <ZoomOut className="size-3" />
               </button>
-              <span className="w-9 text-center text-xs font-semibold text-[#404040] select-none">
+              <span className="w-8 sm:w-9 text-center text-xs font-semibold text-[#404040] select-none">
                 {Math.round(zoomLevel * 100)}%
               </span>
               <button
@@ -549,7 +549,7 @@ export function Timeline({
                 setZoomLevel(1);
                 setWeekOffset(0);
               }}
-              className="flex size-8 items-center justify-center rounded-full border border-[#E9E4DC] bg-white text-[#737373] hover:bg-[#FAF6EE] hover:text-[#171717] transition-colors shadow-2xs"
+              className="flex size-8 items-center justify-center rounded-full border border-[#E9E4DC] bg-white text-[#737373] hover:bg-[#FAF6EE] hover:text-[#171717] transition-colors shadow-2xs shrink-0"
               title="Reset view"
               aria-label="Reset view"
             >
@@ -557,7 +557,7 @@ export function Timeline({
             </button>
 
             {/* Time scale toggle */}
-            <div className="flex items-center rounded-full border border-[#E9E4DC] bg-[#F5F2EB] p-0.5 shadow-2xs">
+            <div className="flex items-center rounded-full border border-[#E9E4DC] bg-[#F5F2EB] p-0.5 shadow-2xs shrink-0">
               {(["week", "month"] as const).map((m) => (
                 <button
                   key={m}
@@ -581,10 +581,10 @@ export function Timeline({
       {/* 2. Split Gantt View */}
       <div className="flex border-t border-[#E9E4DC] bg-white">
         {/* Left Column: Task List Table */}
-        <div className="w-[320px] sm:w-[380px] lg:w-[420px] shrink-0 border-r border-[#E9E4DC] bg-white flex flex-col select-none touch-pan-y">
+        <div className="w-[190px] xs:w-[220px] sm:w-[360px] lg:w-[420px] shrink-0 border-r border-[#E9E4DC] bg-white flex flex-col select-none touch-pan-y">
           {/* Table Header */}
-          <div className="h-10 border-b border-[#E9E4DC] bg-[#FAF8F5] px-4 flex items-center justify-between text-xs font-semibold text-[#525252]">
-            <div className="flex items-center gap-3">
+          <div className="h-10 border-b border-[#E9E4DC] bg-[#FAF8F5] px-2.5 sm:px-4 flex items-center justify-between text-xs font-semibold text-[#525252]">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               <Checkbox
                 checked={
                   filteredTasks.length > 0 &&
@@ -594,23 +594,23 @@ export function Timeline({
                   const nextStatus = checked ? "done" : "todo";
                   filteredTasks.forEach((t) => actions.updateTask(t.id, { status: nextStatus }));
                 }}
-                className="size-4 rounded-[4px] border-[#CBD5E1] data-[state=checked]:bg-[#008080] data-[state=checked]:border-[#008080]"
+                className="size-4 rounded-[4px] border-[#CBD5E1] data-[state=checked]:bg-[#008080] data-[state=checked]:border-[#008080] shrink-0"
               />
-              <span>Task ({filteredTasks.length})</span>
+              <span className="truncate">Tasks ({filteredTasks.length})</span>
 
               {/* Quick Expand All / Collapse All Button */}
               {groupBy !== "none" && allGroupKeys.length > 0 && (
                 <button
                   type="button"
                   onClick={toggleAllGroups}
-                  className="text-[11px] text-[#008080] hover:underline font-medium ml-1 flex items-center gap-1 cursor-pointer"
+                  className="hidden xs:flex text-[11px] text-[#008080] hover:underline font-medium ml-1 items-center gap-0.5 cursor-pointer shrink-0"
                 >
                   <ChevronsUpDown className="size-3" />
-                  {isAllCollapsed ? "Expand all" : "Collapse all"}
+                  <span>{isAllCollapsed ? "Expand" : "Collapse"}</span>
                 </button>
               )}
             </div>
-            <span className="text-[#737373] pr-2">Status</span>
+            <span className="text-[#737373] text-[11px] sm:text-xs pr-1 sm:pr-2 shrink-0">Status</span>
           </div>
 
           {/* Table Rows */}
@@ -627,27 +627,28 @@ export function Timeline({
                     <div
                       key={`grp-${row.groupKey}`}
                       onClick={() => toggleGroup(row.groupKey)}
-                      className="border-b border-[#E9E4DC] bg-[#FAF8F5]/90 px-4 flex items-center justify-between cursor-pointer hover:bg-[#FAF8F5] transition-colors select-none"
+                      className="border-b border-[#E9E4DC] bg-[#FAF8F5]/90 px-2.5 sm:px-4 flex items-center justify-between cursor-pointer hover:bg-[#FAF8F5] transition-colors select-none"
                       style={{ height: ROW_HEIGHT }}
                     >
-                      <div className="flex items-center gap-2 min-w-0">
+                      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                         {isCollapsed ? (
-                          <ChevronRight className="size-4 text-[#737373] shrink-0" />
+                          <ChevronRight className="size-3.5 sm:size-4 text-[#737373] shrink-0" />
                         ) : (
-                          <ChevronDown className="size-4 text-[#737373] shrink-0" />
+                          <ChevronDown className="size-3.5 sm:size-4 text-[#737373] shrink-0" />
                         )}
                         {isCollapsed ? (
-                          <Folder className="size-4 text-[#737373] shrink-0" />
+                          <Folder className="size-3.5 sm:size-4 text-[#737373] shrink-0" />
                         ) : (
-                          <FolderOpen className="size-4 text-[#737373] shrink-0" />
+                          <FolderOpen className="size-3.5 sm:size-4 text-[#737373] shrink-0" />
                         )}
                         <span className="text-xs font-semibold text-[#171717] truncate">{row.title}</span>
-                        <span className="inline-flex items-center justify-center min-w-[20px] px-1.5 py-0.2 rounded-full bg-[#EAE5DC] text-[10px] font-semibold text-[#525252]">
+                        <span className="inline-flex items-center justify-center min-w-[18px] px-1 py-0.2 rounded-full bg-[#EAE5DC] text-[9.5px] sm:text-[10px] font-semibold text-[#525252]">
                           {row.count}
                         </span>
                       </div>
-                      <div className="text-[11px] text-[#737373] font-medium pr-2">
-                        {row.doneCount}/{row.count} ({row.progressPct}%)
+                      <div className="text-[10px] sm:text-[11px] text-[#737373] font-medium pr-1 sm:pr-2 shrink-0">
+                        {row.doneCount}/{row.count}
+                        <span className="hidden sm:inline"> ({row.progressPct}%)</span>
                       </div>
                     </div>
                   );
@@ -660,20 +661,20 @@ export function Timeline({
                 return (
                   <div
                     key={`task-${t.id}`}
-                    className="border-b border-[#F0ECE1] px-4 flex items-center justify-between hover:bg-[#FAF8F5]/70 transition-colors"
+                    className="border-b border-[#F0ECE1] px-2.5 sm:px-4 flex items-center justify-between hover:bg-[#FAF8F5]/70 transition-colors"
                     style={{ height: ROW_HEIGHT }}
                   >
-                    <div className="flex items-center gap-3 min-w-0 pr-2">
+                    <div className="flex items-center gap-2 sm:gap-3 min-w-0 pr-1.5 sm:pr-2">
                       <Checkbox
                         checked={isCompleted}
                         onCheckedChange={() => toggleTaskCompletion(t)}
-                        className="size-4 rounded-[4px] border-[#CBD5E1] data-[state=checked]:bg-[#10B981] data-[state=checked]:border-[#10B981]"
+                        className="size-3.5 sm:size-4 rounded-[4px] border-[#CBD5E1] data-[state=checked]:bg-[#10B981] data-[state=checked]:border-[#10B981] shrink-0"
                       />
                       <button
                         type="button"
                         onClick={() => ui.setOpenTaskId(t.id)}
                         className={cn(
-                          "truncate text-left text-xs font-medium text-[#262626] hover:text-[#008080] hover:underline transition-colors max-w-[180px] sm:max-w-[240px]",
+                          "truncate text-left text-xs font-medium text-[#262626] hover:text-[#008080] hover:underline transition-colors max-w-[95px] xs:max-w-[125px] sm:max-w-[240px]",
                           isCompleted && "text-[#9CA3AF] line-through decoration-[#CBD5E1]",
                         )}
                         title={t.title}
@@ -684,12 +685,13 @@ export function Timeline({
 
                     <span
                       className={cn(
-                        "shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium leading-tight flex items-center gap-1",
+                        "shrink-0 rounded-full px-1.5 sm:px-2.5 py-0.5 text-[10px] sm:text-[11px] font-medium leading-tight flex items-center gap-1",
                         badge.className,
                       )}
                     >
-                      {badge.showCheck && <Check className="size-3" />}
-                      <span>{badge.label}</span>
+                      {badge.showCheck && <Check className="size-2.5 sm:size-3" />}
+                      <span className="hidden xs:inline">{badge.label}</span>
+                      <span className="xs:hidden">{badge.label.slice(0, 3)}</span>
                     </span>
                   </div>
                 );

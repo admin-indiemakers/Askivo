@@ -27,6 +27,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import askivoMark from "@/assets/askivo-mark.png";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -198,7 +199,7 @@ interface WorkspaceHeaderProps {
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
   onOpenMobileSidebar: () => void;
-  onStartVoiceCall: () => void;
+  onStartVoiceCall?: () => void;
   onNewChat: () => void;
   threads: Array<{ id: string; title: string; updated_at?: string }>;
   activeThreadId: string | null;
@@ -210,106 +211,115 @@ function WorkspaceHeader({
   sidebarOpen,
   onToggleSidebar,
   onOpenMobileSidebar,
-  onStartVoiceCall,
   onNewChat,
   threads,
   activeThreadId,
   onSelectThread,
   onDeleteThread,
 }: WorkspaceHeaderProps) {
-  const { stats, isConnected } = useUserAiConfig();
-
   return (
-    <header className="h-14 border-b border-[#EAEAEA] pl-4 sm:pl-6 pr-2 sm:pr-3 flex items-center justify-between shrink-0 bg-white z-10">
-      <div className="flex items-center gap-2">
+    <header className="h-14 border-b border-[#EAEAEA] px-3.5 sm:px-6 flex items-center justify-between shrink-0 bg-white z-10">
+      {/* Left: Mobile Drawer Trigger / Desktop Sidebar Toggle + Brand */}
+      <div className="flex items-center gap-2.5 min-w-0">
         <button
           type="button"
           onClick={onOpenMobileSidebar}
-          className="md:hidden size-8 rounded-lg text-[#777777] hover:text-[#111111] hover:bg-[#F0F0F0] flex items-center justify-center transition-colors"
+          className="md:hidden size-10 rounded-xl text-[#171717] hover:text-[#008080] hover:bg-[#F0F0F0] flex items-center justify-center transition-all cursor-pointer active:scale-95 shrink-0"
+          aria-label="Open navigation drawer"
         >
-          <Menu className="size-4" />
+          <Menu className="size-6 stroke-[2.2]" />
         </button>
+
+        <Link
+          to="/"
+          className="md:hidden flex items-center gap-2 select-none group cursor-pointer"
+          aria-label="Askivo home"
+        >
+          <img
+            src={askivoMark}
+            alt="Askivo"
+            className="size-7 rounded-lg object-contain shadow-2xs group-hover:scale-105 transition-transform shrink-0"
+          />
+          <span className="text-base font-extrabold tracking-tight text-[#111111]">
+            Askivo AI
+          </span>
+        </Link>
 
         <button
           type="button"
           onClick={onToggleSidebar}
-          className="hidden md:flex size-8 rounded-lg text-[#777777] hover:text-[#111111] hover:bg-[#F0F0F0] items-center justify-center transition-colors"
+          className="hidden md:flex size-8.5 rounded-xl text-[#777777] hover:text-[#111111] hover:bg-[#F0F0F0] items-center justify-center transition-colors shrink-0"
           title={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+          aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
         >
           {sidebarOpen ? (
-            <PanelLeftClose className="size-4" />
+            <PanelLeftClose className="size-4.5" />
           ) : (
-            <PanelLeftOpen className="size-4" />
+            <PanelLeftOpen className="size-4.5" />
           )}
         </button>
 
-        <span className="text-xs font-medium text-[#777777]">Askivo AI Workspace</span>
+        <div className="hidden md:flex items-center gap-2 select-none">
+          <img
+            src={askivoMark}
+            alt="Askivo"
+            className="size-6 rounded-md object-contain shadow-2xs shrink-0"
+          />
+          <span className="text-sm font-bold text-[#111111] tracking-tight">
+            Askivo AI Workspace
+          </span>
+        </div>
       </div>
 
-      <div className="flex items-center gap-1.5 sm:gap-2">
-        {/* Model & Limit Badge */}
-        <button
-          type="button"
-          onClick={openAiConfigDialog}
-          className="h-7 px-2.5 rounded-full border border-[#EAEAEA] bg-[#FAFAFA] hover:bg-[#F0F0F0] text-[#111111] text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
-          title="Click to configure AI models and API keys"
-        >
-          <span
-            className={cn("size-2 rounded-full", isConnected ? "bg-emerald-500" : "bg-amber-500")}
-          />
-          <span className="font-medium text-[11px] truncate max-w-[140px]">
-            {isConnected
-              ? stats.model.name.replace("Gemini ", "").replace(" (Free)", "")
-              : "Configure AI"}
-          </span>
-        </button>
-
-        {/* Live Voice Call Agent Button */}
+      {/* Right: New Chat and Conversation History */}
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {/* Desktop: New Chat Button with Text */}
         <Button
           variant="outline"
           size="sm"
-          onClick={onStartVoiceCall}
-          className="h-7 gap-1.5 px-3 rounded-full text-xs border-[#EAEAEA] bg-[#FAFAFA] hover:bg-[#F0F0F0] text-[#111111]"
-          title="Start voice call with conversational AI agent"
+          onClick={onNewChat}
+          className="hidden sm:inline-flex h-8.5 gap-1.5 px-3.5 rounded-full text-xs font-semibold border-[#E8E3D8] bg-[#FAF8F5] hover:bg-[#F2EFE9] text-[#171717] shadow-2xs transition-all cursor-pointer"
+          title="Start fresh conversation"
         >
-          <PhoneCall className="size-3 text-emerald-600" />
-          <span className="font-medium">Call Agent</span>
+          <Plus className="size-3.5 stroke-[2.2]" />
+          <span>New chat</span>
         </Button>
 
-        {/* New Chat icon */}
+        {/* Mobile: Compact New Chat Icon */}
         <button
           type="button"
           onClick={onNewChat}
-          className="size-8 rounded-lg text-[#777777] hover:text-[#111111] hover:bg-[#F0F0F0] flex items-center justify-center transition-colors cursor-pointer"
+          className="sm:hidden size-9.5 rounded-xl text-[#6B7280] hover:text-[#171717] hover:bg-[#F0F0F0] active:scale-95 flex items-center justify-center transition-all cursor-pointer"
           title="Start fresh conversation"
+          aria-label="New chat"
         >
-          <Plus className="size-4" />
+          <Plus className="size-5 stroke-[2.2]" />
         </button>
 
-        {/* History button placed on right side of + icon */}
+        {/* Conversation History Dropdown */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              className="size-8 rounded-lg text-[#777777] hover:text-[#111111] hover:bg-[#F0F0F0] flex items-center justify-center transition-colors cursor-pointer"
+              className="size-9.5 sm:size-8.5 rounded-xl text-[#6B7280] hover:text-[#171717] hover:bg-[#F0F0F0] active:scale-95 flex items-center justify-center transition-all cursor-pointer"
               title="Conversation history"
               aria-label="Conversation history"
             >
-              <History className="size-4" />
+              <History className="size-4.5" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align="end"
-            className="w-72 p-1.5 bg-white border border-[#EAEAEA] shadow-lg rounded-xl z-50"
+            className="w-72 p-1.5 bg-[#FAF8F5] border border-[#E8E3D8] shadow-lg rounded-xl z-50"
           >
-            <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-[#F0F0F0] mb-1">
+            <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-[#E8E3D8] mb-1">
               <span className="text-xs font-semibold text-[#111111]">Conversations</span>
               <button
                 type="button"
                 onClick={onNewChat}
-                className="text-[11px] font-medium text-emerald-600 hover:text-emerald-700 flex items-center gap-1 cursor-pointer"
+                className="text-[11px] font-semibold text-[#008080] hover:text-[#006e6e] flex items-center gap-1 cursor-pointer"
               >
-                <Plus className="size-3" />
+                <Plus className="size-3 stroke-[2.2]" />
                 <span>New</span>
               </button>
             </div>
@@ -325,8 +335,8 @@ function WorkspaceHeader({
                     className={cn(
                       "group flex items-center justify-between rounded-lg px-2.5 py-2 text-xs transition-colors cursor-pointer",
                       t.id === activeThreadId
-                        ? "bg-[#F4F4F5] text-[#111111] font-medium"
-                        : "text-[#444444] hover:bg-[#FAFAFA] hover:text-[#111111]",
+                        ? "bg-white text-[#111111] font-semibold shadow-2xs border border-[#E9E4DC]"
+                        : "text-[#444444] hover:bg-[#F2EFE9] hover:text-[#111111]",
                     )}
                     onClick={() => onSelectThread(t.id)}
                   >
@@ -339,6 +349,7 @@ function WorkspaceHeader({
                       onClick={(e) => onDeleteThread(t.id, e)}
                       className="opacity-0 group-hover:opacity-100 p-1 text-[#999999] hover:text-red-600 rounded transition-all cursor-pointer"
                       title="Delete conversation"
+                      aria-label="Delete conversation"
                     >
                       <Trash2 className="size-3" />
                     </button>
