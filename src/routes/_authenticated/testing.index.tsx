@@ -156,11 +156,8 @@ export function TestingHubPage() {
       {/* 2. Integrated Testing Overview Card */}
       <div
         className={cn(
-          "testing-overview-card relative overflow-hidden rounded-[20px] border border-[#E9E4DC] p-4 sm:p-5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] min-h-[116px] justify-between gap-4",
+          "testing-overview-card relative overflow-hidden rounded-[20px] border border-[#E9E4DC] p-4 sm:p-5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] min-h-[116px] flex flex-col @4xl:flex-row @4xl:items-center justify-between gap-4",
           !bannerBg && "bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7]",
-          ui?.aiOpen
-            ? "flex flex-col 2xl:flex-row 2xl:items-center"
-            : "flex flex-col lg:flex-row lg:items-center",
         )}
         style={bannerBg ? { background: bannerBg } : undefined}
       >
@@ -196,14 +193,7 @@ export function TestingHubPage() {
           </div>
         </div>
 
-        <div
-          className={cn(
-            "relative z-10 items-center flex-1",
-            ui?.aiOpen
-              ? "grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-6 gap-2.5 w-full 2xl:max-w-3xl"
-              : "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3 max-w-3xl",
-          )}
-        >
+        <div className="relative z-10 grid grid-cols-2 @md:grid-cols-3 @2xl:grid-cols-6 gap-2.5 w-full @4xl:flex-1 @4xl:max-w-3xl items-center">
           {[
             { label: "Total Issues", value: wsStats.total, icon: Bug, tone: "bg-[#F7EFE2] text-[#8C6D3F]" },
             { label: "Open", value: wsStats.open, icon: Clock, tone: "bg-sky-50 text-sky-700" },
@@ -214,7 +204,7 @@ export function TestingHubPage() {
           ].map((stat) => (
             <div
               key={stat.label}
-              className="flex items-center gap-2 min-w-0 rounded-xl bg-white/60 sm:bg-transparent border border-[#E9E4DC]/60 sm:border-none sm:border-l sm:border-[#E9E4DC]/80 p-2 sm:p-0 sm:pl-3"
+              className="flex items-center gap-2 min-w-0 rounded-xl bg-white/60 @2xl:bg-transparent border border-[#E9E4DC]/60 @2xl:border-0 @2xl:border-l @2xl:border-[#E9E4DC]/80 p-2.5 @2xl:p-0 @2xl:pl-3"
             >
               <div className={cn("flex size-7 shrink-0 items-center justify-center rounded-lg", stat.tone)}>
                 <stat.icon className="size-3.5" />
@@ -317,14 +307,7 @@ export function TestingHubPage() {
           <Empty title="No matching projects" hint="Try adjusting your search or project filters." />
         </div>
       ) : view === "grid" ? (
-        <div
-          className={cn(
-            "grid gap-4",
-            ui?.aiOpen
-              ? "grid-cols-1 md:grid-cols-2 2xl:grid-cols-3"
-              : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3",
-          )}
-        >
+        <div className="grid gap-4 grid-cols-1 @lg:grid-cols-2 @4xl:grid-cols-3">
           {projectsWithStats.map(({ project, ts, gh }) => (
             <div
               key={project.id}

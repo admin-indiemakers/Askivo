@@ -238,7 +238,7 @@ export function SalesPipelinePage() {
       >
         {view === "board" ? (
           <div className="space-y-4">
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+            <div className="grid gap-3 @xl:grid-cols-2 @4xl:grid-cols-4">
               {CRM_PIPELINE_STAGES.map((col) => {
                 const theme = STAGE_THEME[col.id];
                 const items = filteredDeals.filter((d) => d.stage === col.id);

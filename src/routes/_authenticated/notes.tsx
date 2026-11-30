@@ -564,12 +564,12 @@ export function NotesPage({
       {state.notesSetupRequired && <NotesSetupBanner />}
 
       {/* Main Split Workspace */}
-      <div className="grid min-h-[620px] grid-cols-1 gap-4 lg:grid-cols-12">
+      <div className="grid min-h-[620px] grid-cols-1 gap-4 @4xl:grid-cols-12">
         {/* Left Pane: Search, Filters & Note Cards */}
         <section
           className={cn(
-            "flex flex-col rounded-[20px] border border-[#E9E4DC] bg-gradient-to-br from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-3.5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] lg:col-span-4 xl:col-span-4",
-            mobileEditing && "hidden lg:flex",
+            "flex flex-col rounded-[20px] border border-[#E9E4DC] bg-gradient-to-br from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] p-3.5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] @4xl:col-span-4",
+            mobileEditing && "hidden @4xl:flex",
           )}
         >
           <div className="space-y-2.5">
@@ -779,8 +779,8 @@ export function NotesPage({
         {/* Right Pane: Rich Markdown Note Editor & Live Preview */}
         <section
           className={cn(
-            "flex flex-col rounded-[20px] border border-[#E9E4DC] shadow-[0_3px_12px_rgba(0,0,0,0.04)] lg:col-span-8 xl:col-span-8 overflow-hidden",
-            !mobileEditing && "hidden lg:flex",
+            "flex flex-col rounded-[20px] border border-[#E9E4DC] shadow-[0_3px_12px_rgba(0,0,0,0.04)] @4xl:col-span-8 overflow-hidden",
+            !mobileEditing && "hidden @4xl:flex",
             activeNote ? cn(activeColor.tint, activeColor.border) : "bg-white",
           )}
         >
@@ -824,7 +824,7 @@ export function NotesPage({
             <>
               {/* Editor Top Bar */}
               <div className="flex flex-col gap-2.5 border-b border-[#E6E2D8]/80 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-2 lg:hidden pb-1 border-b border-[#E6E2D8]/60 mb-0.5">
+                <div className="flex items-center gap-2 @4xl:hidden pb-1 border-b border-[#E6E2D8]/60 mb-0.5">
                   <Button
                     type="button"
                     variant="ghost"
@@ -1191,7 +1191,7 @@ export function NotesPage({
               <div
                 className={cn(
                   "grid flex-1 divide-y divide-[#E6E2D8]/80 md:divide-x md:divide-y-0",
-                  editorView === "split" ? "md:grid-cols-2" : "grid-cols-1",
+                  editorView === "split" ? "@2xl:grid-cols-2" : "grid-cols-1",
                 )}
               >
                 {editorView !== "preview" && (

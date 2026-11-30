@@ -166,11 +166,8 @@ function TimelinePage() {
       {/* 2. Integrated Timeline Overview Card (Signature Askivo gradient banner) */}
       <div
         className={cn(
-          "timeline-overview-card relative overflow-hidden rounded-[20px] border border-[#E9E4DC] p-4 sm:p-5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] min-h-[120px] justify-between gap-4",
+          "timeline-overview-card relative overflow-hidden rounded-[20px] border border-[#E9E4DC] p-4 sm:p-5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] min-h-[120px] flex flex-col @4xl:flex-row @4xl:items-center justify-between gap-4",
           !bannerBg && "bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7]",
-          ui.aiOpen
-            ? "flex flex-col 2xl:flex-row 2xl:items-center"
-            : "flex flex-col lg:flex-row lg:items-center",
         )}
         style={bannerBg ? { background: bannerBg } : undefined}
       >
@@ -217,90 +214,83 @@ function TimelinePage() {
         </div>
 
         {/* Right: Five Integrated Metrics with Dividers */}
-        <div
-          className={cn(
-            "timeline-metrics-grid relative z-10 items-center flex-1",
-            ui.aiOpen
-              ? "grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-5 gap-2.5 w-full 2xl:max-w-3xl"
-              : "grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-3 md:gap-5 max-w-3xl",
-          )}
-        >
+        <div className="timeline-metrics-grid relative z-10 grid grid-cols-2 @md:grid-cols-3 @2xl:grid-cols-5 gap-2.5 @4xl:gap-4 items-center w-full @4xl:flex-1 @4xl:max-w-3xl">
           {/* Total Tasks */}
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0 rounded-xl bg-white/60 sm:bg-transparent border border-[#E9E4DC]/60 sm:border-none sm:border-l sm:border-[#E9E4DC]/80 p-2 sm:p-0 sm:pl-3 md:pl-4">
+          <div className="flex items-center gap-2.5 min-w-0 rounded-xl bg-white/60 @2xl:bg-transparent border border-[#E9E4DC]/60 @2xl:border-0 @2xl:border-l @2xl:border-[#E9E4DC]/80 p-2.5 @2xl:p-0 @2xl:pl-3">
             <div className="flex size-7 sm:size-8 shrink-0 items-center justify-center rounded-xl bg-[#F7EFE2] text-[#8C6D3F]">
               <Layers className="size-3.5 sm:size-4" />
             </div>
             <div className="min-w-0">
-              <p className="text-lg sm:text-2xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
+              <p className="text-lg sm:text-xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
                 {totalTasks}
               </p>
-              <p className="text-[10px] sm:text-xs text-[#6B7280] font-medium mt-0.5 sm:mt-1 whitespace-nowrap">
+              <p className="text-[10px] sm:text-xs text-[#6B7280] font-medium mt-0.5 sm:mt-1 truncate">
                 Total Tasks
               </p>
             </div>
           </div>
 
           {/* Completed */}
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0 rounded-xl bg-white/60 sm:bg-transparent border border-[#E9E4DC]/60 sm:border-none sm:border-l sm:border-[#E9E4DC]/80 p-2 sm:p-0 sm:pl-3 md:pl-4">
+          <div className="flex items-center gap-2.5 min-w-0 rounded-xl bg-white/60 @2xl:bg-transparent border border-[#E9E4DC]/60 @2xl:border-0 @2xl:border-l @2xl:border-[#E9E4DC]/80 p-2.5 @2xl:p-0 @2xl:pl-3">
             <div className="flex size-7 sm:size-8 shrink-0 items-center justify-center rounded-xl bg-[#EAF5EE] text-[#1E7E4E]">
               <CheckCircle2 className="size-3.5 sm:size-4" />
             </div>
             <div className="min-w-0">
-              <p className="text-lg sm:text-2xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
+              <p className="text-lg sm:text-xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
                 {completedTasks}
               </p>
-              <p className="text-[10px] sm:text-xs text-[#6B7280] font-medium mt-0.5 sm:mt-1 whitespace-nowrap">
+              <p className="text-[10px] sm:text-xs text-[#6B7280] font-medium mt-0.5 sm:mt-1 truncate">
                 Completed
               </p>
             </div>
           </div>
 
           {/* In Progress */}
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0 rounded-xl bg-white/60 sm:bg-transparent border border-[#E9E4DC]/60 sm:border-none sm:border-l sm:border-[#E9E4DC]/80 p-2 sm:p-0 sm:pl-3 md:pl-4">
+          <div className="flex items-center gap-2.5 min-w-0 rounded-xl bg-white/60 @2xl:bg-transparent border border-[#E9E4DC]/60 @2xl:border-0 @2xl:border-l @2xl:border-[#E9E4DC]/80 p-2.5 @2xl:p-0 @2xl:pl-3">
             <div className="flex size-7 sm:size-8 shrink-0 items-center justify-center rounded-xl bg-[#E6F4F4] text-[#008080]">
               <Clock className="size-3.5 sm:size-4" />
             </div>
             <div className="min-w-0">
-              <p className="text-lg sm:text-2xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
+              <p className="text-lg sm:text-xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
                 {inProgressTasks}
               </p>
-              <p className="text-[10px] sm:text-xs text-[#6B7280] font-medium mt-0.5 sm:mt-1 whitespace-nowrap">
+              <p className="text-[10px] sm:text-xs text-[#6B7280] font-medium mt-0.5 sm:mt-1 truncate">
                 In Progress
               </p>
             </div>
           </div>
 
           {/* Not Started */}
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0 rounded-xl bg-white/60 sm:bg-transparent border border-[#E9E4DC]/60 sm:border-none sm:border-l sm:border-[#E9E4DC]/80 p-2 sm:p-0 sm:pl-3 md:pl-4">
+          <div className="flex items-center gap-2.5 min-w-0 rounded-xl bg-white/60 @2xl:bg-transparent border border-[#E9E4DC]/60 @2xl:border-0 @2xl:border-l @2xl:border-[#E9E4DC]/80 p-2.5 @2xl:p-0 @2xl:pl-3">
             <div className="flex size-7 sm:size-8 shrink-0 items-center justify-center rounded-xl bg-[#F3EFEA] text-[#78716C]">
               <Pause className="size-3.5 sm:size-4" />
             </div>
             <div className="min-w-0">
-              <p className="text-lg sm:text-2xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
+              <p className="text-lg sm:text-xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
                 {notStartedTasks}
               </p>
-              <p className="text-[10px] sm:text-xs text-[#6B7280] font-medium mt-0.5 sm:mt-1 whitespace-nowrap">
+              <p className="text-[10px] sm:text-xs text-[#6B7280] font-medium mt-0.5 sm:mt-1 truncate">
                 Not Started
               </p>
             </div>
           </div>
 
           {/* Milestones (Full width on mobile with status badge) */}
-          <div className="flex items-center justify-between sm:justify-start gap-2.5 sm:gap-3 min-w-0 rounded-xl bg-white/60 sm:bg-transparent border border-[#E9E4DC]/60 sm:border-none sm:border-l sm:border-[#E9E4DC]/80 p-2 sm:p-0 sm:pl-3 md:pl-4 col-span-2 sm:col-span-1">
-            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <div className="flex items-center justify-between @md:justify-start gap-2.5 min-w-0 rounded-xl bg-white/60 @2xl:bg-transparent border border-[#E9E4DC]/60 @2xl:border-0 @2xl:border-l @2xl:border-[#E9E4DC]/80 p-2.5 @2xl:p-0 @2xl:pl-3 col-span-2 @md:col-span-1">
+            <div className="flex items-center gap-2.5 min-w-0">
               <div className="flex size-7 sm:size-8 shrink-0 items-center justify-center rounded-xl bg-[#FEF3C7] text-[#B45309]">
                 <Sparkles className="size-3.5 sm:size-4" />
               </div>
               <div className="min-w-0">
-                <p className="text-lg sm:text-2xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
+                <p className="text-lg sm:text-xl font-bold text-[#171717] leading-none tracking-tight tabular-nums">
                   {milestoneCount}
                 </p>
-                <p className="text-[10px] sm:text-xs text-[#6B7280] font-medium mt-0.5 sm:mt-1 whitespace-nowrap">
+                <p className="text-[10px] sm:text-xs text-[#6B7280] font-medium mt-0.5 sm:mt-1 truncate">
                   Milestones
                 </p>
               </div>
             </div>
-            <span className="sm:hidden text-[10px] font-semibold text-[#008080] bg-teal-50 px-2 py-0.5 rounded-full border border-teal-200/60 shrink-0">
+            <span className="@md:hidden text-[10px] font-semibold text-[#008080] bg-teal-50 px-2 py-0.5 rounded-full border border-teal-200/60 shrink-0">
               {milestones.filter((m) => m.done).length}/{milestones.length} reached
             </span>
           </div>

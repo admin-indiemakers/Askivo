@@ -327,11 +327,8 @@ export function ProjectTestingWorkspacePage() {
       {/* 2. Integrated Issue Overview Card (Clickable KPIs) */}
       <div
         className={cn(
-          "relative overflow-hidden rounded-[20px] border border-[#E9E4DC] p-4 sm:p-5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] justify-between gap-4",
+          "relative overflow-hidden rounded-[20px] border border-[#E9E4DC] p-4 sm:p-5 shadow-[0_3px_12px_rgba(0,0,0,0.04)] flex flex-col @3xl:flex-row @3xl:items-center justify-between gap-4",
           !bannerBg && "bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7]",
-          ui?.aiOpen
-            ? "flex flex-col 2xl:flex-row 2xl:items-center"
-            : "flex flex-col lg:flex-row lg:items-center",
         )}
         style={bannerBg ? { background: bannerBg } : undefined}
       >
@@ -348,14 +345,7 @@ export function ProjectTestingWorkspacePage() {
           </div>
         </div>
 
-        <div
-          className={cn(
-            "relative z-10 items-center flex-1",
-            ui?.aiOpen
-              ? "grid grid-cols-2 sm:grid-cols-4 gap-2.5 w-full 2xl:max-w-2xl"
-              : "grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-2xl",
-          )}
-        >
+        <div className="relative z-10 grid grid-cols-2 @xl:grid-cols-4 gap-2.5 @3xl:gap-3 w-full @3xl:flex-1 @3xl:max-w-2xl items-center">
           {[
             {
               key: "open" as const,
@@ -674,7 +664,7 @@ export function ProjectTestingWorkspacePage() {
             />
           </div>
         ) : view === "board" ? (
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-3 @xl:grid-cols-2 @4xl:grid-cols-4">
             {boardColumns.map((col) => {
               const items = filteredIssues.filter((i) => col.statuses.includes(i.status));
               return (

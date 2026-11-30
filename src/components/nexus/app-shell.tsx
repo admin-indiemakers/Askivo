@@ -1295,7 +1295,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               >
                 <div
                   className={cn(
-                    "mx-auto transition-all duration-200",
+                    "@container mx-auto transition-all duration-200",
                     settings.layout?.contentWidth === "compact"
                       ? "max-w-[1024px]"
                       : settings.layout?.contentWidth === "wide"
@@ -1306,9 +1306,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                     settings.layout?.pageDensity === "compact"
                       ? "py-3"
                       : settings.layout?.pageDensity === "spacious"
-                        ? "py-8"
-                        : "py-6",
-                    showAiDock ? "px-3 sm:px-5 md:px-6" : "px-4 sm:px-6 md:px-8",
+                        ? "py-6 sm:py-8"
+                        : "py-4 sm:py-6",
+                    showAiDock ? "px-3.5 sm:px-5 md:px-6" : "px-3.5 sm:px-6 md:px-8",
                   )}
                 >
                   {children}

@@ -345,11 +345,8 @@ function CalendarPage() {
       {/* 2. Calendar Overview Card */}
       <div
         className={cn(
-          "calendar-overview-card relative overflow-hidden rounded-[20px] border border-[#E9E4DC] p-3.5 sm:p-4 shadow-[0_3px_12px_rgba(0,0,0,0.04)] justify-between gap-3",
+          "calendar-overview-card relative overflow-hidden rounded-[20px] border border-[#E9E4DC] p-3.5 sm:p-4 shadow-[0_3px_12px_rgba(0,0,0,0.04)] flex flex-col @3xl:flex-row @3xl:items-center justify-between gap-3",
           !bannerBg && "bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7]",
-          ui.aiOpen
-            ? "flex flex-col 2xl:flex-row 2xl:items-center"
-            : "flex flex-col lg:flex-row lg:items-center",
         )}
         style={bannerBg ? { background: bannerBg } : undefined}
       >
@@ -395,16 +392,9 @@ function CalendarPage() {
         </div>
 
         {/* Right: 4 Metrics */}
-        <div
-          className={cn(
-            "relative z-10 items-center flex-1",
-            ui.aiOpen
-              ? "grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 w-full 2xl:max-w-2xl"
-              : "grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 md:gap-5 max-w-2xl",
-          )}
-        >
+        <div className="relative z-10 grid grid-cols-2 @xl:grid-cols-4 gap-2.5 @3xl:gap-4 items-center w-full @3xl:flex-1 @3xl:max-w-2xl">
           {/* 1. Scheduled Meetings */}
-          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 rounded-xl bg-white/60 sm:bg-transparent border border-[#E9E4DC]/60 sm:border-none sm:border-l sm:border-[#E9E4DC]/80 p-2 sm:p-0 sm:pl-3">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 rounded-xl bg-white/60 @xl:bg-transparent border border-[#E9E4DC]/60 @xl:border-0 @xl:border-l @xl:border-[#E9E4DC]/80 p-2 @xl:p-0 @xl:pl-3">
             <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#F5EEFB] text-[#7E22CE]">
               <Video className="size-3.5" />
             </div>
@@ -419,7 +409,7 @@ function CalendarPage() {
           </div>
 
           {/* 2. Tasks Due */}
-          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 rounded-xl bg-white/60 sm:bg-transparent border border-[#E9E4DC]/60 sm:border-none sm:border-l sm:border-[#E9E4DC]/80 p-2 sm:p-0 sm:pl-3">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 rounded-xl bg-white/60 @xl:bg-transparent border border-[#E9E4DC]/60 @xl:border-0 @xl:border-l @xl:border-[#E9E4DC]/80 p-2 @xl:p-0 @xl:pl-3">
             <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#F3EFEA] text-[#57534E]">
               <Clock className="size-3.5" />
             </div>
@@ -434,7 +424,7 @@ function CalendarPage() {
           </div>
 
           {/* 3. Milestones */}
-          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 rounded-xl bg-white/60 sm:bg-transparent border border-[#E9E4DC]/60 sm:border-none sm:border-l sm:border-[#E9E4DC]/80 p-2 sm:p-0 sm:pl-3">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 rounded-xl bg-white/60 @xl:bg-transparent border border-[#E9E4DC]/60 @xl:border-0 @xl:border-l @xl:border-[#E9E4DC]/80 p-2 @xl:p-0 @xl:pl-3">
             <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#FEF3C7] text-[#B45309]">
               <Flag className="size-3.5" />
             </div>
@@ -449,7 +439,7 @@ function CalendarPage() {
           </div>
 
           {/* 4. Completed Tasks */}
-          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 rounded-xl bg-white/60 sm:bg-transparent border border-[#E9E4DC]/60 sm:border-none sm:border-l sm:border-[#E9E4DC]/80 p-2 sm:p-0 sm:pl-3">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 rounded-xl bg-white/60 @xl:bg-transparent border border-[#E9E4DC]/60 @xl:border-0 @xl:border-l @xl:border-[#E9E4DC]/80 p-2 @xl:p-0 @xl:pl-3">
             <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#EAF5EE] text-[#1E7E4E]">
               <CheckCircle2 className="size-3.5" />
             </div>
