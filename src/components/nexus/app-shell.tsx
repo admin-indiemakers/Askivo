@@ -1140,11 +1140,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   const LauncherIcon = launcherIconMap[settings.ai.launcherIcon || "bot"] || Bot;
 
   return (
-    <div className="fixed inset-0 h-screen w-screen overflow-hidden overscroll-none touch-pan-y bg-white dark:bg-background p-3 sm:p-3.5 text-[#111111] flex gap-3 sm:gap-3.5 select-none">
+    <div className="fixed inset-0 h-screen w-screen overflow-hidden overscroll-none touch-pan-y bg-white dark:bg-background p-0 md:p-3.5 text-[#111111] flex gap-0 md:gap-3.5 select-none">
       {/* 1. Main Dashboard Container (Sidebar + Main Workspace) */}
       <div
         className={cn(
-          "flex-1 flex h-full min-w-0 overflow-hidden overscroll-none rounded-[28px] md:rounded-[32px] border border-[#DDD7CB] dark:border-border text-[#111111] font-sans antialiased shadow-[0_14px_45px_-10px_rgba(0,0,0,0.13),0_6px_18px_-2px_rgba(0,0,0,0.06),0_1px_3px_rgba(0,0,0,0.05)]",
+          "flex-1 flex h-full min-w-0 overflow-hidden overscroll-none rounded-none md:rounded-[32px] border-0 md:border md:border-[#DDD7CB] dark:border-border text-[#111111] font-sans antialiased shadow-none md:shadow-[0_14px_45px_-10px_rgba(0,0,0,0.13),0_6px_18px_-2px_rgba(0,0,0,0.06),0_1px_3px_rgba(0,0,0,0.05)]",
           !settings.branding.backgroundColor || settings.branding.backgroundColor === "#FAF6EE"
             ? "bg-gradient-to-b from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7]"
             : "",
