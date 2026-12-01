@@ -121,18 +121,18 @@ export function SaPageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-      <div>
+    <div className="flex flex-col @xl:flex-row @xl:items-end justify-between gap-3 sm:gap-4">
+      <div className="min-w-0">
         <div className="inline-flex items-center gap-1.5 rounded-full border border-[#E9E4DC] bg-[#FAF6EE] px-2.5 py-0.5 text-[11px] font-medium text-[#008080]">
           <ShieldCheck className="size-3" />
           <span>{badge}</span>
         </div>
-        <h1 className="mt-2 text-2xl sm:text-3xl font-extrabold tracking-tight text-[#171717]">
+        <h1 className="mt-2 text-xl sm:text-2xl @2xl:text-3xl font-extrabold tracking-tight text-[#171717]">
           {title}
         </h1>
         <p className="mt-1 text-xs sm:text-sm text-[#6B7280]">{description}</p>
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
     </div>
   );
 }
@@ -172,7 +172,7 @@ export function SaOverviewBanner({
         </div>
       </div>
 
-      <div className="relative z-10 grid grid-cols-2 sm:grid-cols-3 @4xl:flex items-center gap-3 sm:gap-5">
+      <div className="relative z-10 grid grid-cols-2 @md:grid-cols-3 @4xl:flex items-center gap-2.5 sm:gap-4">
         {metrics.map((m) => (
           <div
             key={m.label}
@@ -564,7 +564,7 @@ export function SuperAdminShell({ children }: { children: ReactNode }) {
         />
       )}
 
-      {/* Floating Platform AI Trigger */}
+      {/* Floating Platform AI Trigger (Desktop) */}
       {!ui.aiOpen && (
         <button
           type="button"
@@ -576,16 +576,25 @@ export function SuperAdminShell({ children }: { children: ReactNode }) {
         </button>
       )}
 
-      {/* Mobile AI Drawer */}
+      {/* Floating Platform AI Trigger (Tablet md..lg) */}
+      <button
+        type="button"
+        onClick={() => setMobileAi(true)}
+        aria-label="Open Platform AI Assistant"
+        className="hidden md:flex xl:hidden fixed bottom-6 right-6 z-40 size-12 items-center justify-center rounded-full bg-[#111111] text-white shadow-lg hover:scale-105 transition-transform cursor-pointer"
+      >
+        <Bot className="size-5" />
+      </button>
+
+      {/* Mobile / Tablet AI Drawer */}
       <Sheet open={mobileAi} onOpenChange={setMobileAi}>
-        <SheetContent side="right" hideClose className="w-full sm:max-w-md p-0 bg-[#FAF8F5]">
+        <SheetContent side="right" hideClose className="w-full sm:max-w-md p-0 bg-[#FAF8F5] flex flex-col h-full">
           <SheetTitle className="sr-only">Platform AI Assistant</SheetTitle>
-          <div className="flex items-center justify-end p-2 xl:hidden">
-            <Button size="icon" variant="ghost" onClick={() => setMobileAi(false)}>
-              <X className="size-4" />
-            </Button>
-          </div>
-          <AiPanel surface="super_admin" onClose={() => setMobileAi(false)} />
+          <AiPanel
+            surface="super_admin"
+            onClose={() => setMobileAi(false)}
+            className="h-full border-none shadow-none bg-transparent"
+          />
         </SheetContent>
       </Sheet>
     </div>

@@ -421,7 +421,7 @@ function WorkspacesAdminPage() {
 
       {/* Directory Content */}
       {wsQuery.isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 @xl:grid-cols-2 @4xl:grid-cols-3 gap-4">
           {[1, 2, 3].map((i) => (
             <div key={i} className="h-52 rounded-[20px] border border-[#E9E4DC] bg-[#FAF8F5] animate-pulse" />
           ))}
@@ -433,7 +433,7 @@ function WorkspacesAdminPage() {
           <p className="text-xs text-[#6B7280]">Adjust filters or create a new company workspace.</p>
         </div>
       ) : view === "grid" ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 @xl:grid-cols-2 @4xl:grid-cols-3 gap-4">
           {paginated.map((item) => {
             const w = item.workspace;
             return (
@@ -482,7 +482,7 @@ function WorkspacesAdminPage() {
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-4 gap-2 rounded-xl border border-[#F2EFE9] bg-[#FAF8F5] p-2.5 text-center">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-xl border border-[#F2EFE9] bg-[#FAF8F5] p-2.5 text-center">
                     <div>
                       <p className="text-xs font-bold text-[#171717]">{item.memberCount}</p>
                       <p className="text-[10px] text-[#6B7280]">Members</p>

@@ -91,7 +91,7 @@ function SecurityAuditAdminPage() {
               Security Policies
             </Link>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 @xl:grid-cols-2 gap-2.5">
             {alerts.slice(0, 6).map((al) => (
               <div key={al.id} className="rounded-xl border border-rose-200 bg-white p-3 text-xs">
                 <div className="flex items-center justify-between gap-2">

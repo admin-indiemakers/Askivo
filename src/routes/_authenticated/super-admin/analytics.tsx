@@ -72,7 +72,7 @@ function PlatformAnalyticsPage() {
         <div className="h-64 rounded-[20px] bg-[#FAF8F5] animate-pulse" />
       ) : (
         <>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <div className="grid grid-cols-1 @2xl:grid-cols-2 gap-5">
             {/* Daily AI Request Activity */}
             <div className="rounded-[20px] border border-[#E9E4DC] bg-white p-5 space-y-3">
               <div className="flex items-center justify-between">
@@ -118,7 +118,7 @@ function PlatformAnalyticsPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 @3xl:grid-cols-3 gap-5">
             {/* Feature Adoption */}
             <div className="rounded-[20px] border border-[#E9E4DC] bg-white p-5 space-y-3">
               <h3 className="text-sm font-bold text-[#171717]">Module Entitlement Adoption</h3>

@@ -99,7 +99,7 @@ function PlatformSettingsAdminPage() {
         ]}
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 @2xl:grid-cols-2 gap-5">
         {/* Workspace Provisioning Defaults */}
         <div className="rounded-[20px] border border-[#E9E4DC] bg-white p-5 space-y-4">
           <h3 className="text-sm font-bold text-[#171717]">New Workspace Defaults</h3>
@@ -253,7 +253,7 @@ function PlatformSettingsAdminPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 @sm:grid-cols-3 gap-3">
             <div className="space-y-1">
               <Label className="text-[11px] font-semibold">Invite Expiry (hrs)</Label>
               <Input
@@ -301,7 +301,7 @@ function PlatformSettingsAdminPage() {
       </div>
 
       {/* Maintenance & Announcements */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 @2xl:grid-cols-2 gap-5">
         <div className="rounded-[20px] border border-[#E9E4DC] bg-white p-5 space-y-3">
           <div className="flex items-center justify-between">
             <div>

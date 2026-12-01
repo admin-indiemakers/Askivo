@@ -135,9 +135,9 @@ function PlatformSupportAdminPage() {
           No support tickets match the active filters.
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="grid grid-cols-1 @3xl:grid-cols-12 gap-5">
           {/* Ticket List */}
-          <div className="lg:col-span-4 space-y-2">
+          <div className="@3xl:col-span-4 space-y-2">
             {filtered.map((t) => (
               <button
                 key={t.id}
@@ -165,7 +165,7 @@ function PlatformSupportAdminPage() {
           </div>
 
           {/* Ticket Detail & Thread */}
-          <div className="lg:col-span-8 rounded-[20px] border border-[#E9E4DC] bg-white p-5 flex flex-col justify-between gap-4">
+          <div className="@3xl:col-span-8 rounded-[20px] border border-[#E9E4DC] bg-white p-5 flex flex-col justify-between gap-4">
             {active && (
               <>
                 <div className="space-y-4">

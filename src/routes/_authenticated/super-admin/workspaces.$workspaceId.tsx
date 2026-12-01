@@ -503,7 +503,7 @@ function WorkspaceAdminDetailPage() {
 
         {/* 1. OVERVIEW */}
         <TabsContent value="overview" className="space-y-5">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div className="grid grid-cols-1 @sm:grid-cols-2 @3xl:grid-cols-4 gap-3.5">
             <div className="rounded-[20px] border border-[#E9E4DC] bg-white p-4">
               <p className="text-xs text-[#6B7280]">Members / Limit</p>
               <p className="mt-1.5 text-2xl font-extrabold text-[#171717] tabular-nums">
@@ -530,7 +530,7 @@ function WorkspaceAdminDetailPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <div className="grid grid-cols-1 @2xl:grid-cols-2 gap-5">
             <div className="rounded-[20px] border border-[#E9E4DC] bg-white p-5 space-y-3">
               <h3 className="text-sm font-bold text-[#171717]">Workspace Snapshot</h3>
               <dl className="grid grid-cols-2 gap-2.5 text-xs">
@@ -752,7 +752,7 @@ function WorkspaceAdminDetailPage() {
               Invite Company Admin
             </Button>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <div className="grid grid-cols-1 @xl:grid-cols-2 gap-3.5">
             {admins.map((a) => (
               <div key={a.userId} className="rounded-[20px] border border-[#E9E4DC] bg-white p-4 flex items-center justify-between">
                 <div>
@@ -804,7 +804,7 @@ function WorkspaceAdminDetailPage() {
                 {saving ? "Saving…" : "Save Module Ceiling"}
               </Button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 @md:grid-cols-2 @3xl:grid-cols-3 gap-3">
               {MODULE_CATALOG.map((m) => {
                 const effective =
                   featureOverrides[m.key] !== undefined
@@ -846,7 +846,7 @@ function WorkspaceAdminDetailPage() {
                 Save Subscription
               </Button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 @md:grid-cols-2 @3xl:grid-cols-4 gap-3">
               <div className="space-y-1">
                 <Label className="text-xs font-semibold">Plan</Label>
                 <Select value={subPlanId} onValueChange={setSubPlanId}>
@@ -947,7 +947,7 @@ function WorkspaceAdminDetailPage() {
                 Save AI Policy
               </Button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 @lg:grid-cols-2 gap-4">
               <div className="space-y-1">
                 <Label className="text-xs font-semibold">AI Credential Mode</Label>
                 <Select
@@ -987,7 +987,7 @@ function WorkspaceAdminDetailPage() {
                 </Select>
               </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 @lg:grid-cols-3 gap-3">
               <div className="flex items-center justify-between rounded-xl border border-[#EAE4D9] bg-[#FAF8F5] p-3 text-xs">
                 <span>Allow Company API Key</span>
                 <Switch
@@ -1027,7 +1027,7 @@ function WorkspaceAdminDetailPage() {
                 Save Quotas
               </Button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 @lg:grid-cols-3 gap-4">
               <div className="space-y-1">
                 <Label className="text-xs font-semibold">Max Members (Used: {d.quota.memberCount})</Label>
                 <Input
@@ -1145,7 +1145,7 @@ function WorkspaceAdminDetailPage() {
                 Save Details
               </Button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="grid grid-cols-1 @lg:grid-cols-2 gap-3.5">
               <div className="space-y-1">
                 <Label className="text-xs font-semibold">Company Name</Label>
                 <Input value={companyName} onChange={(e) => setCompanyName(e.target.value)} />

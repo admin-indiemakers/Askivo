@@ -188,7 +188,7 @@ function SuperAdminOverviewPage() {
       ) : (
         <>
           {/* Quick Summary KPIs */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div className="grid grid-cols-1 @sm:grid-cols-2 @3xl:grid-cols-4 gap-3.5">
             <Link
               to="/super-admin/workspaces"
               className="rounded-[20px] border border-[#E9E4DC] bg-white p-4 hover:border-[#008080]/40 transition-colors"
@@ -250,9 +250,9 @@ function SuperAdminOverviewPage() {
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 @3xl:grid-cols-3 gap-5">
             {/* Recently Created Workspaces */}
-            <div className="lg:col-span-2 rounded-[20px] border border-[#E9E4DC] bg-white p-5 space-y-3.5">
+            <div className="@3xl:col-span-2 rounded-[20px] border border-[#E9E4DC] bg-white p-5 space-y-3.5">
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-bold text-[#171717]">Recently Created &amp; Active Workspaces</h3>
@@ -333,7 +333,7 @@ function SuperAdminOverviewPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 @3xl:grid-cols-3 gap-5">
             {/* AI Provider Usage */}
             <div className="rounded-[20px] border border-[#E9E4DC] bg-white p-5 space-y-3">
               <div className="flex items-center justify-between">
@@ -429,7 +429,7 @@ function SuperAdminOverviewPage() {
           {/* Pending Invitations & Suspended Workspaces */}
           {((ovData?.pendingInvitations ?? []).length > 0 ||
             (ovData?.suspendedWorkspaces ?? []).length > 0) && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="grid grid-cols-1 @2xl:grid-cols-2 gap-5">
               {(ovData?.pendingInvitations ?? []).length > 0 && (
                 <div className="rounded-[20px] border border-[#E9E4DC] bg-white p-5 space-y-3">
                   <div className="flex items-center justify-between">
