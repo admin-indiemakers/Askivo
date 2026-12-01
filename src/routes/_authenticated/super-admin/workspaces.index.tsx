@@ -448,7 +448,7 @@ function WorkspacesAdminPage() {
                         <img
                           src={w.logoUrl}
                           alt={w.companyName}
-                          className="size-10 rounded-xl border border-[#EAE4D9] object-cover shrink-0"
+                          className="size-10 object-contain shrink-0"
                         />
                       ) : (
                         <div className="flex size-10 items-center justify-center rounded-xl bg-[#008080]/10 text-[#008080] font-bold text-sm shrink-0">
