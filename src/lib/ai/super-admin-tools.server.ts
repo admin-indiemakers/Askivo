@@ -334,6 +334,92 @@ export function buildSuperAdminTools(sb: SbClient, userId: string, threadId: str
       },
     }),
 
+    propose_invite_workspace_members: tool({
+      description:
+        "Propose inviting one or more members (with roles: admin, manager, or member) to a company workspace. Always requires explicit Super Admin confirmation before sending invitations.",
+      inputSchema: z.object({
+        workspaceId: z.string().min(2).describe("Target workspace ID, e.g. ws-3f9fd54796"),
+        companyName: z.string().nullish(),
+        members: z
+          .array(
+            z.object({
+              name: z.string().min(1),
+              email: z.string().email(),
+              role: z.enum(["admin", "manager", "member"]).default("member"),
+              jobTitle: z.string().nullish(),
+            }),
+          )
+          .min(1)
+          .max(25),
+      }),
+      execute: async (input) => {
+        const companyLabel = cleanOptionalString(input.companyName) || input.workspaceId;
+        const cleanMembers = input.members.map((m) => {
+          const jt = cleanOptionalString(m.jobTitle);
+          return {
+            name: m.name.trim(),
+            email: m.email.trim().toLowerCase(),
+            role: m.role,
+            ...(jt ? { jobTitle: jt } : {}),
+          };
+        });
+        const sanitizedInput = {
+          workspaceId: input.workspaceId.trim(),
+          companyName: companyLabel,
+          members: cleanMembers,
+        };
+        const summary = `Invite ${cleanMembers.length} member(s) to "${companyLabel}" (${cleanMembers.map((m) => `${m.name}: ${m.role}`).join(", ")})`;
+        const actionId = await recordPendingSuperAdminProposal(
+          sb,
+          userId,
+          threadId,
+          "sa_invite_members",
+          summary,
+          sanitizedInput,
+        );
+        await writePlatformAuditLog(sb, {
+          actorUserId: userId,
+          actorRole: "super_admin",
+          workspaceId: sanitizedInput.workspaceId,
+          category: "user",
+          action: `Proposed inviting ${cleanMembers.length} member(s) via AI`,
+          details: { members: cleanMembers.map((m) => ({ email: m.email, role: m.role })) },
+        });
+        return {
+          requiresConfirmation: true,
+          actionId,
+          tool: "sa_invite_members",
+          summary,
+          input: sanitizedInput,
+        };
+      },
+    }),
+
+    check_proposal_status: tool({
+      description:
+        "Check the live status (pending, applied, failed, cancelled) of a Super Admin proposal by actionId, or list recent proposals in this thread. Use this before telling the user whether a proposal is still pending.",
+      inputSchema: z.object({
+        actionId: z.string().nullish(),
+      }),
+      execute: async ({ actionId }) => {
+        const cleanId = cleanOptionalString(actionId);
+        let q = sb
+          .from("ai_actions")
+          .select("id, tool, status, summary, result, created_at")
+          .eq("workspace_id", "ws-platform")
+          .order("created_at", { ascending: false })
+          .limit(5);
+        if (cleanId) {
+          q = q.eq("id", cleanId);
+        } else {
+          q = q.eq("thread_id", threadId);
+        }
+        const { data, error } = await q;
+        if (error) return { error: error.message };
+        return { proposals: data ?? [] };
+      },
+    }),
+
     propose_assign_plan: tool({
       description:
         "Propose assigning or upgrading/downgrading a SaaS subscription plan for a company workspace. Requires confirmation.",

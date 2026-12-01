@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -368,6 +368,73 @@ export function SuperAdminShell({ children }: { children: ReactNode }) {
   const [mobileNav, setMobileNav] = useState(false);
   const [mobileAi, setMobileAi] = useState(false);
 
+  const [aiDockWidth, setAiDockWidth] = useState(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("nexus_sa_ai_dock_width");
+      if (saved) {
+        const parsed = parseInt(saved, 10);
+        if (!isNaN(parsed) && parsed >= 320 && parsed <= 800) return parsed;
+      }
+    }
+    return 380;
+  });
+  const [isResizingAi, setIsResizingAi] = useState(false);
+  const resizeStartXRef = useRef(0);
+  const resizeStartWidthRef = useRef(380);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem("nexus_sa_ai_dock_width", String(aiDockWidth));
+      } catch {
+        // ignore
+      }
+    }
+  }, [aiDockWidth]);
+
+  useEffect(() => {
+    if (!isResizingAi) return;
+
+    const onPointerMove = (e: PointerEvent | MouseEvent | TouchEvent) => {
+      let clientX: number | null = null;
+      if ("clientX" in e && typeof e.clientX === "number") {
+        clientX = e.clientX;
+      } else if ("touches" in e && e.touches?.[0]) {
+        clientX = e.touches[0].clientX;
+      }
+      if (clientX === null) return;
+
+      const delta = resizeStartXRef.current - clientX;
+      const maxW =
+        typeof window !== "undefined"
+          ? Math.max(450, Math.min(850, window.innerWidth - 480))
+          : 800;
+      const newWidth = Math.min(maxW, Math.max(320, resizeStartWidthRef.current + delta));
+      setAiDockWidth(newWidth);
+    };
+
+    const onPointerUp = () => setIsResizingAi(false);
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
+    window.addEventListener("mousemove", onPointerMove);
+    window.addEventListener("mouseup", onPointerUp);
+    window.addEventListener("touchmove", onPointerMove, { passive: false });
+    window.addEventListener("touchend", onPointerUp);
+    window.addEventListener("touchcancel", onPointerUp);
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
+      window.removeEventListener("mousemove", onPointerMove);
+      window.removeEventListener("mouseup", onPointerUp);
+      window.removeEventListener("touchmove", onPointerMove);
+      window.removeEventListener("touchend", onPointerUp);
+      window.removeEventListener("touchcancel", onPointerUp);
+    };
+  }, [isResizingAi]);
+
   return (
     <div className="fixed inset-0 h-screen w-screen overflow-hidden bg-white p-0 md:p-3.5 text-[#111111] flex gap-0 md:gap-3.5 select-none">
       {/* Main Container */}
@@ -431,13 +498,70 @@ export function SuperAdminShell({ children }: { children: ReactNode }) {
 
       {/* Desktop Super Admin AI Dock */}
       {ui.aiOpen && (
-        <div className="hidden xl:flex w-[370px] shrink-0 flex-col h-full rounded-[32px] border border-[#DDD7CB] bg-white shadow-[0_14px_45px_-10px_rgba(0,0,0,0.13)] overflow-hidden">
-          <AiPanel
-            surface="super_admin"
-            onClose={() => ui.setAiOpen(false)}
-            className="h-full border-none shadow-none bg-transparent"
-          />
+        <div
+          style={{ width: `${aiDockWidth}px` }}
+          className={cn(
+            "relative hidden xl:flex shrink-0 flex-col h-full rounded-[32px] border border-[#DDD7CB] bg-white shadow-[0_14px_45px_-10px_rgba(0,0,0,0.13)] transition-none",
+            isResizingAi && "select-none",
+          )}
+        >
+          {/* Draggable resize handle in the gap & border area */}
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize Platform AI assistant panel"
+            aria-valuenow={aiDockWidth}
+            aria-valuemin={320}
+            aria-valuemax={850}
+            tabIndex={0}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              resizeStartXRef.current = e.clientX;
+              resizeStartWidthRef.current = aiDockWidth;
+              setIsResizingAi(true);
+            }}
+            onTouchStart={(e) => {
+              if (e.touches && e.touches[0]) {
+                resizeStartXRef.current = e.touches[0].clientX;
+                resizeStartWidthRef.current = aiDockWidth;
+                setIsResizingAi(true);
+              }
+            }}
+            onDoubleClick={() => setAiDockWidth(380)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowLeft") {
+                const maxW = Math.max(450, Math.min(850, window.innerWidth - 480));
+                setAiDockWidth((w) => Math.min(maxW, w + 24));
+              } else if (e.key === "ArrowRight") {
+                setAiDockWidth((w) => Math.max(320, w - 24));
+              }
+            }}
+            className="group absolute -left-4 sm:-left-4.5 top-0 bottom-0 w-7 sm:w-8 cursor-col-resize z-40 flex items-center justify-center touch-none select-none"
+            title="Drag or touch to resize Platform AI chat (double click to reset)"
+          >
+            <div
+              className={cn(
+                "w-1.5 h-10 rounded-full bg-[#DDD7CB] transition-all duration-150 group-hover:bg-[#008080] group-hover:h-16 group-hover:w-2 shadow-2xs",
+                isResizingAi && "bg-[#008080] h-20 w-2 shadow-[0_0_12px_rgba(0,128,128,0.6)]",
+              )}
+            />
+          </div>
+
+          <div className="flex-1 flex flex-col h-full overflow-hidden rounded-[31px]">
+            <AiPanel
+              surface="super_admin"
+              onClose={() => ui.setAiOpen(false)}
+              className="h-full border-none shadow-none bg-transparent"
+            />
+          </div>
         </div>
+      )}
+
+      {isResizingAi && (
+        <div
+          className="fixed inset-0 z-50 cursor-col-resize select-none"
+          style={{ userSelect: "none", touchAction: "none" }}
+        />
       )}
 
       {/* Floating Platform AI Trigger */}

@@ -1172,12 +1172,12 @@ function buildTools(
         });
         return r.ok
           ? {
-              saved: true,
-              issueKey,
-              issue: r.data?.issue,
-              projectName: proj.name,
-              url: `/testing/${proj.id}`,
-            }
+            saved: true,
+            issueKey,
+            issue: r.data?.issue,
+            projectName: proj.name,
+            url: `/testing/${proj.id}`,
+          }
           : { saved: false, error: r.error };
       },
     }),
@@ -1920,25 +1920,27 @@ export async function handleChat(request: Request): Promise<Response> {
 
   const activeSystemPrompt = isSuperAdminMode
     ? [
-        `You are Askivo Super Admin AI — the platform-level governance and SaaS administration assistant.`,
-        `Signed in as Super Admin (${userId}). Current date (${tz}): ${local}.`,
-        `Rules:`,
-        `- Only use the provided platform tools to inspect workspaces, quotas, subscriptions, AI consumption, and propose platform administrative changes.`,
-        `- NEVER fabricate statistics, company names, or user counts.`,
-        `- NEVER attempt to inspect private company tasks, CRM deals, docs, or testing issues unless an explicit audited Support Access session is active.`,
-        `- NEVER pass literal "null" or "undefined" strings to tool parameters; omit optional fields if unknown.`,
-        `- Sensitive operations (creating workspaces, assigning plans, toggling modules, suspending/archiving workspaces) ALWAYS produce a pending confirmation proposal (requiresConfirmation: true) so the Super Admin can review and click the **Confirm** button on the card. If the user types "confirm" in chat instead of clicking the button, remind them to click the **Confirm** button on the proposal card.`,
-        `- When the Super Admin wants to create a workspace and attaches a screenshot or provides a website URL:`,
-        `  1. Carefully inspect any attached image to read the company/brand name, tagline, services, and any website URL shown (such as in the browser address bar).`,
-        `  2. If a website URL or domain is visible in the image or message, immediately call \`lookup_company_website\` with that URL to gather the company's full details (name, industry, description, contact email, location, logo/icon).`,
-        `  3. Auto-fill all derivable fields (companyName, workspaceName, slug, industry, description, companyEmail, country, timezone, logoUrl).`,
-        `  4. Present the pre-filled workspace details clearly to the Super Admin, and ONLY ask for the remaining required fields (\`planId\`, \`adminName\`, \`adminEmail\`). Do NOT call \`propose_create_workspace\` until all of \`companyName\`, \`slug\`, \`planId\` (one of free/starter/pro/business/enterprise), \`adminName\`, and \`adminEmail\` are known.`,
-        `  5. When calling \`propose_create_workspace\`, ALWAYS include all previously extracted details (workspaceName, industry, description, companyEmail, country, timezone, logoUrl) alongside companyName, slug, planId, adminName, and adminEmail.`,
-      ].join("\n")
+      `You are Askivo Super Admin AI — the platform-level governance and SaaS administration assistant.`,
+      `Signed in as Super Admin (${userId}). Current date (${tz}): ${local}.`,
+      `Rules:`,
+      `- Only use the provided platform tools to inspect workspaces, quotas, subscriptions, AI consumption, and propose platform administrative changes.`,
+      `- NEVER fabricate statistics, company names, or user counts.`,
+      `- NEVER attempt to inspect private company tasks, CRM deals, docs, or testing issues unless an explicit audited Support Access session is active.`,
+      `- NEVER pass literal "null" or "undefined" strings to tool parameters; omit optional fields if unknown.`,
+      `- You CAN invite members and assign roles (\`admin\`, \`manager\`, or \`member\`) to any company workspace using \`propose_invite_workspace_members\`. Look up the target \`workspaceId\` with \`list_platform_workspaces\` first if needed.`,
+      `- Before telling the user that a previous proposal is still pending confirmation, ALWAYS call \`check_proposal_status\` to verify its live status (\`pending\`, \`applied\`, \`failed\`, or \`cancelled\`). NEVER claim a workspace creation is still pending if \`check_proposal_status\` shows \`applied\` or \`list_platform_workspaces\` shows the workspace is already active.`,
+      `- Sensitive operations (creating workspaces, inviting members, assigning plans, toggling modules, suspending/archiving workspaces) ALWAYS produce a pending confirmation proposal (requiresConfirmation: true) so the Super Admin can review and click the **Confirm** button on the card. If the user types "confirm" in chat instead of clicking the button, remind them to click the **Confirm** button on the proposal card.`,
+      `- When the Super Admin wants to create a workspace and attaches a screenshot or provides a website URL:`,
+      `  1. Carefully inspect any attached image to read the company/brand name, tagline, services, and any website URL shown (such as in the browser address bar).`,
+      `  2. If a website URL or domain is visible in the image or message, immediately call \`lookup_company_website\` with that URL to gather the company's full details (name, industry, description, contact email, location, logo/icon).`,
+      `  3. Auto-fill all derivable fields (companyName, workspaceName, slug, industry, description, companyEmail, country, timezone, logoUrl).`,
+      `  4. Present the pre-filled workspace details clearly to the Super Admin, and ONLY ask for the remaining required fields (\`planId\`, \`adminName\`, \`adminEmail\`). Do NOT call \`propose_create_workspace\` until all of \`companyName\`, \`slug\`, \`planId\` (one of free/starter/pro/business/enterprise), \`adminName\`, and \`adminEmail\` are known.`,
+      `  5. When calling \`propose_create_workspace\`, ALWAYS include all previously extracted details (workspaceName, industry, description, companyEmail, country, timezone, logoUrl) alongside companyName, slug, planId, adminName, and adminEmail.`,
+    ].join("\n")
     : systemPrompt(ctx, w!, tz, body.projectId ?? null) +
-      (wsSettings.ai.workspaceInstructions
-        ? `\n\n[Workspace Custom Instructions]:\n${wsSettings.ai.workspaceInstructions}`
-        : "");
+    (wsSettings.ai.workspaceInstructions
+      ? `\n\n[Workspace Custom Instructions]:\n${wsSettings.ai.workspaceInstructions}`
+      : "");
 
   const resolvedProviderName = isOpenRouter ? "openrouter" : isGemini ? "gemini" : "openai";
 

@@ -269,8 +269,13 @@ export const confirmSuperAdminProposalFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: { actionId: string }) => d)
   .handler(async ({ context, data }): Promise<{ ok: boolean; result: Record<string, any> }> => {
-    const { requireSuperAdmin, provisionWorkspaceServer, writePlatformAuditLog, getOptionalAdminClient } =
-      await import("@/lib/saas.server");
+    const {
+      requireSuperAdmin,
+      provisionWorkspaceServer,
+      createWorkspaceInvitationServer,
+      writePlatformAuditLog,
+      getOptionalAdminClient,
+    } = await import("@/lib/saas.server");
     const { email } = await requireSuperAdmin(
       context.supabase,
       context.userId,
@@ -324,6 +329,41 @@ export const confirmSuperAdminProposalFn = createServerFn({ method: "POST" })
           sendInviteEmail: true,
         });
         result = { workspaceId: created.workspace.id, slug: created.workspace.slug, emailSent: created.emailSent };
+      } else if (act.tool === "sa_invite_members") {
+        const origin = process.env["APP_URL"] || "https://askivo.in";
+        const wsId = String(input["workspaceId"] || "");
+        const membersList = Array.isArray(input["members"])
+          ? (input["members"] as Array<{ name?: string; email?: string; role?: string; jobTitle?: string }>)
+          : [];
+        const results: Array<{ email: string; role: string; status: string; error?: string }> = [];
+        for (const m of membersList) {
+          const mEmail = String(m.email || "").trim().toLowerCase();
+          const mName = String(m.name || "").trim() || mEmail.split("@")[0] || "Member";
+          const mRole = m.role === "admin" || m.role === "manager" ? m.role : "member";
+          try {
+            await createWorkspaceInvitationServer(context.supabase, context.userId, origin, {
+              workspaceId: wsId,
+              email: mEmail,
+              name: mName,
+              role: mRole,
+              ...(m.jobTitle ? { jobTitle: String(m.jobTitle) } : {}),
+              sendEmail: true,
+            });
+            results.push({ email: mEmail, role: mRole, status: "invited" });
+          } catch (err) {
+            results.push({
+              email: mEmail,
+              role: mRole,
+              status: "error",
+              error: err instanceof Error ? err.message : "Failed to invite",
+            });
+          }
+        }
+        const invitedCount = results.filter((r) => r.status === "invited").length;
+        if (invitedCount === 0 && results.length > 0) {
+          throw new Error(results[0]?.error || "Failed to send invitations.");
+        }
+        result = { workspaceId: wsId, invitedCount, results };
       } else if (act.tool === "sa_assign_plan") {
         const wsId = String(input["workspaceId"]);
         const planId = String(input["planId"]);
