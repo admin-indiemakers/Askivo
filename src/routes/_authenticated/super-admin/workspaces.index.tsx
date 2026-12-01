@@ -43,6 +43,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { LogoUploadField } from "@/components/nexus/logo-customizer";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -783,12 +784,12 @@ function WorkspacesAdminPage() {
                         placeholder="Robotics & AI"
                       />
                     </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs font-semibold">Logo URL (optional)</Label>
-                      <Input
+                    <div className="sm:col-span-2">
+                      <LogoUploadField
+                        label="Company Logo (optional)"
                         value={logoUrl}
-                        onChange={(e) => setLogoUrl(e.target.value)}
-                        placeholder="https://..."
+                        onChange={setLogoUrl}
+                        compact
                       />
                     </div>
                     <div className="space-y-1">

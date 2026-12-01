@@ -73,6 +73,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { LogoUploadField } from "@/components/nexus/logo-customizer";
 
 export const Route = createFileRoute("/_authenticated/super-admin/workspaces/$workspaceId")({
   head: pageHead("Administer Workspace", "Inspect and configure an individual tenant workspace."),
@@ -109,6 +110,7 @@ function WorkspaceAdminDetailPage() {
   const [description, setDescription] = useState("");
   const [country, setCountry] = useState("");
   const [timezone, setTimezone] = useState("UTC");
+  const [logoUrl, setLogoUrl] = useState("");
 
   const [featureOverrides, setFeatureOverrides] = useState<Record<string, boolean | undefined>>({});
   const [limitOverrides, setLimitOverrides] = useState({
@@ -163,6 +165,7 @@ function WorkspaceAdminDetailPage() {
     setDescription(w.description || "");
     setCountry(w.country || "");
     setTimezone(w.timezone || "UTC");
+    setLogoUrl(w.logoUrl || "");
     setFeatureOverrides((w.featureOverrides || {}) as Record<string, boolean>);
     setLimitOverrides({
       maxMembers: q.data.ceiling.limits.maxMembers,
@@ -250,6 +253,7 @@ function WorkspaceAdminDetailPage() {
             description,
             country,
             timezone,
+            logoUrl: logoUrl.trim() || null,
           },
         },
       });
@@ -547,6 +551,26 @@ function WorkspaceAdminDetailPage() {
                   <dd className="font-medium text-[#171717]">{w.industry || "—"} · {w.country || w.timezone}</dd>
                 </div>
               </dl>
+            </div>
+
+            <div className="rounded-[20px] border border-[#E9E4DC] bg-white p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-[#171717]">Workspace Logo</h3>
+                <Button
+                  size="sm"
+                  disabled={saving || logoUrl === (w.logoUrl || "")}
+                  className="h-7 rounded-full bg-[#008080] text-white text-[11px] px-3"
+                  onClick={() => void handleSaveGeneral()}
+                >
+                  Save Logo
+                </Button>
+              </div>
+              <LogoUploadField
+                label="Upload, Crop, or Remove Background"
+                value={logoUrl}
+                onChange={setLogoUrl}
+                compact
+              />
             </div>
 
             <div className="rounded-[20px] border border-[#E9E4DC] bg-white p-5 space-y-3">
@@ -1151,6 +1175,11 @@ function WorkspaceAdminDetailPage() {
               <Label className="text-xs font-semibold">Description</Label>
               <Textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
             </div>
+            <LogoUploadField
+              label="Workspace Logo (Upload, Crop, or Remove Background)"
+              value={logoUrl}
+              onChange={setLogoUrl}
+            />
           </div>
 
           {w.id !== "ws-default" && (

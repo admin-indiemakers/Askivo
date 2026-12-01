@@ -92,6 +92,7 @@ import {
 } from "@/lib/workspace-settings";
 import type { Role } from "@/lib/db-map";
 import { cn } from "@/lib/utils";
+import { LogoUploadField } from "@/components/nexus/logo-customizer";
 import askivoMark from "@/assets/askivo-mark.png";
 
 export const Route = createFileRoute("/_authenticated/customize")({
@@ -858,60 +859,16 @@ function CustomizeWorkspacePage() {
                   />
 
                   {/* Logo Card */}
-                  <div className="rounded-xl border border-[#E9E4DC] bg-[#FAF8F5] p-3.5 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <Label className="text-xs font-semibold text-[#111111]">Workspace Logo</Label>
-                      {draftSettings.branding.logoUrl && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateDraft((p) => ({
-                              ...p,
-                              branding: { ...p.branding, logoUrl: "" },
-                            }))
-                          }
-                          className="text-[10px] text-red-600 hover:text-red-700 font-medium underline"
-                        >
-                          Reset to Default
-                        </button>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <div className="size-12 rounded-xl border border-[#E9E4DC] bg-white flex items-center justify-center overflow-hidden shrink-0 shadow-2xs">
-                        {draftSettings.branding.logoUrl ? (
-                          <img src={draftSettings.branding.logoUrl} alt="Logo" className="size-10 object-contain" />
-                        ) : (
-                          <img src={askivoMark} alt="Default Logo" className="size-8 object-contain" />
-                        )}
-                      </div>
-                      <div className="flex-1 space-y-1.5">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => logoInputRef.current?.click()}
-                          className="h-8 w-full gap-1.5 rounded-lg border-[#E9E4DC] bg-white text-xs font-medium text-[#111111] hover:bg-[#FAF6EE] shadow-2xs"
-                        >
-                          <Upload className="size-3.5 text-[#008080]" />
-                          <span>Upload Logo File</span>
-                        </Button>
-                        <p className="text-[10px] text-[#888888]">SVG, PNG, JPG, or WebP (max 3MB)</p>
-                      </div>
-                    </div>
-                    <div className="pt-1">
-                      <Input
-                        value={draftSettings.branding.logoUrl || ""}
-                        onChange={(e) =>
-                          updateDraft((p) => ({
-                            ...p,
-                            branding: { ...p.branding, logoUrl: e.target.value },
-                          }))
-                        }
-                        placeholder="Or enter direct image URL"
-                        className="rounded-lg border-[#E9E4DC] bg-white text-[11px] h-8"
-                      />
-                    </div>
-                  </div>
+                  <LogoUploadField
+                    label="Workspace Logo"
+                    value={draftSettings.branding.logoUrl || ""}
+                    onChange={(nextUrl) =>
+                      updateDraft((p) => ({
+                        ...p,
+                        branding: { ...p.branding, logoUrl: nextUrl },
+                      }))
+                    }
+                  />
 
                   {/* Favicon Card */}
                   <div className="rounded-xl border border-[#E9E4DC] bg-[#FAF8F5] p-3.5 space-y-3">
