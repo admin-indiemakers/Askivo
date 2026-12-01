@@ -282,6 +282,9 @@ const ICON_MAP: Record<string, any> = {
 function CustomizeWorkspacePage() {
   const { state } = useStore();
   const isAdmin = state.myRole === "admin";
+  const ceiling = state?.ceiling;
+  const aiPolicy = ceiling?.aiPolicy;
+  const entitlements = ceiling?.entitlements;
   const [activeTab, setActiveTab] = useState<string>("branding");
   const [selectedMemberId, setSelectedMemberId] = useState<string>("");
   const [showPreviewModal, setShowPreviewModal] = useState<boolean>(false);
@@ -439,8 +442,85 @@ function CustomizeWorkspacePage() {
     }
   };
 
+  const isAiModeAllowedByPlatform = (mode: ApiMode): boolean => {
+    if (!aiPolicy) return true;
+    if (aiPolicy.mode === "disabled") return false;
+    if (mode === "workspace") {
+      return aiPolicy.allowCompanyApi !== false && aiPolicy.mode !== "personal_api";
+    }
+    if (mode === "hybrid") {
+      return (
+        aiPolicy.allowCompanyApi !== false &&
+        aiPolicy.allowPersonalApi !== false &&
+        aiPolicy.mode !== "personal_api" &&
+        aiPolicy.mode !== "company_api"
+      );
+    }
+    return (
+      aiPolicy.allowPersonalApi !== false &&
+      aiPolicy.mode !== "company_api" &&
+      aiPolicy.mode !== "platform_api"
+    );
+  };
+
+  const handleSaveSection = async (section: string) => {
+    if (!isAiModeAllowedByPlatform(draftSettings.apiManagement.mode)) {
+      toast.error(
+        `AI key mode "${draftSettings.apiManagement.mode}" is restricted by Super Admin / plan policy.`,
+      );
+      return;
+    }
+    if (entitlements?.aiAssistant === false && draftSettings.ai.enabled) {
+      toast.error("AI Assistant is disabled at the platform or plan level.");
+      return;
+    }
+    await save(section);
+  };
+
+  const FEATURE_TO_ENTITLEMENT: Record<string, keyof NonNullable<typeof entitlements>> = {
+    projects: "projects",
+    tasks: "tasks",
+    team: "team",
+    salesCrm: "salesCrm",
+    beacon: "testing",
+    testing: "testing",
+    calendar: "calendar",
+    timeline: "timeline",
+    reports: "reports",
+    documents: "documents",
+    notes: "notes",
+    notifications: "notifications",
+    aiAssistant: "aiAssistant",
+    voiceAssistant: "voiceAssistant",
+    callAgent: "callAgent",
+    githubIntegration: "githubIntegration",
+  };
+
   return (
     <div className="space-y-6 pb-20">
+      {state?.multiTenantSetupRequired && (
+        <div className="rounded-2xl border border-amber-200 bg-[#FAF6EE] px-4 py-3 text-xs text-[#4B5563]">
+          Multi-tenant database migration is pending on Supabase. Platform ceilings and per-company isolation will enforce automatically once{" "}
+          <code className="font-mono text-[#171717]">
+            supabase/migrations/20261130120000_multi_tenant_super_admin.sql
+          </code>{" "}
+          is applied.
+        </div>
+      )}
+      {ceiling && (
+        <div className="rounded-2xl border border-[#E9E4DC] bg-[#FAF8F5] px-4 py-2.5 text-xs text-[#4B5563] flex flex-wrap items-center justify-between gap-2">
+          <span>
+            Workspace configuration is governed by your{" "}
+            <strong className="text-[#171717] uppercase">
+              {state?.activeWorkspace?.planId || "current"}
+            </strong>{" "}
+            plan and Platform policies. Controls locked by Super Admin cannot be overridden.
+          </span>
+          <span className="text-[11px] font-medium text-[#008080]">
+            AI Policy: {aiPolicy?.mode?.replace(/_/g, " ") || "hybrid"} · Max {ceiling.limits.maxMembers} members
+          </span>
+        </div>
+      )}
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-[#E9E4DC] pb-5">
         <div>
@@ -509,7 +589,7 @@ function CustomizeWorkspacePage() {
 
           <Button
             size="sm"
-            onClick={() => save(activeTab)}
+            onClick={() => void handleSaveSection(activeTab)}
             disabled={!hasUnsavedChanges || isSaving}
             className="h-9 gap-1.5 rounded-full bg-[#008080] px-5 text-xs font-semibold text-white hover:bg-[#006666] shadow-2xs disabled:opacity-50"
           >
@@ -543,7 +623,7 @@ function CustomizeWorkspacePage() {
             </Button>
             <Button
               size="sm"
-              onClick={() => save(activeTab)}
+              onClick={() => void handleSaveSection(activeTab)}
               disabled={isSaving}
               className="h-8 rounded-full bg-[#008080] px-4 text-xs font-semibold text-white hover:bg-[#006666]"
             >
@@ -2954,13 +3034,26 @@ function CustomizeWorkspacePage() {
 
                 <div className="flex items-center justify-between p-4 rounded-xl border border-[#E9E4DC] bg-[#FAF8F5]">
                   <div>
-                    <p className="text-xs font-semibold text-[#111111]">Workspace AI Assistant Master Switch</p>
+                    <div className="flex items-center gap-2">
+                      <p className="text-xs font-semibold text-[#111111]">Workspace AI Assistant Master Switch</p>
+                      {(entitlements?.aiAssistant === false || aiPolicy?.mode === "disabled") && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800">
+                          <Lock className="size-2.5" />
+                          Locked by Super Admin
+                        </span>
+                      )}
+                    </div>
                     <p className="text-[11px] text-[#666666]">
                       When disabled, Askivo AI is turned off for all non-admin members across chat and shortcuts.
                     </p>
                   </div>
                   <Switch
-                    checked={draftSettings.ai.enabled}
+                    checked={
+                      entitlements?.aiAssistant === false || aiPolicy?.mode === "disabled"
+                        ? false
+                        : draftSettings.ai.enabled
+                    }
+                    disabled={entitlements?.aiAssistant === false || aiPolicy?.mode === "disabled"}
                     onCheckedChange={(c) =>
                       updateDraft((p) => ({ ...p, ai: { ...p.ai, enabled: c } }))
                     }
@@ -3340,26 +3433,38 @@ function CustomizeWorkspacePage() {
                     },
                   ].map((mode) => {
                     const isSelected = draftSettings.apiManagement.mode === mode.id;
+                    const modeAllowed = isAiModeAllowedByPlatform(mode.id);
                     return (
                       <button
                         key={mode.id}
                         type="button"
-                        onClick={() =>
+                        disabled={!modeAllowed}
+                        onClick={() => {
+                          if (!modeAllowed) return;
                           updateDraft((p) => ({
                             ...p,
                             apiManagement: { ...p.apiManagement, mode: mode.id },
-                          }))
-                        }
+                          }));
+                        }}
                         className={cn(
-                          "p-3.5 rounded-xl border text-left transition-all cursor-pointer space-y-1",
-                          isSelected
-                            ? "border-[#008080] bg-teal-50/50 shadow-2xs"
-                            : "border-[#E9E4DC] bg-[#FAF8F5] hover:bg-white",
+                          "p-3.5 rounded-xl border text-left transition-all space-y-1",
+                          !modeAllowed
+                            ? "opacity-55 cursor-not-allowed border-[#E9E4DC] bg-[#F5F2EC]"
+                            : isSelected
+                              ? "cursor-pointer border-[#008080] bg-teal-50/50 shadow-2xs"
+                              : "cursor-pointer border-[#E9E4DC] bg-[#FAF8F5] hover:bg-white",
                         )}
                       >
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-bold text-[#111111]">{mode.title}</span>
-                          {isSelected && <Check className="size-3.5 text-[#008080]" />}
+                          {!modeAllowed ? (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-800">
+                              <Lock className="size-3" />
+                              Locked
+                            </span>
+                          ) : (
+                            isSelected && <Check className="size-3.5 text-[#008080]" />
+                          )}
                         </div>
                         <p className="text-[11px] text-[#666666] leading-relaxed">{mode.desc}</p>
                       </button>
@@ -3492,25 +3597,46 @@ function CustomizeWorkspacePage() {
                         : feat
                             .replace(/([A-Z])/g, " $1")
                             .replace(/^./, (str) => str.toUpperCase());
+                    const entKey = FEATURE_TO_ENTITLEMENT[feat];
+                    const lockedOff = Boolean(
+                      entitlements && entKey && entitlements[entKey] === false,
+                    );
                     return (
                       <div
                         key={feat}
-                        className="flex items-center justify-between p-3.5 rounded-xl border border-[#E9E4DC] bg-[#FAF8F5]"
+                        className={cn(
+                          "flex items-center justify-between p-3.5 rounded-xl border border-[#E9E4DC]",
+                          lockedOff ? "bg-[#F5F2EC] opacity-75" : "bg-[#FAF8F5]",
+                        )}
                       >
                         <div>
-                          <p className="text-xs font-semibold text-[#111111]">{label}</p>
+                          <div className="flex items-center gap-2">
+                            <p className="text-xs font-semibold text-[#111111]">{label}</p>
+                            {lockedOff && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800">
+                                <Lock className="size-2.5" />
+                                Plan / Platform Locked
+                              </span>
+                            )}
+                          </div>
                           <p className="text-[10px] text-[#777777]">
-                            {enabled ? "Active across the workspace" : "Disabled across the workspace"}
+                            {lockedOff
+                              ? "Disabled at the platform or subscription plan level"
+                              : enabled
+                                ? "Active across the workspace"
+                                : "Disabled across the workspace"}
                           </p>
                         </div>
                         <Switch
-                          checked={enabled}
-                          onCheckedChange={(c) =>
+                          checked={lockedOff ? false : enabled}
+                          disabled={lockedOff}
+                          onCheckedChange={(c) => {
+                            if (lockedOff) return;
                             updateDraft((p) => ({
                               ...p,
                               features: { ...p.features, [feat]: c },
-                            }))
-                          }
+                            }));
+                          }}
                         />
                       </div>
                     );

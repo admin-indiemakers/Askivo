@@ -1,4 +1,4 @@
-import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { createFileRoute, Outlet, redirect, useRouterState } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { StoreProvider } from "@/lib/store";
 import { AppShell } from "@/components/nexus/app-shell";
@@ -15,11 +15,18 @@ export const Route = createFileRoute("/_authenticated")({
 });
 
 function AuthenticatedLayout() {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const isSuperAdminRoute = pathname === "/super-admin" || pathname.startsWith("/super-admin/");
+
   return (
     <StoreProvider>
-      <AppShell>
+      {isSuperAdminRoute ? (
         <Outlet />
-      </AppShell>
+      ) : (
+        <AppShell>
+          <Outlet />
+        </AppShell>
+      )}
     </StoreProvider>
   );
 }

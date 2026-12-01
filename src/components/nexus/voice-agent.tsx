@@ -97,15 +97,17 @@ export function voiceSupported() {
 }
 
 export function VoiceAgent({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { state } = useStore();
   const create = useServerFn(createThread);
   const [threadId, setThreadId] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const wsId = state?.workspaceId || "ws-default";
   useEffect(() => {
     if (!open || threadId) return;
-    create()
+    create({ data: { workspaceId: wsId } })
       .then((t) => setThreadId(t.id))
       .catch((e) => setErr((e as Error).message));
-  }, [open, threadId, create]);
+  }, [open, threadId, create, wsId]);
   if (!open) return null;
   return (
     <div
@@ -174,7 +176,9 @@ function VoiceSession({ threadId, onClose }: { threadId: string; onClose: () => 
         api: "/api/chat",
         headers: async (): Promise<Record<string, string>> => {
           const { data } = await supabase.auth.getSession();
-          const headers: Record<string, string> = {};
+          const headers: Record<string, string> = {
+            "x-workspace-id": state?.workspaceId || "ws-default",
+          };
           if (data.session) headers["Authorization"] = `Bearer ${data.session.access_token}`;
           const userCfg = getUserAiConfig();
           if (userCfg?.apiKey) {
@@ -188,6 +192,7 @@ function VoiceSession({ threadId, onClose }: { threadId: string; onClose: () => 
           const userCfg = getUserAiConfig();
           return {
             threadId,
+            workspaceId: state?.workspaceId || "ws-default",
             timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             projectId: null,
             ...(userCfg?.apiKey
@@ -200,7 +205,7 @@ function VoiceSession({ threadId, onClose }: { threadId: string; onClose: () => 
           };
         },
       }),
-    [threadId],
+    [threadId, state?.workspaceId],
   );
 
   const listenRef = useRef<() => void>(() => {});
@@ -501,6 +506,7 @@ function VoiceSession({ threadId, onClose }: { threadId: string; onClose: () => 
       transcribeClip(
         new Blob(chunks, { type: mr.mimeType || "audio/webm" }),
         new AbortController().signal,
+        state?.workspaceId || "ws-default",
       )
         .then((t) => {
           if (!activeRef.current) return;

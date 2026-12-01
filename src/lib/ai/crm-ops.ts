@@ -21,6 +21,8 @@ import type { OpResult, OpsContext } from "./workspace-ops";
 const rid = (p: string) => `${p}-${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`;
 const isoDate = (d: Date) => formatISO(d, { representation: "date" });
 
+const getWsId = (ctx: OpsContext) => ctx.workspaceId || "ws-default";
+
 async function crmAudit(
   ctx: OpsContext,
   tool: string,
@@ -32,6 +34,7 @@ async function crmAudit(
   const { data, error } = await ctx.sb
     .from("ai_actions")
     .insert({
+      workspace_id: getWsId(ctx),
       user_id: ctx.userId,
       member_id: ctx.meId || null,
       thread_id: ctx.threadId,
@@ -49,6 +52,7 @@ async function crmAudit(
 
 async function logCrmAiActivity(ctx: OpsContext, text: string, projectId: string | null) {
   const { error } = await ctx.sb.from("activity").insert({
+    workspace_id: getWsId(ctx),
     actor_id: "ai",
     on_behalf_of: ctx.meId,
     text: `${text} (for ${ctx.meName})`,
@@ -58,12 +62,18 @@ async function logCrmAiActivity(ctx: OpsContext, text: string, projectId: string
 }
 
 export async function loadCrmSnapshot(ctx: OpsContext) {
-  const [cc, ccnt, cd, ca] = await Promise.all([
-    ctx.sb.from("crm_companies").select("*").order("last_activity_at", { ascending: false }),
-    ctx.sb.from("crm_contacts").select("*").order("created_at", { ascending: false }),
-    ctx.sb.from("crm_deals").select("*").order("created_at", { ascending: false }),
-    ctx.sb.from("crm_activities").select("*").order("activity_at", { ascending: false }).limit(80),
-  ]);
+  const wsId = ctx.workspaceId;
+  let qComp = ctx.sb.from("crm_companies").select("*").order("last_activity_at", { ascending: false });
+  let qCont = ctx.sb.from("crm_contacts").select("*").order("created_at", { ascending: false });
+  let qDeal = ctx.sb.from("crm_deals").select("*").order("created_at", { ascending: false });
+  let qAct = ctx.sb.from("crm_activities").select("*").order("activity_at", { ascending: false }).limit(80);
+  if (wsId) {
+    qComp = qComp.eq("workspace_id", wsId);
+    qCont = qCont.eq("workspace_id", wsId);
+    qDeal = qDeal.eq("workspace_id", wsId);
+    qAct = qAct.eq("workspace_id", wsId);
+  }
+  const [cc, ccnt, cd, ca] = await Promise.all([qComp, qCont, qDeal, qAct]);
   const missing = [cc.error, ccnt.error, cd.error, ca.error].some(
     (e) =>
       e && (e.code === "42P01" || e.code === "PGRST205" || e.message.includes("does not exist")),
@@ -117,6 +127,7 @@ export async function createCrmCompanyOp(
     .from("crm_companies")
     .insert({
       id: rid("comp"),
+      workspace_id: getWsId(ctx),
       name: input.name.trim(),
       industry: input.industry?.trim() || "Technology",
       company_size: input.companySize?.trim() || "11-50",
@@ -177,6 +188,7 @@ export async function createCrmContactOp(
     .from("crm_contacts")
     .insert({
       id: rid("cnt"),
+      workspace_id: getWsId(ctx),
       name: input.name.trim(),
       company_id: input.companyId ?? null,
       project_id: input.projectId ?? null,
@@ -248,6 +260,7 @@ export async function createCrmDealOp(
     .from("crm_deals")
     .insert({
       id: rid("deal"),
+      workspace_id: getWsId(ctx),
       title: input.title.trim(),
       kind: input.kind ?? "deal",
       stage,
@@ -309,11 +322,9 @@ export async function updateCrmDealOp(
       { error },
     ),
   });
-  const { data: row } = await ctx.sb
-    .from("crm_deals")
-    .select("*")
-    .eq("id", input.dealId)
-    .maybeSingle();
+  let dealLookup = ctx.sb.from("crm_deals").select("*").eq("id", input.dealId);
+  if (ctx.workspaceId) dealLookup = dealLookup.eq("workspace_id", ctx.workspaceId);
+  const { data: row } = await dealLookup.maybeSingle();
   if (!row) return fail(`Deal ${input.dealId} does not exist.`);
   const before = toCrmDeal(row);
   if (!canEditCrmDeal(ctx.role, ctx.meId, before)) {
@@ -425,6 +436,7 @@ export async function logCrmActivityOp(
     .from("crm_activities")
     .insert({
       id: rid("act"),
+      workspace_id: getWsId(ctx),
       type: input.type,
       title: input.title.trim(),
       description: input.description?.trim() || "",
@@ -482,11 +494,9 @@ export async function completeCrmActivityOp(
       { error },
     ),
   });
-  const { data: row } = await ctx.sb
-    .from("crm_activities")
-    .select("*")
-    .eq("id", input.activityId)
-    .maybeSingle();
+  let actLookup = ctx.sb.from("crm_activities").select("*").eq("id", input.activityId);
+  if (ctx.workspaceId) actLookup = actLookup.eq("workspace_id", ctx.workspaceId);
+  const { data: row } = await actLookup.maybeSingle();
   if (!row) return fail(`CRM activity ${input.activityId} does not exist.`);
   const before = toCrmActivity(row);
   if (!canEditCrmActivity(ctx.role, ctx.meId, before)) {

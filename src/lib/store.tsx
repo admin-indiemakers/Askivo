@@ -9,8 +9,18 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { getMyPlatformContextFn } from "./saas.functions";
+import type {
+  PlatformAdminRole,
+  PlatformSettingsConfig,
+  SupportAccessSession,
+  WorkspaceCeiling,
+  WorkspaceMembershipSummary,
+  WorkspaceQuotaSnapshot,
+} from "./saas-types";
 import type {
   Activity,
   CalendarEvent,
@@ -90,6 +100,17 @@ export interface State {
   myRole: Role | null;
   roles: Record<string, Role>; // keyed by auth user id
   loaded: boolean;
+  /** Multi-tenant SaaS context */
+  workspaceId: string | null;
+  activeWorkspace: WorkspaceMembershipSummary | null;
+  workspaces: WorkspaceMembershipSummary[];
+  platformRole: PlatformAdminRole | null;
+  accountStatus: "active" | "suspended";
+  ceiling: WorkspaceCeiling | null;
+  supportSession: SupportAccessSession | null;
+  platformSettings: PlatformSettingsConfig | null;
+  quota: WorkspaceQuotaSnapshot | null;
+  multiTenantSetupRequired: boolean;
 }
 
 const empty = (): State => ({
@@ -119,10 +140,21 @@ const empty = (): State => ({
   myRole: null,
   roles: {},
   loaded: false,
+  workspaceId: null,
+  activeWorkspace: null,
+  workspaces: [],
+  platformRole: null,
+  accountStatus: "active",
+  ceiling: null,
+  supportSession: null,
+  platformSettings: null,
+  quota: null,
+  multiTenantSetupRequired: false,
 });
 
 type Action =
   | { type: "hydrate"; state: Partial<State> }
+  | { type: "reset" }
   | { type: "addProject"; project: Project }
   | { type: "updateProject"; id: string; patch: Partial<Project> }
   | { type: "addTasks"; tasks: Task[] }
@@ -161,6 +193,8 @@ type Action =
 
 function reducer(s: State, a: Action): State {
   switch (a.type) {
+    case "reset":
+      return { ...empty(), platformRole: s.platformRole, workspaces: s.workspaces };
     case "hydrate":
       return { ...s, ...a.state };
     case "addProject":
@@ -360,35 +394,76 @@ function isMarkedForRemovalMember(mem: { id: string; name?: string; email?: stri
   return false;
 }
 
-/** Reads the full workspace from the database. */
-export async function fetchWorkspace(): Promise<Partial<State>> {
+/** Reads the active tenant workspace & platform context from the database. */
+export async function fetchWorkspace(requestedWorkspaceId?: string | null): Promise<Partial<State>> {
   const { data: auth } = await supabase.auth.getUser();
   const userId = auth.user?.id;
+  if (!userId) {
+    return { ...empty(), loaded: true };
+  }
+
+  let platformCtx: Awaited<ReturnType<typeof getMyPlatformContextFn>> | null = null;
+  try {
+    platformCtx = await getMyPlatformContextFn({ data: { workspaceId: requestedWorkspaceId } });
+  } catch {
+    platformCtx = null;
+  }
+
+  const activeWs = platformCtx?.activeWorkspace ?? null;
+  const wsId = activeWs?.workspaceId ?? null;
+  const multiTenantSetupRequired = platformCtx?.multiTenantSetupRequired ?? false;
+
+  // Save resolved active workspace preference scoped to auth user
+  if (typeof window !== "undefined" && wsId) {
+    localStorage.setItem(`askivo_active_workspace_${userId}`, wsId);
+  }
+
+  // If user is suspended or doesn't belong to any company workspace (e.g. standalone Super Admin or newly signed-up user)
+  if (
+    platformCtx &&
+    (platformCtx.accountStatus === "suspended" || !wsId)
+  ) {
+    return {
+      ...empty(),
+      userId,
+      workspaceId: null,
+      activeWorkspace: null,
+      workspaces: platformCtx.workspaces,
+      platformRole: platformCtx.platformRole,
+      accountStatus: platformCtx.accountStatus,
+      ceiling: platformCtx.ceiling,
+      supportSession: platformCtx.supportSession,
+      platformSettings: platformCtx.platformSettings,
+      quota: platformCtx.quota,
+      multiTenantSetupRequired,
+      loaded: true,
+    };
+  }
+
+  // Build queries scoped to active workspace (unless pre-migration fallback)
+  const scoped = <T,>(q: T, filterFn: (x: T) => T): T =>
+    wsId && !multiTenantSetupRequired ? filterFn(q) : q;
+
   const [m, p, t, a, n, d, r, cc, ccnt, cd, ca, nt, ev, ti, tc, th, tgh] = await Promise.all([
-    supabase.from("members").select("*").order("created_at"),
-    supabase.from("projects").select("*").order("created_at", { ascending: false }),
-    supabase.from("tasks").select("*").order("created_at", { ascending: false }),
-    supabase.from("activity").select("*").order("created_at", { ascending: false }).limit(100),
-    supabase.from("notifications").select("*").order("created_at", { ascending: false }).limit(100),
-    supabase.from("docs").select("*").order("updated_at", { ascending: false }),
-    supabase.from("user_roles").select("user_id, role"),
-    supabase.from("crm_companies").select("*").order("last_activity_at", { ascending: false }),
-    supabase.from("crm_contacts").select("*").order("created_at", { ascending: false }),
-    supabase.from("crm_deals").select("*").order("created_at", { ascending: false }),
-    supabase.from("crm_activities").select("*").order("activity_at", { ascending: false }),
-    userId
-      ? supabase
-          .from("notes")
-          .select("*")
-          .eq("user_id", userId)
-          .order("pinned", { ascending: false })
-          .order("updated_at", { ascending: false })
-      : Promise.resolve({ data: [], error: null }),
-    supabase.from("calendar_events").select("*").order("start_time", { ascending: true }),
-    (supabase as any).from("testing_issues").select("*").order("updated_at", { ascending: false }),
-    (supabase as any).from("testing_issue_comments").select("*").order("created_at", { ascending: true }),
-    (supabase as any).from("testing_issue_history").select("*").order("created_at", { ascending: false }).limit(250),
-    (supabase as any).from("testing_github_connections").select("*"),
+    scoped(supabase.from("members").select("*"), (q) => q.eq("workspace_id", wsId!)).order("created_at"),
+    scoped(supabase.from("projects").select("*"), (q) => q.eq("workspace_id", wsId!)).order("created_at", { ascending: false }),
+    scoped(supabase.from("tasks").select("*"), (q) => q.eq("workspace_id", wsId!)).order("created_at", { ascending: false }),
+    scoped(supabase.from("activity").select("*"), (q) => q.eq("workspace_id", wsId!)).order("created_at", { ascending: false }).limit(100),
+    scoped(supabase.from("notifications").select("*"), (q) => q.eq("workspace_id", wsId!)).order("created_at", { ascending: false }).limit(100),
+    scoped(supabase.from("docs").select("*"), (q) => q.eq("workspace_id", wsId!)).order("updated_at", { ascending: false }),
+    scoped(supabase.from("user_roles").select("user_id, role"), (q) => q.eq("workspace_id", wsId!)),
+    scoped(supabase.from("crm_companies").select("*"), (q) => q.eq("workspace_id", wsId!)).order("last_activity_at", { ascending: false }),
+    scoped(supabase.from("crm_contacts").select("*"), (q) => q.eq("workspace_id", wsId!)).order("created_at", { ascending: false }),
+    scoped(supabase.from("crm_deals").select("*"), (q) => q.eq("workspace_id", wsId!)).order("created_at", { ascending: false }),
+    scoped(supabase.from("crm_activities").select("*"), (q) => q.eq("workspace_id", wsId!)).order("activity_at", { ascending: false }),
+    scoped(supabase.from("notes").select("*").eq("user_id", userId), (q) => q.eq("workspace_id", wsId!))
+      .order("pinned", { ascending: false })
+      .order("updated_at", { ascending: false }),
+    scoped(supabase.from("calendar_events").select("*"), (q) => q.eq("workspace_id", wsId!)).order("start_time", { ascending: true }),
+    scoped((supabase as any).from("testing_issues").select("*"), (q: any) => q.eq("workspace_id", wsId!)).order("updated_at", { ascending: false }),
+    scoped((supabase as any).from("testing_issue_comments").select("*"), (q: any) => q.eq("workspace_id", wsId!)).order("created_at", { ascending: true }),
+    scoped((supabase as any).from("testing_issue_history").select("*"), (q: any) => q.eq("workspace_id", wsId!)).order("created_at", { ascending: false }).limit(250),
+    scoped((supabase as any).from("testing_github_connections").select("*"), (q: any) => q.eq("workspace_id", wsId!)),
   ]);
   const coreErr = [m, p, t, a, n, d, r].find((x) => x.error)?.error;
   if (coreErr) throw new Error(coreErr.message);
@@ -424,23 +499,23 @@ export async function fetchWorkspace(): Promise<Partial<State>> {
 
   const roles: Record<string, Role> = {};
   (r.data ?? []).forEach((x) => (roles[x.user_id] = x.role));
+  if (activeWs && userId) {
+    roles[userId] = activeWs.role;
+  }
 
-  // Purge marked items from DB in background if signed in as admin/manager
-  if (userId && (roles[userId] === "admin" || roles[userId] === "manager")) {
+  // Only run legacy demo cleanup inside ws-default when pre-migration or explicitly ws-default
+  if ((!wsId || wsId === "ws-default") && (roles[userId] === "admin" || roles[userId] === "manager")) {
     if (markedProjectIds.length > 0 || markedMemberIds.length > 0) {
       void (async () => {
         try {
           if (markedProjectIds.length > 0) {
             await supabase.from("tasks").delete().in("project_id", markedProjectIds);
             await supabase.from("projects").delete().in("id", markedProjectIds);
-            await supabase.from("activity").delete().in("project_id", markedProjectIds);
             await supabase.from("docs").delete().in("project_id", markedProjectIds);
-            await supabase.from("notifications").delete().in("project_id", markedProjectIds);
           }
           if (markedMemberIds.length > 0) {
             await supabase.from("tasks").delete().in("assignee_id", markedMemberIds);
             await supabase.from("members").delete().in("id", markedMemberIds);
-            await supabase.from("activity").delete().in("actor_id", markedMemberIds);
             await supabase.from("docs").delete().in("author_id", markedMemberIds);
           }
         } catch (err) {
@@ -450,7 +525,6 @@ export async function fetchWorkspace(): Promise<Partial<State>> {
     }
   }
 
-  // Filter out marked items immediately for UI state
   const cleanProjects = rawProjects.filter((x) => !isMarkedForRemovalProject(x));
   const cleanMembers = rawMembers.filter((x) => !isMarkedForRemovalMember(x)).map(toMember);
   const cleanTasks = rawTasks
@@ -475,7 +549,7 @@ export async function fetchWorkspace(): Promise<Partial<State>> {
     .map(toNotification);
 
   let me = cleanMembers.find((x) => x.userId === userId);
-  if (!me && userId && auth.user?.email) {
+  if (!me && auth.user?.email) {
     const userEmail = auth.user.email.toLowerCase();
     const preInvited = cleanMembers.find(
       (x) => x.email?.toLowerCase() === userEmail && !x.userId,
@@ -486,6 +560,7 @@ export async function fetchWorkspace(): Promise<Partial<State>> {
       me = preInvited;
     }
   }
+
   return {
     members: cleanMembers,
     projects: cleanProjects.map(toProject),
@@ -508,10 +583,20 @@ export async function fetchWorkspace(): Promise<Partial<State>> {
     testingHistory: testingMissing ? [] : (th.data ?? []).map(toTestingHistory),
     testingGithubConnections: testingMissing ? [] : (tgh.data ?? []).map(toTestingGithubConnection),
     testingSetupRequired: testingMissing,
-    userId: userId ?? null,
+    userId,
     meId: me?.id ?? "",
-    myRole: userId ? (roles[userId] ?? null) : null,
+    myRole: activeWs?.role ?? roles[userId] ?? null,
     roles,
+    workspaceId: wsId || "ws-default",
+    activeWorkspace: activeWs,
+    workspaces: platformCtx?.workspaces || [],
+    platformRole: platformCtx?.platformRole || null,
+    accountStatus: platformCtx?.accountStatus || "active",
+    ceiling: platformCtx?.ceiling || null,
+    supportSession: platformCtx?.supportSession || null,
+    platformSettings: platformCtx?.platformSettings || null,
+    quota: platformCtx?.quota || null,
+    multiTenantSetupRequired,
     loaded: true,
   };
 }
@@ -533,6 +618,7 @@ interface UI {
   setSidebarOpen: React.Dispatch<React.SetStateAction<boolean>>;
   mobileNav: boolean;
   setMobileNav: React.Dispatch<React.SetStateAction<boolean>>;
+  switchWorkspace: (workspaceIdOrSlug: string) => Promise<void>;
 }
 
 const defaultUi: UI = {
@@ -552,6 +638,7 @@ const defaultUi: UI = {
   setSidebarOpen: () => {},
   mobileNav: false,
   setMobileNav: () => {},
+  switchWorkspace: async () => {},
 };
 
 const defaultContextValue = {
@@ -569,23 +656,77 @@ const Ctx = createContext<{
 } | null>(null);
 
 export function StoreProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
   const [state, dispatch] = useReducer(reducer, undefined, empty);
   const [loadError, setLoadError] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const selectedWsRef = useRef<string | null>(null);
+
+  const getInitialRequestedWorkspace = useCallback(async (): Promise<string | null> => {
+    if (selectedWsRef.current) return selectedWsRef.current;
+    if (typeof window === "undefined") return null;
+    const params = new URLSearchParams(window.location.search);
+    const fromQuery = params.get("w") || params.get("workspace");
+    if (fromQuery) {
+      selectedWsRef.current = fromQuery;
+      return fromQuery;
+    }
+    const { data: auth } = await supabase.auth.getUser();
+    const uidKey = auth.user?.id ? localStorage.getItem(`askivo_active_workspace_${auth.user.id}`) : null;
+    if (uidKey) {
+      selectedWsRef.current = uidKey;
+      return uidKey;
+    }
+    return null;
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
-      dispatch({ type: "hydrate", state: await fetchWorkspace() });
+      const targetWs = await getInitialRequestedWorkspace();
+      const hydrated = await fetchWorkspace(targetWs);
+      if (hydrated.workspaceId) {
+        selectedWsRef.current = hydrated.workspaceId;
+      }
+      dispatch({ type: "hydrate", state: hydrated });
       setLoadError(null);
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : "Could not load the workspace");
     }
-  }, []);
+  }, [getInitialRequestedWorkspace]);
+
+  const switchWorkspace = useCallback(
+    async (workspaceIdOrSlug: string) => {
+      selectedWsRef.current = workspaceIdOrSlug;
+      // Immediately clear previous workspace state & workspace-scoped caches to prevent cross-tenant flicker
+      dispatch({ type: "reset" });
+      if (typeof window !== "undefined") {
+        localStorage.removeItem("nexus_active_ai_thread");
+        localStorage.removeItem("askivo_workspace_settings_v1");
+        if (state.userId) {
+          localStorage.setItem(`askivo_active_workspace_${state.userId}`, workspaceIdOrSlug);
+        }
+      }
+      setActiveAiThreadIdState(null);
+      setOpenTaskId(null);
+      await queryClient.invalidateQueries({ queryKey: ["workspace_settings"] });
+      await queryClient.invalidateQueries({ queryKey: ["ai-threads"] });
+      await queryClient.invalidateQueries({ queryKey: ["ai-actions"] });
+      await refresh();
+    },
+    [queryClient, refresh, state.userId],
+  );
 
   useEffect(() => {
     void refresh();
-    // Any change by anyone (including the AI) re-syncs the whole workspace.
-    const channel = supabase.channel(`workspace-${Math.random().toString(36).slice(2)}`);
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!state.loaded) return;
+    const wsFilter =
+      state.workspaceId && !state.multiTenantSetupRequired
+        ? `workspace_id=eq.${state.workspaceId}`
+        : undefined;
+    const channel = supabase.channel(`workspace-${state.workspaceId || "default"}-${Math.random().toString(36).slice(2)}`);
     for (const table of [
       "members",
       "projects",
@@ -600,18 +741,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       "crm_activities",
       "notes",
       "calendar_events",
+      "testing_issues",
+      "testing_issue_comments",
+      "testing_issue_history",
+      "workspace_settings_store",
+      "workspace_memberships",
     ]) {
-      channel.on("postgres_changes", { event: "*", schema: "public", table }, () => {
-        if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(() => void refresh(), 250);
-      });
+      channel.on(
+        "postgres_changes",
+        wsFilter
+          ? { event: "*", schema: "public", table, filter: wsFilter }
+          : { event: "*", schema: "public", table },
+        () => {
+          if (timer.current) clearTimeout(timer.current);
+          timer.current = setTimeout(() => void refresh(), 250);
+        },
+      );
     }
     channel.subscribe();
     return () => {
       if (timer.current) clearTimeout(timer.current);
       void supabase.removeChannel(channel);
     };
-  }, [refresh]);
+  }, [refresh, state.loaded, state.workspaceId, state.multiTenantSetupRequired]);
 
   const [openTaskId, setOpenTaskId] = useState<string | null>(null);
   const [aiOpen, setAiOpenState] = useState<boolean>(() => {
@@ -673,6 +825,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setSidebarOpen,
     mobileNav,
     setMobileNav,
+    switchWorkspace,
   };
 
   return (
@@ -708,6 +861,7 @@ export function useActions() {
   const { state, dispatch, refresh } = useStore();
   return useMemo(() => {
     const me = state.meId;
+    const wsId = state.workspaceId || "ws-default";
     const fail = (what: string) => (e: { message: string }) => {
       toast.error(`Couldn’t ${what}: ${e.message}`);
       void refresh();
@@ -731,7 +885,13 @@ export function useActions() {
         "log activity",
         supabase
           .from("activity")
-          .insert({ id: activity.id, actor_id: me, text, project_id: projectId ?? null }),
+          .insert({
+            id: activity.id,
+            workspace_id: wsId,
+            actor_id: me,
+            text,
+            project_id: projectId ?? null,
+          }),
       );
     };
     const touchCompanyActivity = (companyId: string | null) => {
@@ -749,13 +909,19 @@ export function useActions() {
     return {
       log,
       addProject: (p: Omit<Project, "id">) => {
+        if (state.quota && state.projects.length >= state.quota.maxProjects) {
+          toast.error(
+            `Project limit reached (${state.projects.length}/${state.quota.maxProjects}) on your current workspace plan.`,
+          );
+          return null as unknown as Project;
+        }
         const project = { ...p, id: uid("p") };
         dispatch({ type: "addProject", project });
         void run(
           "create the project",
           supabase
             .from("projects")
-            .insert({ id: project.id, name: p.name, ...projectPatchToRow(p) }),
+            .insert({ id: project.id, workspace_id: wsId, name: p.name, ...projectPatchToRow(p) }),
         ).then((ok) => ok && log(`created project “${p.name}”`, project.id));
         return project;
       },
@@ -785,9 +951,10 @@ export function useActions() {
           ...t,
         };
         dispatch({ type: "addTasks", tasks: [task] });
-        void run("create the task", supabase.from("tasks").insert(taskToRow(task))).then(
-          (ok) => ok && log(`added “${task.title}”`, task.projectId),
-        );
+        void run(
+          "create the task",
+          supabase.from("tasks").insert({ ...taskToRow(task), workspace_id: wsId }),
+        ).then((ok) => ok && log(`added “${task.title}”`, task.projectId));
         return task;
       },
       updateTask: (id: string, patch: Partial<Task>, note?: string) => {
@@ -817,7 +984,7 @@ export function useActions() {
         dispatch({ type: "readAll" });
         void run(
           "update notifications",
-          supabase.from("notifications").update({ read: true }).eq("read", false),
+          supabase.from("notifications").update({ read: true }).eq("workspace_id", wsId).eq("read", false),
         );
       },
       addCrmCompany: async (
@@ -836,6 +1003,7 @@ export function useActions() {
           "add company",
           supabase.from("crm_companies").insert({
             id: company.id,
+            workspace_id: wsId,
             name: company.name,
             industry: company.industry,
             company_size: company.companySize,
@@ -889,6 +1057,7 @@ export function useActions() {
           "add contact",
           supabase.from("crm_contacts").insert({
             id: contact.id,
+            workspace_id: wsId,
             name: contact.name,
             company_id: contact.companyId,
             project_id: contact.projectId,
@@ -946,6 +1115,7 @@ export function useActions() {
           "create deal",
           supabase.from("crm_deals").insert({
             id: deal.id,
+            workspace_id: wsId,
             title: deal.title,
             kind: deal.kind,
             stage: deal.stage,
@@ -1019,6 +1189,7 @@ export function useActions() {
           "log CRM activity",
           supabase.from("crm_activities").insert({
             id: activity.id,
+            workspace_id: wsId,
             type: activity.type,
             title: activity.title,
             description: activity.description,
@@ -1094,6 +1265,7 @@ export function useActions() {
           "create note",
           supabase.from("notes").insert({
             id: note.id,
+            workspace_id: wsId,
             user_id: note.userId,
             title: note.title,
             content: note.content,
@@ -1159,7 +1331,7 @@ export function useActions() {
           );
         };
         const safeName = input.file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-        const folder = input.projectId || "workspace";
+        const folder = `${wsId}/${input.projectId || "workspace"}`;
         const storagePath = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safeName}`;
         const { error: uploadErr } = await supabase.storage
           .from(docsBucket)
@@ -1197,6 +1369,7 @@ export function useActions() {
         };
         const { error: insertErr } = await supabase.from("docs").insert({
           id: doc.id,
+          workspace_id: wsId,
           title: doc.title,
           project_id: doc.projectId || null,
           author_id: me || null,
@@ -1252,6 +1425,7 @@ export function useActions() {
         };
         const { error } = await supabase.from("docs").insert({
           id: doc.id,
+          workspace_id: wsId,
           title: doc.title,
           project_id: doc.projectId || null,
           author_id: me || null,
@@ -1286,7 +1460,7 @@ export function useActions() {
         let newStoragePath: string | null = null;
         if (replacementFile) {
           const safeName = replacementFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-          const folder = (patch.projectId ?? prev?.projectId) || "workspace";
+          const folder = `${wsId}/${(patch.projectId ?? prev?.projectId) || "workspace"}`;
           newStoragePath = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safeName}`;
           const { error: uploadErr } = await supabase.storage
             .from(docsBucket)
@@ -1362,6 +1536,7 @@ export function useActions() {
           "schedule meeting",
           supabase.from("calendar_events").insert({
             id: event.id,
+            workspace_id: wsId,
             title: event.title,
             description: event.description,
             start_time: event.startTime,
@@ -1380,6 +1555,7 @@ export function useActions() {
             if (attId !== me) {
               void supabase.from("notifications").insert({
                 id: uid("n"),
+                workspace_id: wsId,
                 recipient_id: attId,
                 kind: "mention",
                 text: `You were invited to meeting “${event.title}” on ${event.date}`,
@@ -1425,7 +1601,7 @@ export function useActions() {
           updatedAt: now,
         };
         dispatch({ type: "addTestingIssue", issue });
-        const row = { id: issue.id, ...testingIssuePatchToRow(issue) };
+        const row = { id: issue.id, workspace_id: wsId, ...testingIssuePatchToRow(issue) };
         const ok = await run(
           "report issue",
           (supabase as any).from("testing_issues").insert(row).select("id").single(),
@@ -1445,6 +1621,7 @@ export function useActions() {
           dispatch({ type: "addTestingHistory", entry: hist });
           void (supabase as any).from("testing_issue_history").insert({
             id: hist.id,
+            workspace_id: wsId,
             issue_id: hist.issueId,
             actor_id: hist.actorId,
             action: hist.action,
@@ -1455,6 +1632,7 @@ export function useActions() {
           if (issue.assigneeId && issue.assigneeId !== me) {
             void supabase.from("notifications").insert({
               id: uid("n"),
+              workspace_id: wsId,
               recipient_id: issue.assigneeId,
               kind: "assigned",
               text: `You were assigned issue ${issue.issueKey}: “${issue.title}”`,
@@ -1498,6 +1676,7 @@ export function useActions() {
             dispatch({ type: "addTestingHistory", entry: hist });
             void (supabase as any).from("testing_issue_history").insert({
               id: hist.id,
+              workspace_id: wsId,
               issue_id: hist.issueId,
               actor_id: hist.actorId,
               action: hist.action,
@@ -1520,6 +1699,7 @@ export function useActions() {
             dispatch({ type: "addTestingHistory", entry: hist });
             void (supabase as any).from("testing_issue_history").insert({
               id: hist.id,
+              workspace_id: wsId,
               issue_id: hist.issueId,
               actor_id: hist.actorId,
               action: hist.action,
@@ -1530,6 +1710,7 @@ export function useActions() {
             if (patch.assigneeId && patch.assigneeId !== me) {
               void supabase.from("notifications").insert({
                 id: uid("n"),
+                workspace_id: wsId,
                 recipient_id: patch.assigneeId,
                 kind: "assigned",
                 text: `You were assigned issue ${prev.issueKey}: “${prev.title}”`,
@@ -1571,6 +1752,7 @@ export function useActions() {
             .from("testing_issue_comments")
             .insert({
               id: comment.id,
+              workspace_id: wsId,
               issue_id: comment.issueId,
               author_id: comment.authorId,
               body: comment.body,
@@ -1585,6 +1767,7 @@ export function useActions() {
             if (mId && mId !== me) {
               void supabase.from("notifications").insert({
                 id: uid("n"),
+                workspace_id: wsId,
                 recipient_id: mId,
                 kind: "mention",
                 text: `Mentioned you on ${iss?.issueKey ?? "an issue"}: “${body.slice(0, 60)}”`,
@@ -1603,6 +1786,7 @@ export function useActions() {
             .from("testing_github_connections")
             .upsert({
               project_id: conn.projectId,
+              workspace_id: wsId,
               repo_owner: conn.repoOwner,
               repo_name: conn.repoName,
               sync_mode: conn.syncMode,
@@ -1628,6 +1812,9 @@ export function useActions() {
     state.testingIssues,
     state.meId,
     state.userId,
+    state.workspaceId,
+    state.quota,
+    state.projects.length,
     state.crmCompanies,
     state.crmContacts,
     state.crmDeals,

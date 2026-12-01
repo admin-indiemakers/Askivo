@@ -3,7 +3,11 @@ import { supabase } from "@/integrations/supabase/client";
 import { getUserAiConfig } from "@/lib/ai/user-ai-config";
 
 /** Sends a recorded clip to the server and returns the full transcript. */
-export async function transcribeClip(blob: Blob, signal: AbortSignal): Promise<string> {
+export async function transcribeClip(
+  blob: Blob,
+  signal: AbortSignal,
+  workspaceId?: string,
+): Promise<string> {
   const { data } = await supabase.auth.getSession();
   const userCfg = getUserAiConfig();
   const form = new FormData();
@@ -15,6 +19,7 @@ export async function transcribeClip(blob: Blob, signal: AbortSignal): Promise<s
     new File([blob], type.includes("mp4") ? "speech.mp4" : "speech.webm", { type }),
   );
   const headers: Record<string, string> = {};
+  if (workspaceId) headers["x-workspace-id"] = workspaceId;
   if (data.session) headers["Authorization"] = `Bearer ${data.session.access_token}`;
   if (userCfg?.apiKey) {
     headers["x-user-ai-key"] = userCfg.apiKey;

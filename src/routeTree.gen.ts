@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as InviteRouteImport } from './routes/invite'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
 import { Route as AuthenticatedBeaconRouteImport } from './routes/_authenticated/beacon'
 import { Route as AuthenticatedCalendarRouteImport } from './routes/_authenticated/calendar'
@@ -22,6 +23,7 @@ import { Route as AuthenticatedProjectsRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedReportsRouteImport } from './routes/_authenticated/reports'
 import { Route as AuthenticatedSalesRouteImport } from './routes/_authenticated/sales'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
+import { Route as AuthenticatedSuperAdminRouteRouteImport } from './routes/_authenticated/super-admin/route'
 import { Route as AuthenticatedTasksRouteImport } from './routes/_authenticated/tasks'
 import { Route as AuthenticatedTeamRouteImport } from './routes/_authenticated/team'
 import { Route as AuthenticatedTestingRouteImport } from './routes/_authenticated/testing'
@@ -38,8 +40,20 @@ import { Route as AuthenticatedSalesActivitiesRouteImport } from './routes/_auth
 import { Route as AuthenticatedSalesCompaniesRouteImport } from './routes/_authenticated/sales.companies'
 import { Route as AuthenticatedSalesContactsRouteImport } from './routes/_authenticated/sales.contacts'
 import { Route as AuthenticatedSalesPipelineRouteImport } from './routes/_authenticated/sales.pipeline'
+import { Route as AuthenticatedSuperAdminIndexRouteImport } from './routes/_authenticated/super-admin/index'
+import { Route as AuthenticatedSuperAdminAiRouteImport } from './routes/_authenticated/super-admin/ai'
+import { Route as AuthenticatedSuperAdminAnalyticsRouteImport } from './routes/_authenticated/super-admin/analytics'
+import { Route as AuthenticatedSuperAdminPlansRouteImport } from './routes/_authenticated/super-admin/plans'
+import { Route as AuthenticatedSuperAdminSecurityRouteImport } from './routes/_authenticated/super-admin/security'
+import { Route as AuthenticatedSuperAdminSettingsRouteImport } from './routes/_authenticated/super-admin/settings'
+import { Route as AuthenticatedSuperAdminSubscriptionsRouteImport } from './routes/_authenticated/super-admin/subscriptions'
+import { Route as AuthenticatedSuperAdminSupportRouteImport } from './routes/_authenticated/super-admin/support'
+import { Route as AuthenticatedSuperAdminUsersRouteImport } from './routes/_authenticated/super-admin/users'
 import { Route as AuthenticatedTestingIndexRouteImport } from './routes/_authenticated/testing.index'
 import { Route as AuthenticatedTestingProjectIdRouteImport } from './routes/_authenticated/testing.$projectId'
+import { Route as AuthenticatedWorkspaceSlugRouteImport } from './routes/_authenticated/workspace.$slug'
+import { Route as AuthenticatedSuperAdminWorkspacesIndexRouteImport } from './routes/_authenticated/super-admin/workspaces.index'
+import { Route as AuthenticatedSuperAdminWorkspacesWorkspaceIdRouteImport } from './routes/_authenticated/super-admin/workspaces.$workspaceId'
 
 const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
   id: '/_authenticated',
@@ -48,6 +62,11 @@ const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
 const AuthRoute = AuthRouteImport.update({
   id: '/auth',
   path: '/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InviteRoute = InviteRouteImport.update({
+  id: '/invite',
+  path: '/invite',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedIndexRoute = AuthenticatedIndexRouteImport.update({
@@ -106,6 +125,12 @@ const AuthenticatedSettingsRoute = AuthenticatedSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedSuperAdminRouteRoute =
+  AuthenticatedSuperAdminRouteRouteImport.update({
+    id: '/super-admin',
+    path: '/super-admin',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedTasksRoute = AuthenticatedTasksRouteImport.update({
   id: '/tasks',
   path: '/tasks',
@@ -192,6 +217,60 @@ const AuthenticatedSalesPipelineRoute =
     path: '/pipeline',
     getParentRoute: () => AuthenticatedSalesRoute,
   } as any)
+const AuthenticatedSuperAdminIndexRoute =
+  AuthenticatedSuperAdminIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => AuthenticatedSuperAdminRouteRoute,
+  } as any)
+const AuthenticatedSuperAdminAiRoute =
+  AuthenticatedSuperAdminAiRouteImport.update({
+    id: '/ai',
+    path: '/ai',
+    getParentRoute: () => AuthenticatedSuperAdminRouteRoute,
+  } as any)
+const AuthenticatedSuperAdminAnalyticsRoute =
+  AuthenticatedSuperAdminAnalyticsRouteImport.update({
+    id: '/analytics',
+    path: '/analytics',
+    getParentRoute: () => AuthenticatedSuperAdminRouteRoute,
+  } as any)
+const AuthenticatedSuperAdminPlansRoute =
+  AuthenticatedSuperAdminPlansRouteImport.update({
+    id: '/plans',
+    path: '/plans',
+    getParentRoute: () => AuthenticatedSuperAdminRouteRoute,
+  } as any)
+const AuthenticatedSuperAdminSecurityRoute =
+  AuthenticatedSuperAdminSecurityRouteImport.update({
+    id: '/security',
+    path: '/security',
+    getParentRoute: () => AuthenticatedSuperAdminRouteRoute,
+  } as any)
+const AuthenticatedSuperAdminSettingsRoute =
+  AuthenticatedSuperAdminSettingsRouteImport.update({
+    id: '/settings',
+    path: '/settings',
+    getParentRoute: () => AuthenticatedSuperAdminRouteRoute,
+  } as any)
+const AuthenticatedSuperAdminSubscriptionsRoute =
+  AuthenticatedSuperAdminSubscriptionsRouteImport.update({
+    id: '/subscriptions',
+    path: '/subscriptions',
+    getParentRoute: () => AuthenticatedSuperAdminRouteRoute,
+  } as any)
+const AuthenticatedSuperAdminSupportRoute =
+  AuthenticatedSuperAdminSupportRouteImport.update({
+    id: '/support',
+    path: '/support',
+    getParentRoute: () => AuthenticatedSuperAdminRouteRoute,
+  } as any)
+const AuthenticatedSuperAdminUsersRoute =
+  AuthenticatedSuperAdminUsersRouteImport.update({
+    id: '/users',
+    path: '/users',
+    getParentRoute: () => AuthenticatedSuperAdminRouteRoute,
+  } as any)
 const AuthenticatedTestingIndexRoute =
   AuthenticatedTestingIndexRouteImport.update({
     id: '/',
@@ -204,10 +283,30 @@ const AuthenticatedTestingProjectIdRoute =
     path: '/$projectId',
     getParentRoute: () => AuthenticatedTestingRoute,
   } as any)
+const AuthenticatedWorkspaceSlugRoute =
+  AuthenticatedWorkspaceSlugRouteImport.update({
+    id: '/workspace/$slug',
+    path: '/workspace/$slug',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedSuperAdminWorkspacesIndexRoute =
+  AuthenticatedSuperAdminWorkspacesIndexRouteImport.update({
+    id: '/workspaces/',
+    path: '/workspaces/',
+    getParentRoute: () => AuthenticatedSuperAdminRouteRoute,
+  } as any)
+const AuthenticatedSuperAdminWorkspacesWorkspaceIdRoute =
+  AuthenticatedSuperAdminWorkspacesWorkspaceIdRouteImport.update({
+    id: '/workspaces/$workspaceId',
+    path: '/workspaces/$workspaceId',
+    getParentRoute: () => AuthenticatedSuperAdminRouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedIndexRoute
   '/auth': typeof AuthRoute
+  '/invite': typeof InviteRoute
+  '/super-admin': typeof AuthenticatedSuperAdminRouteRouteWithChildren
   '/beacon': typeof AuthenticatedBeaconRoute
   '/calendar': typeof AuthenticatedCalendarRoute
   '/customize': typeof AuthenticatedCustomizeRoute
@@ -231,14 +330,27 @@ export interface FileRoutesByFullPath {
   '/sales/companies': typeof AuthenticatedSalesCompaniesRoute
   '/sales/contacts': typeof AuthenticatedSalesContactsRoute
   '/sales/pipeline': typeof AuthenticatedSalesPipelineRoute
+  '/super-admin/ai': typeof AuthenticatedSuperAdminAiRoute
+  '/super-admin/analytics': typeof AuthenticatedSuperAdminAnalyticsRoute
+  '/super-admin/plans': typeof AuthenticatedSuperAdminPlansRoute
+  '/super-admin/security': typeof AuthenticatedSuperAdminSecurityRoute
+  '/super-admin/settings': typeof AuthenticatedSuperAdminSettingsRoute
+  '/super-admin/subscriptions': typeof AuthenticatedSuperAdminSubscriptionsRoute
+  '/super-admin/support': typeof AuthenticatedSuperAdminSupportRoute
+  '/super-admin/users': typeof AuthenticatedSuperAdminUsersRoute
   '/testing/$projectId': typeof AuthenticatedTestingProjectIdRoute
+  '/workspace/$slug': typeof AuthenticatedWorkspaceSlugRoute
   '/ai/': typeof AuthenticatedAiIndexRoute
   '/projects/': typeof AuthenticatedProjectsIndexRoute
   '/sales/': typeof AuthenticatedSalesIndexRoute
+  '/super-admin/': typeof AuthenticatedSuperAdminIndexRoute
   '/testing/': typeof AuthenticatedTestingIndexRoute
+  '/super-admin/workspaces/$workspaceId': typeof AuthenticatedSuperAdminWorkspacesWorkspaceIdRoute
+  '/super-admin/workspaces/': typeof AuthenticatedSuperAdminWorkspacesIndexRoute
 }
 export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
+  '/invite': typeof InviteRoute
   '/beacon': typeof AuthenticatedBeaconRoute
   '/calendar': typeof AuthenticatedCalendarRoute
   '/customize': typeof AuthenticatedCustomizeRoute
@@ -260,16 +372,30 @@ export interface FileRoutesByTo {
   '/sales/companies': typeof AuthenticatedSalesCompaniesRoute
   '/sales/contacts': typeof AuthenticatedSalesContactsRoute
   '/sales/pipeline': typeof AuthenticatedSalesPipelineRoute
+  '/super-admin/ai': typeof AuthenticatedSuperAdminAiRoute
+  '/super-admin/analytics': typeof AuthenticatedSuperAdminAnalyticsRoute
+  '/super-admin/plans': typeof AuthenticatedSuperAdminPlansRoute
+  '/super-admin/security': typeof AuthenticatedSuperAdminSecurityRoute
+  '/super-admin/settings': typeof AuthenticatedSuperAdminSettingsRoute
+  '/super-admin/subscriptions': typeof AuthenticatedSuperAdminSubscriptionsRoute
+  '/super-admin/support': typeof AuthenticatedSuperAdminSupportRoute
+  '/super-admin/users': typeof AuthenticatedSuperAdminUsersRoute
   '/testing/$projectId': typeof AuthenticatedTestingProjectIdRoute
+  '/workspace/$slug': typeof AuthenticatedWorkspaceSlugRoute
   '/ai': typeof AuthenticatedAiIndexRoute
   '/projects': typeof AuthenticatedProjectsIndexRoute
   '/sales': typeof AuthenticatedSalesIndexRoute
+  '/super-admin': typeof AuthenticatedSuperAdminIndexRoute
   '/testing': typeof AuthenticatedTestingIndexRoute
+  '/super-admin/workspaces/$workspaceId': typeof AuthenticatedSuperAdminWorkspacesWorkspaceIdRoute
+  '/super-admin/workspaces': typeof AuthenticatedSuperAdminWorkspacesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
+  '/invite': typeof InviteRoute
+  '/_authenticated/super-admin': typeof AuthenticatedSuperAdminRouteRouteWithChildren
   '/_authenticated/beacon': typeof AuthenticatedBeaconRoute
   '/_authenticated/calendar': typeof AuthenticatedCalendarRoute
   '/_authenticated/customize': typeof AuthenticatedCustomizeRoute
@@ -294,17 +420,31 @@ export interface FileRoutesById {
   '/_authenticated/sales/companies': typeof AuthenticatedSalesCompaniesRoute
   '/_authenticated/sales/contacts': typeof AuthenticatedSalesContactsRoute
   '/_authenticated/sales/pipeline': typeof AuthenticatedSalesPipelineRoute
+  '/_authenticated/super-admin/ai': typeof AuthenticatedSuperAdminAiRoute
+  '/_authenticated/super-admin/analytics': typeof AuthenticatedSuperAdminAnalyticsRoute
+  '/_authenticated/super-admin/plans': typeof AuthenticatedSuperAdminPlansRoute
+  '/_authenticated/super-admin/security': typeof AuthenticatedSuperAdminSecurityRoute
+  '/_authenticated/super-admin/settings': typeof AuthenticatedSuperAdminSettingsRoute
+  '/_authenticated/super-admin/subscriptions': typeof AuthenticatedSuperAdminSubscriptionsRoute
+  '/_authenticated/super-admin/support': typeof AuthenticatedSuperAdminSupportRoute
+  '/_authenticated/super-admin/users': typeof AuthenticatedSuperAdminUsersRoute
   '/_authenticated/testing/$projectId': typeof AuthenticatedTestingProjectIdRoute
+  '/_authenticated/workspace/$slug': typeof AuthenticatedWorkspaceSlugRoute
   '/_authenticated/ai/': typeof AuthenticatedAiIndexRoute
   '/_authenticated/projects/': typeof AuthenticatedProjectsIndexRoute
   '/_authenticated/sales/': typeof AuthenticatedSalesIndexRoute
+  '/_authenticated/super-admin/': typeof AuthenticatedSuperAdminIndexRoute
   '/_authenticated/testing/': typeof AuthenticatedTestingIndexRoute
+  '/_authenticated/super-admin/workspaces/$workspaceId': typeof AuthenticatedSuperAdminWorkspacesWorkspaceIdRoute
+  '/_authenticated/super-admin/workspaces/': typeof AuthenticatedSuperAdminWorkspacesIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
     | '/auth'
+    | '/invite'
+    | '/super-admin'
     | '/beacon'
     | '/calendar'
     | '/customize'
@@ -328,14 +468,27 @@ export interface FileRouteTypes {
     | '/sales/companies'
     | '/sales/contacts'
     | '/sales/pipeline'
+    | '/super-admin/ai'
+    | '/super-admin/analytics'
+    | '/super-admin/plans'
+    | '/super-admin/security'
+    | '/super-admin/settings'
+    | '/super-admin/subscriptions'
+    | '/super-admin/support'
+    | '/super-admin/users'
     | '/testing/$projectId'
+    | '/workspace/$slug'
     | '/ai/'
     | '/projects/'
     | '/sales/'
+    | '/super-admin/'
     | '/testing/'
+    | '/super-admin/workspaces/$workspaceId'
+    | '/super-admin/workspaces/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/auth'
+    | '/invite'
     | '/beacon'
     | '/calendar'
     | '/customize'
@@ -357,15 +510,29 @@ export interface FileRouteTypes {
     | '/sales/companies'
     | '/sales/contacts'
     | '/sales/pipeline'
+    | '/super-admin/ai'
+    | '/super-admin/analytics'
+    | '/super-admin/plans'
+    | '/super-admin/security'
+    | '/super-admin/settings'
+    | '/super-admin/subscriptions'
+    | '/super-admin/support'
+    | '/super-admin/users'
     | '/testing/$projectId'
+    | '/workspace/$slug'
     | '/ai'
     | '/projects'
     | '/sales'
+    | '/super-admin'
     | '/testing'
+    | '/super-admin/workspaces/$workspaceId'
+    | '/super-admin/workspaces'
   id:
     | '__root__'
     | '/_authenticated'
     | '/auth'
+    | '/invite'
+    | '/_authenticated/super-admin'
     | '/_authenticated/beacon'
     | '/_authenticated/calendar'
     | '/_authenticated/customize'
@@ -390,16 +557,29 @@ export interface FileRouteTypes {
     | '/_authenticated/sales/companies'
     | '/_authenticated/sales/contacts'
     | '/_authenticated/sales/pipeline'
+    | '/_authenticated/super-admin/ai'
+    | '/_authenticated/super-admin/analytics'
+    | '/_authenticated/super-admin/plans'
+    | '/_authenticated/super-admin/security'
+    | '/_authenticated/super-admin/settings'
+    | '/_authenticated/super-admin/subscriptions'
+    | '/_authenticated/super-admin/support'
+    | '/_authenticated/super-admin/users'
     | '/_authenticated/testing/$projectId'
+    | '/_authenticated/workspace/$slug'
     | '/_authenticated/ai/'
     | '/_authenticated/projects/'
     | '/_authenticated/sales/'
+    | '/_authenticated/super-admin/'
     | '/_authenticated/testing/'
+    | '/_authenticated/super-admin/workspaces/$workspaceId'
+    | '/_authenticated/super-admin/workspaces/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
+  InviteRoute: typeof InviteRoute
   ApiChatRoute: typeof ApiChatRoute
   ApiSttRoute: typeof ApiSttRoute
   ApiTtsRoute: typeof ApiTtsRoute
@@ -419,6 +599,13 @@ declare module '@tanstack/react-router' {
       path: '/auth'
       fullPath: '/auth'
       preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/invite': {
+      id: '/invite'
+      path: '/invite'
+      fullPath: '/invite'
+      preLoaderRoute: typeof InviteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated/': {
@@ -496,6 +683,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof AuthenticatedSettingsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/super-admin': {
+      id: '/_authenticated/super-admin'
+      path: '/super-admin'
+      fullPath: '/super-admin'
+      preLoaderRoute: typeof AuthenticatedSuperAdminRouteRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/tasks': {
@@ -610,6 +804,69 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSalesPipelineRouteImport
       parentRoute: typeof AuthenticatedSalesRoute
     }
+    '/_authenticated/super-admin/': {
+      id: '/_authenticated/super-admin/'
+      path: '/'
+      fullPath: '/super-admin/'
+      preLoaderRoute: typeof AuthenticatedSuperAdminIndexRouteImport
+      parentRoute: typeof AuthenticatedSuperAdminRouteRoute
+    }
+    '/_authenticated/super-admin/ai': {
+      id: '/_authenticated/super-admin/ai'
+      path: '/ai'
+      fullPath: '/super-admin/ai'
+      preLoaderRoute: typeof AuthenticatedSuperAdminAiRouteImport
+      parentRoute: typeof AuthenticatedSuperAdminRouteRoute
+    }
+    '/_authenticated/super-admin/analytics': {
+      id: '/_authenticated/super-admin/analytics'
+      path: '/analytics'
+      fullPath: '/super-admin/analytics'
+      preLoaderRoute: typeof AuthenticatedSuperAdminAnalyticsRouteImport
+      parentRoute: typeof AuthenticatedSuperAdminRouteRoute
+    }
+    '/_authenticated/super-admin/plans': {
+      id: '/_authenticated/super-admin/plans'
+      path: '/plans'
+      fullPath: '/super-admin/plans'
+      preLoaderRoute: typeof AuthenticatedSuperAdminPlansRouteImport
+      parentRoute: typeof AuthenticatedSuperAdminRouteRoute
+    }
+    '/_authenticated/super-admin/security': {
+      id: '/_authenticated/super-admin/security'
+      path: '/security'
+      fullPath: '/super-admin/security'
+      preLoaderRoute: typeof AuthenticatedSuperAdminSecurityRouteImport
+      parentRoute: typeof AuthenticatedSuperAdminRouteRoute
+    }
+    '/_authenticated/super-admin/settings': {
+      id: '/_authenticated/super-admin/settings'
+      path: '/settings'
+      fullPath: '/super-admin/settings'
+      preLoaderRoute: typeof AuthenticatedSuperAdminSettingsRouteImport
+      parentRoute: typeof AuthenticatedSuperAdminRouteRoute
+    }
+    '/_authenticated/super-admin/subscriptions': {
+      id: '/_authenticated/super-admin/subscriptions'
+      path: '/subscriptions'
+      fullPath: '/super-admin/subscriptions'
+      preLoaderRoute: typeof AuthenticatedSuperAdminSubscriptionsRouteImport
+      parentRoute: typeof AuthenticatedSuperAdminRouteRoute
+    }
+    '/_authenticated/super-admin/support': {
+      id: '/_authenticated/super-admin/support'
+      path: '/support'
+      fullPath: '/super-admin/support'
+      preLoaderRoute: typeof AuthenticatedSuperAdminSupportRouteImport
+      parentRoute: typeof AuthenticatedSuperAdminRouteRoute
+    }
+    '/_authenticated/super-admin/users': {
+      id: '/_authenticated/super-admin/users'
+      path: '/users'
+      fullPath: '/super-admin/users'
+      preLoaderRoute: typeof AuthenticatedSuperAdminUsersRouteImport
+      parentRoute: typeof AuthenticatedSuperAdminRouteRoute
+    }
     '/_authenticated/testing/': {
       id: '/_authenticated/testing/'
       path: '/'
@@ -624,8 +881,67 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedTestingProjectIdRouteImport
       parentRoute: typeof AuthenticatedTestingRoute
     }
+    '/_authenticated/workspace/$slug': {
+      id: '/_authenticated/workspace/$slug'
+      path: '/workspace/$slug'
+      fullPath: '/workspace/$slug'
+      preLoaderRoute: typeof AuthenticatedWorkspaceSlugRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/super-admin/workspaces/': {
+      id: '/_authenticated/super-admin/workspaces/'
+      path: '/workspaces'
+      fullPath: '/super-admin/workspaces/'
+      preLoaderRoute: typeof AuthenticatedSuperAdminWorkspacesIndexRouteImport
+      parentRoute: typeof AuthenticatedSuperAdminRouteRoute
+    }
+    '/_authenticated/super-admin/workspaces/$workspaceId': {
+      id: '/_authenticated/super-admin/workspaces/$workspaceId'
+      path: '/workspaces/$workspaceId'
+      fullPath: '/super-admin/workspaces/$workspaceId'
+      preLoaderRoute: typeof AuthenticatedSuperAdminWorkspacesWorkspaceIdRouteImport
+      parentRoute: typeof AuthenticatedSuperAdminRouteRoute
+    }
   }
 }
+
+interface AuthenticatedSuperAdminRouteRouteChildren {
+  AuthenticatedSuperAdminAiRoute: typeof AuthenticatedSuperAdminAiRoute
+  AuthenticatedSuperAdminAnalyticsRoute: typeof AuthenticatedSuperAdminAnalyticsRoute
+  AuthenticatedSuperAdminPlansRoute: typeof AuthenticatedSuperAdminPlansRoute
+  AuthenticatedSuperAdminSecurityRoute: typeof AuthenticatedSuperAdminSecurityRoute
+  AuthenticatedSuperAdminSettingsRoute: typeof AuthenticatedSuperAdminSettingsRoute
+  AuthenticatedSuperAdminSubscriptionsRoute: typeof AuthenticatedSuperAdminSubscriptionsRoute
+  AuthenticatedSuperAdminSupportRoute: typeof AuthenticatedSuperAdminSupportRoute
+  AuthenticatedSuperAdminUsersRoute: typeof AuthenticatedSuperAdminUsersRoute
+  AuthenticatedSuperAdminIndexRoute: typeof AuthenticatedSuperAdminIndexRoute
+  AuthenticatedSuperAdminWorkspacesWorkspaceIdRoute: typeof AuthenticatedSuperAdminWorkspacesWorkspaceIdRoute
+  AuthenticatedSuperAdminWorkspacesIndexRoute: typeof AuthenticatedSuperAdminWorkspacesIndexRoute
+}
+
+const AuthenticatedSuperAdminRouteRouteChildren: AuthenticatedSuperAdminRouteRouteChildren =
+  {
+    AuthenticatedSuperAdminAiRoute: AuthenticatedSuperAdminAiRoute,
+    AuthenticatedSuperAdminAnalyticsRoute:
+      AuthenticatedSuperAdminAnalyticsRoute,
+    AuthenticatedSuperAdminPlansRoute: AuthenticatedSuperAdminPlansRoute,
+    AuthenticatedSuperAdminSecurityRoute: AuthenticatedSuperAdminSecurityRoute,
+    AuthenticatedSuperAdminSettingsRoute: AuthenticatedSuperAdminSettingsRoute,
+    AuthenticatedSuperAdminSubscriptionsRoute:
+      AuthenticatedSuperAdminSubscriptionsRoute,
+    AuthenticatedSuperAdminSupportRoute: AuthenticatedSuperAdminSupportRoute,
+    AuthenticatedSuperAdminUsersRoute: AuthenticatedSuperAdminUsersRoute,
+    AuthenticatedSuperAdminIndexRoute: AuthenticatedSuperAdminIndexRoute,
+    AuthenticatedSuperAdminWorkspacesWorkspaceIdRoute:
+      AuthenticatedSuperAdminWorkspacesWorkspaceIdRoute,
+    AuthenticatedSuperAdminWorkspacesIndexRoute:
+      AuthenticatedSuperAdminWorkspacesIndexRoute,
+  }
+
+const AuthenticatedSuperAdminRouteRouteWithChildren =
+  AuthenticatedSuperAdminRouteRoute._addFileChildren(
+    AuthenticatedSuperAdminRouteRouteChildren,
+  )
 
 interface AuthenticatedProjectsRouteChildren {
   AuthenticatedProjectsProjectIdRoute: typeof AuthenticatedProjectsProjectIdRoute
@@ -675,6 +991,7 @@ const AuthenticatedTestingRouteWithChildren =
   AuthenticatedTestingRoute._addFileChildren(AuthenticatedTestingRouteChildren)
 
 interface AuthenticatedRouteRouteChildren {
+  AuthenticatedSuperAdminRouteRoute: typeof AuthenticatedSuperAdminRouteRouteWithChildren
   AuthenticatedBeaconRoute: typeof AuthenticatedBeaconRoute
   AuthenticatedCalendarRoute: typeof AuthenticatedCalendarRoute
   AuthenticatedCustomizeRoute: typeof AuthenticatedCustomizeRoute
@@ -691,10 +1008,13 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedTimelineRoute: typeof AuthenticatedTimelineRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedAiThreadIdRoute: typeof AuthenticatedAiThreadIdRoute
+  AuthenticatedWorkspaceSlugRoute: typeof AuthenticatedWorkspaceSlugRoute
   AuthenticatedAiIndexRoute: typeof AuthenticatedAiIndexRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedSuperAdminRouteRoute:
+    AuthenticatedSuperAdminRouteRouteWithChildren,
   AuthenticatedBeaconRoute: AuthenticatedBeaconRoute,
   AuthenticatedCalendarRoute: AuthenticatedCalendarRoute,
   AuthenticatedCustomizeRoute: AuthenticatedCustomizeRoute,
@@ -711,6 +1031,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedTimelineRoute: AuthenticatedTimelineRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
   AuthenticatedAiThreadIdRoute: AuthenticatedAiThreadIdRoute,
+  AuthenticatedWorkspaceSlugRoute: AuthenticatedWorkspaceSlugRoute,
   AuthenticatedAiIndexRoute: AuthenticatedAiIndexRoute,
 }
 
@@ -720,6 +1041,7 @@ const AuthenticatedRouteRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
+  InviteRoute: InviteRoute,
   ApiChatRoute: ApiChatRoute,
   ApiSttRoute: ApiSttRoute,
   ApiTtsRoute: ApiTtsRoute,

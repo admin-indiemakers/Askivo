@@ -15,6 +15,7 @@ interface AuthSearchParams {
   mode?: "up" | "in" | undefined;
   email?: string | undefined;
   name?: string | undefined;
+  invite?: string | undefined;
 }
 
 export const Route = createFileRoute("/auth")({
@@ -24,6 +25,7 @@ export const Route = createFileRoute("/auth")({
     if (s["mode"] === "up" || s["mode"] === "in") out.mode = s["mode"];
     if (typeof s["email"] === "string") out.email = s["email"];
     if (typeof s["name"] === "string") out.name = s["name"];
+    if (typeof s["invite"] === "string") out.invite = s["invite"];
     return out;
   },
   head: () => ({
@@ -54,17 +56,26 @@ function AuthPage() {
   const [name, setName] = useState(search.name || "");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
-  const target = safePath(search.redirect);
+  const target = search.invite
+    ? `/invite?token=${encodeURIComponent(search.invite)}`
+    : safePath(search.redirect);
 
   useEffect(() => {
+    const goPostAuth = () => {
+      if (search.invite) {
+        void navigate({ to: "/invite", search: { token: search.invite }, replace: true });
+      } else {
+        void navigate({ to: safePath(search.redirect), replace: true });
+      }
+    };
     void supabase.auth.getUser().then(({ data }) => {
-      if (data.user) void navigate({ to: target, replace: true });
+      if (data.user) goPostAuth();
     });
     const { data } = supabase.auth.onAuthStateChange((e) => {
-      if (e === "SIGNED_IN") void navigate({ to: target, replace: true });
+      if (e === "SIGNED_IN") goPostAuth();
     });
     return () => data.subscription.unsubscribe();
-  }, [navigate, target]);
+  }, [navigate, search.invite, search.redirect]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,7 +87,10 @@ function AuthPage() {
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
-        options: { emailRedirectTo: window.location.origin, data: { full_name: name.trim() } },
+        options: {
+          emailRedirectTo: `${window.location.origin}${target}`,
+          data: { full_name: name.trim() },
+        },
       });
       if (error) toast.error(error.message);
       else if (!data.session) setSent(true);
@@ -177,7 +191,7 @@ function AuthPage() {
               </button>
             </p>
             <p className="mt-2 text-center text-[11px] text-muted-foreground">
-              The first person to sign up becomes the workspace admin.
+              Sign in with your workspace invitation or registered Askivo account.
             </p>
           </>
         )}

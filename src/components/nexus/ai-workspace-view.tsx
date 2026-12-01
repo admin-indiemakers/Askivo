@@ -95,13 +95,17 @@ interface AiWorkspaceViewProps {
 }
 
 export function AiWorkspaceView({ routeThreadId }: AiWorkspaceViewProps) {
-  const { ui } = useStore();
+  const { state, ui } = useStore();
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const wsId = state?.workspaceId || "ws-default";
   const list = useServerFn(listThreads);
   const create = useServerFn(createThread);
   const remove = useServerFn(deleteThread);
-  const threadsQuery = useQuery({ queryKey: ["ai-threads"], queryFn: () => list() });
+  const threadsQuery = useQuery({
+    queryKey: ["ai-threads", wsId],
+    queryFn: () => list({ data: { workspaceId: wsId } }),
+  });
 
   const activeThreadId = routeThreadId ?? ui.activeAiThreadId;
   const [sarvamCallOpen, setSarvamCallOpen] = useState(false);
@@ -146,7 +150,7 @@ export function AiWorkspaceView({ routeThreadId }: AiWorkspaceViewProps) {
     e.stopPropagation();
     try {
       await remove({ data: { id } });
-      await qc.invalidateQueries({ queryKey: ["ai-threads"] });
+      await qc.invalidateQueries({ queryKey: ["ai-threads", wsId] });
       if (id === activeThreadId) {
         ui.setActiveAiThreadId(null);
         setNewChatSessionCounter((c) => c + 1);
@@ -176,12 +180,13 @@ export function AiWorkspaceView({ routeThreadId }: AiWorkspaceViewProps) {
       {/* Workspace Chat Canvas */}
       <div className="flex-1 flex flex-col min-h-0 overflow-hidden relative">
         <WorkspaceBody
+          workspaceId={wsId}
           threadId={activeThreadId}
           sessionCounter={newChatSessionCounter}
           onThreadCreated={(newId) => {
             ui.setActiveAiThreadId(newId);
             window.history.replaceState(null, "", `/ai/${newId}`);
-            void qc.invalidateQueries({ queryKey: ["ai-threads"] });
+            void qc.invalidateQueries({ queryKey: ["ai-threads", wsId] });
           }}
         />
       </div>
@@ -518,17 +523,23 @@ function AiLimitCircle() {
 // 4. Workspace Body (Chat & Initial Empty State)
 // ============================================================================
 interface WorkspaceBodyProps {
+  workspaceId: string;
   threadId: string | null;
   sessionCounter?: number;
   onThreadCreated: (id: string) => void;
 }
 
-function WorkspaceBody({ threadId, sessionCounter = 0, onThreadCreated }: WorkspaceBodyProps) {
+function WorkspaceBody({
+  workspaceId,
+  threadId,
+  sessionCounter = 0,
+  onThreadCreated,
+}: WorkspaceBodyProps) {
   const qc = useQueryClient();
   const get = useServerFn(getThreadMessages);
   const q = useQuery({
-    queryKey: ["ai-thread", threadId],
-    queryFn: () => (threadId ? get({ data: { id: threadId } }) : Promise.resolve(null)),
+    queryKey: ["ai-thread", workspaceId, threadId],
+    queryFn: () => (threadId ? get({ data: { id: threadId, workspaceId } }) : Promise.resolve(null)),
     enabled: Boolean(threadId),
   });
 
@@ -542,7 +553,7 @@ function WorkspaceBody({ threadId, sessionCounter = 0, onThreadCreated }: Worksp
 
   const handleThreadCreated = (newId: string) => {
     inSessionThreadIdRef.current = newId;
-    qc.setQueryData(["ai-thread", newId], { found: true, messagesJson: "[]" });
+    qc.setQueryData(["ai-thread", workspaceId, newId], { found: true, messagesJson: "[]" });
     onThreadCreated(newId);
   };
 
@@ -566,6 +577,7 @@ function WorkspaceBody({ threadId, sessionCounter = 0, onThreadCreated }: Worksp
   return (
     <WorkspaceChatSession
       key={sessionKey}
+      workspaceId={workspaceId}
       threadId={threadId}
       initialMessages={initialMessages}
       onThreadCreated={handleThreadCreated}
@@ -574,12 +586,14 @@ function WorkspaceBody({ threadId, sessionCounter = 0, onThreadCreated }: Worksp
 }
 
 interface WorkspaceChatSessionProps {
+  workspaceId: string;
   threadId: string | null;
   initialMessages: UIMessage[];
   onThreadCreated: (id: string) => void;
 }
 
 function WorkspaceChatSession({
+  workspaceId,
   threadId,
   initialMessages,
   onThreadCreated,
@@ -614,7 +628,8 @@ function WorkspaceChatSession({
         let imageUrl = "";
         try {
           const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-          const storagePath = `logos/${Date.now()}-${safeName}`;
+          const wsId = state?.workspaceId || "ws-default";
+          const storagePath = `${wsId}/logos/${Date.now()}-${safeName}`;
           const { error: uploadErr } = await supabase.storage
             .from("workspace-docs")
             .upload(storagePath, file, {
@@ -622,8 +637,10 @@ function WorkspaceChatSession({
               upsert: true,
             });
           if (!uploadErr) {
-            const { data } = supabase.storage.from("workspace-docs").getPublicUrl(storagePath);
-            imageUrl = data?.publicUrl || "";
+            const { data: signed } = await supabase.storage
+              .from("workspace-docs")
+              .createSignedUrl(storagePath, 60 * 60 * 24 * 30);
+            imageUrl = signed?.signedUrl || "";
           }
         } catch {
           // fallback to data url
@@ -727,7 +744,9 @@ function WorkspaceChatSession({
         api: "/api/chat",
         headers: async (): Promise<Record<string, string>> => {
           const { data } = await supabase.auth.getSession();
-          const headers: Record<string, string> = {};
+          const headers: Record<string, string> = {
+            "x-workspace-id": workspaceId,
+          };
           if (data.session) headers["Authorization"] = `Bearer ${data.session.access_token}`;
           const userCfg = getUserAiConfig();
           if (userCfg?.apiKey) {
@@ -741,6 +760,7 @@ function WorkspaceChatSession({
           const userCfg = getUserAiConfig();
           return {
             threadId: activeThreadIdRef.current,
+            workspaceId,
             timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             projectId: ctxRef.current === "workspace" ? null : ctxRef.current,
             ...(userCfg?.apiKey
@@ -753,7 +773,7 @@ function WorkspaceChatSession({
           };
         },
       }),
-    [],
+    [workspaceId],
   );
 
   const {
@@ -792,9 +812,9 @@ function WorkspaceChatSession({
     onError: (e) => toast.error(e.message || "Askivo AI couldn’t answer."),
     onFinish: ({ message }) => {
       void refresh();
-      void qc.invalidateQueries({ queryKey: ["ai-threads"] });
+      void qc.invalidateQueries({ queryKey: ["ai-threads", workspaceId] });
       if (threadId) {
-        void qc.invalidateQueries({ queryKey: ["ai-thread", threadId] });
+        void qc.invalidateQueries({ queryKey: ["ai-thread", workspaceId, threadId] });
       }
       textareaRef.current?.focus();
       if (autoPlay && message) {
@@ -837,9 +857,14 @@ function WorkspaceChatSession({
     if (!text || busy) return;
     setErrorDismissed(false);
 
+    if (state?.ceiling?.aiPolicy?.mode === "disabled" || state?.ceiling?.entitlements?.aiAssistant === false) {
+      toast.error("Askivo AI is disabled for this workspace by platform or plan policy.");
+      return;
+    }
+
     const userCfg = getUserAiConfig();
-    if (!userCfg?.apiKey?.trim()) {
-      toast.error("Askivo AI is not configured. Please go to Settings to configure AI.", {
+    if (state?.ceiling?.aiPolicy?.mode === "personal_api" && !userCfg?.apiKey?.trim()) {
+      toast.error("Askivo AI requires a personal API key in Settings.", {
         action: {
           label: "Go to Settings",
           onClick: () => navigate({ to: "/settings", search: { tab: "ai" } }),
@@ -857,7 +882,7 @@ function WorkspaceChatSession({
     // If starting from clean / empty route, ensure thread exists
     if (!activeThreadIdRef.current) {
       try {
-        const newThread = await create();
+        const newThread = await create({ data: { workspaceId } });
         activeThreadIdRef.current = newThread.id;
         onThreadCreated(newThread.id);
       } catch (err) {

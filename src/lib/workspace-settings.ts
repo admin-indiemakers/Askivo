@@ -857,8 +857,9 @@ export function applyThemeToDom(branding: WorkspaceBranding) {
     serif: '"Newsreader", "Playfair Display", Georgia, serif',
   };
   if (branding.fontFamily && fontMap[branding.fontFamily]) {
-    root.style.setProperty("--font-sans", fontMap[branding.fontFamily]);
-    document.body.style.fontFamily = fontMap[branding.fontFamily];
+    const fontFamilyValue = fontMap[branding.fontFamily]!;
+    root.style.setProperty("--font-sans", fontFamilyValue);
+    document.body.style.fontFamily = fontFamilyValue;
   }
 
   // Font scale
@@ -871,7 +872,7 @@ export function applyThemeToDom(branding: WorkspaceBranding) {
     "2xl": "18px",
   };
   if (branding.fontSize && fontScaleMap[branding.fontSize]) {
-    root.style.fontSize = fontScaleMap[branding.fontSize];
+    root.style.fontSize = fontScaleMap[branding.fontSize]!;
   } else {
     root.style.fontSize = "";
   }

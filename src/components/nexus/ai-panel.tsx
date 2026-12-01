@@ -189,33 +189,52 @@ export function AiPanel({
   className,
   onClose,
   routeThreadId,
+  surface = "workspace",
 }: {
   className?: string;
   onClose?: () => void;
   routeThreadId?: string;
+  surface?: "workspace" | "super_admin";
 }) {
-  const { ui } = useStore();
+  const { state, ui } = useStore();
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const effectiveWsId = surface === "super_admin" ? "ws-platform" : state?.workspaceId || "ws-default";
   const { autoNavigate, setAutoNavigate } = useUserAiConfig();
   const list = useServerFn(listThreads);
   const create = useServerFn(createThread);
   const remove = useServerFn(deleteThread);
-  const threads = useQuery({ queryKey: ["ai-threads"], queryFn: () => list() });
+  const threads = useQuery({
+    queryKey: ["ai-threads", effectiveWsId],
+    queryFn: () => list({ data: { workspaceId: effectiveWsId } }),
+  });
   const [sarvamCallOpen, setSarvamCallOpen] = useState(false);
+  const [platformThreadId, setPlatformThreadId] = useState<string | null>(null);
   const creating = useRef(false);
-  const activeId = routeThreadId ?? ui.activeAiThreadId;
+  const selectedThreadId = surface === "super_admin" ? platformThreadId : ui.activeAiThreadId;
+  const setSelectedThreadId = (id: string | null) => {
+    if (surface === "super_admin") {
+      setPlatformThreadId(id);
+    } else {
+      ui.setActiveAiThreadId(id);
+    }
+  };
+  const rawActiveId = routeThreadId ?? selectedThreadId;
+  const activeId =
+    routeThreadId || (rawActiveId && threads.data?.some((t) => t.id === rawActiveId))
+      ? rawActiveId
+      : null;
 
   const open = (id: string) => {
-    ui.setActiveAiThreadId(id);
-    if (routeThreadId) {
+    setSelectedThreadId(id);
+    if (routeThreadId && surface !== "super_admin") {
       void navigate({ to: "/ai/$threadId", params: { threadId: id } });
     }
   };
   const newThread = async () => {
     try {
-      const t = await create();
-      await qc.invalidateQueries({ queryKey: ["ai-threads"] });
+      const t = await create({ data: { workspaceId: effectiveWsId } });
+      await qc.invalidateQueries({ queryKey: ["ai-threads", effectiveWsId] });
       open(t.id);
     } catch (e) {
       toast.error(`Couldn’t start a conversation: ${(e as Error).message}`);
@@ -225,24 +244,24 @@ export function AiPanel({
   // Synchronize active thread: pick the globally active thread, or latest thread, or create first.
   useEffect(() => {
     if (routeThreadId) {
-      ui.setActiveAiThreadId(routeThreadId);
+      setSelectedThreadId(routeThreadId);
       return;
     }
     if (!threads.data || creating.current) return;
 
     // If we have an active thread that exists in threads list, keep using it!
-    if (ui.activeAiThreadId && threads.data.some((t) => t.id === ui.activeAiThreadId)) {
+    if (selectedThreadId && threads.data.some((t) => t.id === selectedThreadId)) {
       return;
     }
     // Otherwise fallback to the latest thread
     if (threads.data[0]) {
-      ui.setActiveAiThreadId(threads.data[0].id);
+      setSelectedThreadId(threads.data[0].id);
     } else {
       creating.current = true;
       void newThread().finally(() => (creating.current = false));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [threads.data, routeThreadId, ui.activeAiThreadId]);
+  }, [threads.data, routeThreadId, selectedThreadId, effectiveWsId]);
 
   const title = threads.data?.find((t) => t.id === activeId)?.title ?? "New conversation";
 
@@ -254,7 +273,9 @@ export function AiPanel({
       <header className="flex items-center gap-2 border-b border-[#E9E4DC] px-3.5 sm:px-4 py-2.5 sm:py-3 bg-gradient-to-r from-[#FAF6EE] via-[#FDFBF7] to-[#F7F2E7] shrink-0">
         <AiMark className="size-7.5 rounded-lg shrink-0 shadow-2xs" />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-bold tracking-tight text-[#171717] leading-tight">Askivo AI</p>
+          <p className="text-sm font-bold tracking-tight text-[#171717] leading-tight">
+            {surface === "super_admin" ? "Platform AI" : "Askivo AI"}
+          </p>
           <p className="truncate text-[11px] text-[#6B7280] font-medium">{title}</p>
         </div>
         <div className="flex items-center gap-1 shrink-0">
@@ -299,10 +320,12 @@ export function AiPanel({
                       className="p-1 text-[#888888] hover:text-red-600 rounded transition-colors cursor-pointer shrink-0 ml-1"
                       onClick={async () => {
                         await remove({ data: { id: t.id } });
-                        await qc.invalidateQueries({ queryKey: ["ai-threads"] });
+                        await qc.invalidateQueries({ queryKey: ["ai-threads", effectiveWsId] });
                         if (t.id === activeId) {
-                          ui.setActiveAiThreadId(null);
-                          if (routeThreadId) void navigate({ to: "/ai" });
+                          setSelectedThreadId(null);
+                          if (routeThreadId && surface !== "super_admin") {
+                            void navigate({ to: "/ai" });
+                          }
                         }
                       }}
                     >
@@ -351,7 +374,12 @@ export function AiPanel({
         </div>
       </header>
       {activeId ? (
-        <ThreadLoader key={activeId} threadId={activeId} />
+        <ThreadLoader
+          key={`${effectiveWsId}:${activeId}`}
+          threadId={activeId}
+          workspaceId={effectiveWsId}
+          surface={surface}
+        />
       ) : (
         <div className="flex-1 p-4">
           <Shimmer>Loading conversations…</Shimmer>
@@ -362,11 +390,19 @@ export function AiPanel({
   );
 }
 
-function ThreadLoader({ threadId }: { threadId: string }) {
+function ThreadLoader({
+  threadId,
+  workspaceId,
+  surface = "workspace",
+}: {
+  threadId: string;
+  workspaceId: string;
+  surface?: "workspace" | "super_admin";
+}) {
   const get = useServerFn(getThreadMessages);
   const q = useQuery({
-    queryKey: ["ai-thread", threadId],
-    queryFn: () => get({ data: { id: threadId } }),
+    queryKey: ["ai-thread", workspaceId, threadId],
+    queryFn: () => get({ data: { id: threadId, workspaceId } }),
     staleTime: 5000,
   });
   if (q.isLoading)
@@ -382,7 +418,12 @@ function ThreadLoader({ threadId }: { threadId: string }) {
       </div>
     );
   return (
-    <ChatWindow threadId={threadId} initial={JSON.parse(q.data.messagesJson) as UIMessage[]} />
+    <ChatWindow
+      threadId={threadId}
+      workspaceId={workspaceId}
+      surface={surface}
+      initial={JSON.parse(q.data.messagesJson) as UIMessage[]}
+    />
   );
 }
 
@@ -401,7 +442,17 @@ const TAB_ROUTES: Record<string, string> = {
   beacon: "/beacon",
 };
 
-function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessage[] }) {
+function ChatWindow({
+  threadId,
+  workspaceId,
+  surface = "workspace",
+  initial,
+}: {
+  threadId: string;
+  workspaceId: string;
+  surface?: "workspace" | "super_admin";
+  initial: UIMessage[];
+}) {
   const { state, ui, refresh } = useStore();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
@@ -434,7 +485,7 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
         let imageUrl = "";
         try {
           const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-          const storagePath = `logos/${Date.now()}-${safeName}`;
+          const storagePath = `${workspaceId}/logos/${Date.now()}-${safeName}`;
           const { error: uploadErr } = await supabase.storage
             .from("workspace-docs")
             .upload(storagePath, file, {
@@ -545,7 +596,9 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
         api: "/api/chat",
         headers: async (): Promise<Record<string, string>> => {
           const { data } = await supabase.auth.getSession();
-          const headers: Record<string, string> = {};
+          const headers: Record<string, string> = {
+            "x-workspace-id": workspaceId,
+          };
           if (data.session) headers["Authorization"] = `Bearer ${data.session.access_token}`;
           const userCfg = getUserAiConfig();
           if (userCfg?.apiKey) {
@@ -559,8 +612,10 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
           const userCfg = getUserAiConfig();
           return {
             threadId,
+            workspaceId,
+            surface,
             timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-            projectId: ctxRef.current === "workspace" ? null : ctxRef.current,
+            projectId: surface === "super_admin" || ctxRef.current === "workspace" ? null : ctxRef.current,
             ...(userCfg?.apiKey
               ? {
                 userApiKey: userCfg.apiKey,
@@ -571,7 +626,7 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
           };
         },
       }),
-    [threadId],
+    [threadId, workspaceId, surface],
   );
 
   const {
@@ -601,8 +656,8 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
     onError: (e) => toast.error(e.message || "Askivo AI couldn’t answer."),
     onFinish: ({ message }) => {
       void refresh();
-      void qc.invalidateQueries({ queryKey: ["ai-threads"] });
-      void qc.invalidateQueries({ queryKey: ["ai-thread", threadId] });
+      void qc.invalidateQueries({ queryKey: ["ai-threads", workspaceId] });
+      void qc.invalidateQueries({ queryKey: ["ai-thread", workspaceId, threadId] });
       ta.current?.focus();
       if (autoPlay && message) {
         const text = message.parts
@@ -654,12 +709,18 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
           targetPath = `/projects/${projectId}`;
         }
 
-        if (typeof window !== "undefined" && window.location.pathname !== targetPath) {
+        if (surface !== "super_admin" && typeof window !== "undefined" && window.location.pathname !== targetPath) {
           void navigate({ to: targetPath as any });
         }
       }
     }
-  }, [messages, autoNavigate, navigate]);
+  }, [messages, autoNavigate, navigate, surface]);
+
+  const aiDisabled =
+    surface !== "super_admin" &&
+    (state?.ceiling?.aiPolicy?.mode === "disabled" || state?.ceiling?.entitlements?.aiAssistant === false);
+  const personalKeyRequiredOnly =
+    surface !== "super_admin" && state?.ceiling?.aiPolicy?.mode === "personal_api";
 
   const send = (text: string) => {
     let t = text.trim();
@@ -668,6 +729,9 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
         .map((d) => {
           const sizeStr = d.size ? ` (${formatBytes(d.size)})` : "";
           if (d.isImage) {
+            if (surface === "super_admin") {
+              return `[Attached Image: ${d.name}${sizeStr}]\nImage URL / Data: ${d.text}\nPlease analyze this image to extract any company name, website URL, branding, or details visible in it.`;
+            }
             return `[Attached Project Logo / Image: ${d.name}${sizeStr}]\nImage URL / Data: ${d.text}\nPlease use this image URL or data to update the project logo/icon using the update_project tool.`;
           }
           return `[Attached Document: ${d.name}${sizeStr}]\n--- Document Content ---\n${d.text}\n--- End Document ---`;
@@ -680,9 +744,13 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
     }
 
     if (!t || busy) return;
+    if (aiDisabled) {
+      toast.error("Askivo AI is disabled for this workspace by your plan or platform policy.");
+      return;
+    }
     const userCfg = getUserAiConfig();
-    if (!userCfg?.apiKey?.trim()) {
-      toast.error("Askivo AI is not configured. Please go to Settings to configure AI.", {
+    if (personalKeyRequiredOnly && !userCfg?.apiKey?.trim()) {
+      toast.error("Askivo AI requires a personal API key in Settings.", {
         action: {
           label: "Go to Settings",
           onClick: () => navigate({ to: "/settings", search: { tab: "ai" } }),
@@ -727,7 +795,12 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
   const last = groupedMessages[groupedMessages.length - 1];
   const lastIsAssistant = last?.role === "assistant";
   const userCfg = getUserAiConfig();
-  const isKeyConfigured = Boolean(userCfg?.apiKey?.trim());
+  const isKeyConfigured =
+    surface === "super_admin" ||
+    Boolean(userCfg?.apiKey?.trim()) ||
+    (Boolean(state?.ceiling?.aiPolicy?.mode) &&
+      state?.ceiling?.aiPolicy?.mode !== "personal_api" &&
+      state?.ceiling?.aiPolicy?.mode !== "disabled");
   const currentLang =
     SUPPORTED_VOICE_LANGUAGES.find((l) => l.code === selectedLanguage) ||
     SUPPORTED_VOICE_LANGUAGES[0]!;
@@ -739,17 +812,19 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
           {messages.length === 0 && (
             <div className="pt-2">
               <p className="text-base font-semibold">
-                How can I help, {me?.name.split(" ")[0] ?? "there"}?
+                {surface === "super_admin"
+                  ? "Askivo Platform Assistant"
+                  : `How can I help, ${me?.name.split(" ")[0] ?? "there"}?`}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
-                I answer from your live workspace data and can create or assign tasks for you
-                {state.myRole ? ` (you’re signed in as ${ROLE_LABEL[state.myRole]})` : ""}. Bulk
-                changes and new projects always wait for your confirmation.
+                {surface === "super_admin"
+                  ? "Inspect workspaces, subscriptions, platform AI usage, security alerts, and propose audited platform actions."
+                  : `I answer from your live workspace data and can create or assign tasks for you${state.myRole ? ` (you’re signed in as ${ROLE_LABEL[state.myRole]})` : ""}. Bulk changes and new projects always wait for your confirmation.`}
               </p>
-              {!isKeyConfigured && (
+              {!isKeyConfigured && !aiDisabled && (
                 <div className="mt-3 flex flex-col gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-800 dark:text-amber-300">
                   <span className="font-medium">
-                    Askivo AI is not configured. Please go to Settings to configure your AI provider and API key.
+                    Personal API key mode is active. Add your API key in Settings to use Askivo AI.
                   </span>
                   <div>
                     <Button
@@ -760,6 +835,11 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
                       Go to Settings
                     </Button>
                   </div>
+                </div>
+              )}
+              {aiDisabled && (
+                <div className="mt-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs text-rose-800">
+                  AI Assistant is currently disabled for this workspace by Super Admin or plan policy.
                 </div>
               )}
             </div>
@@ -931,22 +1011,28 @@ function ChatWindow({ threadId, initial }: { threadId: string; initial: UIMessag
               className="min-h-10 text-xs sm:text-sm py-2 px-3"
             />
             <PromptInputFooter className="justify-between px-2.5 pb-2 pt-0.5 min-w-0">
-              <Select value={ctx} onValueChange={setCtx}>
-                <SelectTrigger
-                  className="h-7 w-auto max-w-[110px] xs:max-w-32 sm:max-w-36 gap-1 border-0 bg-muted/60 hover:bg-muted px-2 text-[11px] shadow-none cursor-pointer truncate"
-                  aria-label="Context"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="workspace">Entire workspace</SelectItem>
-                  {state.projects.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {p.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {surface === "super_admin" ? (
+                <span className="inline-flex h-7 items-center rounded-md bg-[#FAF6EE] border border-[#EAE4D9] px-2 text-[11px] font-medium text-[#008080]">
+                  Platform Governance
+                </span>
+              ) : (
+                <Select value={ctx} onValueChange={setCtx}>
+                  <SelectTrigger
+                    className="h-7 w-auto max-w-[110px] xs:max-w-32 sm:max-w-36 gap-1 border-0 bg-muted/60 hover:bg-muted px-2 text-[11px] shadow-none cursor-pointer truncate"
+                    aria-label="Context"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="workspace">Entire workspace</SelectItem>
+                    {state.projects.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
 
               <div className="flex items-center gap-0.5 sm:gap-1">
                 {/* Circular Token / Quota Usage Indicator */}

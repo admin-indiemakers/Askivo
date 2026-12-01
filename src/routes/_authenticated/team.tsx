@@ -1,19 +1,32 @@
 import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   Bot,
   CheckCircle2,
   ClipboardList,
+  Copy,
   LayoutGrid,
   List,
+  Mail,
   Search,
+  Trash2,
   UserPlus,
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -21,6 +34,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  inviteWorkspaceMemberFn,
+  listWorkspaceInvitationsFn,
+  revokeWorkspaceInvitationFn,
+} from "@/lib/saas.functions";
+import type { Role } from "@/lib/db-map";
+import { ROLE_LABEL } from "@/lib/permissions";
 import { useStore } from "@/lib/store";
 import { useWorkspaceSettings } from "@/lib/workspace-settings-hook";
 import { isOverdue } from "@/lib/selectors";
@@ -40,12 +60,31 @@ const avail = {
 } as const;
 
 function TeamPage() {
-  const { state, ui } = useStore();
+  const { state, ui, refresh } = useStore();
   const { settings } = useWorkspaceSettings();
+  const qc = useQueryClient();
+  const wsId = state?.workspaceId || "ws-default";
+  const canInvite = state.myRole === "admin";
   const [q, setQ] = useState("");
   const [availFilter, setAvailFilter] = useState<"all" | "available" | "busy" | "away">("all");
   const [sortBy, setSortBy] = useState<"workload" | "name">("workload");
   const [view, setView] = useState<"grid" | "list">("grid");
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteName, setInviteName] = useState("");
+  const [inviteRole, setInviteRole] = useState<Role>("member");
+  const [inviteTitle, setInviteTitle] = useState("");
+  const [inviting, setInviting] = useState(false);
+  const [lastInviteUrl, setLastInviteUrl] = useState<string | null>(null);
+
+  const listInvites = useServerFn(listWorkspaceInvitationsFn);
+  const sendInvite = useServerFn(inviteWorkspaceMemberFn);
+  const revokeInvite = useServerFn(revokeWorkspaceInvitationFn);
+  const invitesQuery = useQuery({
+    queryKey: ["workspace-invitations", wsId],
+    queryFn: () => listInvites({ data: { workspaceId: wsId } }),
+    enabled: canInvite && Boolean(wsId) && !state?.multiTenantSetupRequired,
+  });
 
   const bannerBg = settings.branding.bannerBackgroundColor || "";
   const customCardBg =
@@ -128,17 +167,19 @@ function TeamPage() {
               Ask AI
             </Button>
           )}
-          <Button
-            size="sm"
-            className="h-9 rounded-full bg-[#008080] hover:bg-[#007070] text-white shadow-xs text-xs font-semibold gap-1.5 px-4 cursor-pointer"
-            onClick={() => {
-              navigator.clipboard?.writeText(window.location.origin);
-              toast.success("Invite link copied to clipboard");
-            }}
-          >
-            <UserPlus className="size-3.5 stroke-[2.5]" />
-            Invite member
-          </Button>
+          {canInvite && (
+            <Button
+              size="sm"
+              className="h-9 rounded-full bg-[#008080] hover:bg-[#007070] text-white shadow-xs text-xs font-semibold gap-1.5 px-4 cursor-pointer"
+              onClick={() => {
+                setLastInviteUrl(null);
+                setInviteOpen(true);
+              }}
+            >
+              <UserPlus className="size-3.5 stroke-[2.5]" />
+              Invite member
+            </Button>
+          )}
         </div>
       </div>
 
@@ -421,6 +462,182 @@ function TeamPage() {
           })}
         </div>
       )}
+
+      {/* 5. Pending Workspace Invitations (Company Admins) */}
+      {canInvite && (invitesQuery.data ?? []).filter((i) => i.status === "pending").length > 0 && (
+        <div className="rounded-[20px] border border-[#E9E4DC] bg-white p-4 sm:p-5 space-y-3 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-bold text-[#171717]">Pending Invitations</h2>
+              <p className="text-xs text-[#6B7280]">
+                Invited users receive a secure setup link scoped only to this workspace.
+              </p>
+            </div>
+          </div>
+          <div className="divide-y divide-[#F2EFE9]">
+            {(invitesQuery.data ?? [])
+              .filter((i) => i.status === "pending")
+              .map((inv) => (
+                <div key={inv.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-[#171717] truncate">
+                      {inv.name || inv.email}{" "}
+                      <span className="font-normal text-[#6B7280]">({inv.email})</span>
+                    </p>
+                    <p className="text-[11px] text-[#6B7280]">
+                      Role: {ROLE_LABEL[inv.role as Role] || inv.role} · Expires{" "}
+                      {new Date(inv.expires_at).toLocaleDateString()}
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 text-xs text-rose-600 hover:bg-rose-50"
+                    onClick={async () => {
+                      await revokeInvite({ data: { workspaceId: wsId, invitationId: inv.id } });
+                      toast.success("Invitation revoked");
+                      await qc.invalidateQueries({ queryKey: ["workspace-invitations", wsId] });
+                    }}
+                  >
+                    <Trash2 className="size-3.5 mr-1" />
+                    Revoke
+                  </Button>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
+
+      {/* Invite Member Dialog */}
+      <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
+        <DialogContent className="max-w-md rounded-[24px] border-[#EAE4D9] bg-[#FAF8F5]">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-[#171717]">
+              Invite Workspace Member
+            </DialogTitle>
+            <DialogDescription className="text-xs text-[#6B7280]">
+              Send a secure single-use invitation email or copy the onboarding link for{" "}
+              {state?.activeWorkspace?.companyName || "this workspace"}.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form
+            className="space-y-3.5"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setInviting(true);
+              try {
+                const res = await sendInvite({
+                  data: {
+                    workspaceId: wsId,
+                    email: inviteEmail.trim(),
+                    name: inviteName.trim() || inviteEmail.split("@")[0] || "Team Member",
+                    role: inviteRole,
+                    jobTitle: inviteTitle.trim() || undefined,
+                    sendEmail: true,
+                  },
+                });
+                setLastInviteUrl(res?.inviteUrl || null);
+                toast.success(
+                  res?.emailSent
+                    ? `Invitation sent to ${inviteEmail.trim()}`
+                    : "Invitation created — copy the secure link below.",
+                );
+                setInviteEmail("");
+                setInviteName("");
+                setInviteTitle("");
+                await qc.invalidateQueries({ queryKey: ["workspace-invitations", wsId] });
+                await refresh?.();
+              } catch (err) {
+                toast.error((err as Error)?.message || "Failed to send invitation.");
+              } finally {
+                setInviting(false);
+              }
+            }}
+          >
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold">Email Address</Label>
+              <Input
+                type="email"
+                required
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                placeholder="colleague@company.com"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold">Full Name</Label>
+                <Input
+                  required
+                  value={inviteName}
+                  onChange={(e) => setInviteName(e.target.value)}
+                  placeholder="Alex Rivera"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold">Workspace Role</Label>
+                <Select value={inviteRole} onValueChange={(v) => setInviteRole(v as Role)}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="member">Team Member</SelectItem>
+                    <SelectItem value="manager">Manager</SelectItem>
+                    <SelectItem value="admin">Company Admin</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold">Job Title (optional)</Label>
+              <Input
+                value={inviteTitle}
+                onChange={(e) => setInviteTitle(e.target.value)}
+                placeholder="e.g., Product Designer"
+              />
+            </div>
+
+            {lastInviteUrl && (
+              <div className="rounded-xl border border-[#EAE4D9] bg-white p-3 space-y-1.5 text-xs">
+                <p className="font-semibold text-[#171717] flex items-center gap-1.5">
+                  <Mail className="size-3.5 text-[#008080]" />
+                  Secure Invitation Link
+                </p>
+                <div className="flex items-center gap-2">
+                  <Input readOnly value={lastInviteUrl} className="h-8 text-[11px] font-mono" />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 shrink-0"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(lastInviteUrl);
+                      toast.success("Copied invite link");
+                    }}
+                  >
+                    <Copy className="size-3.5" />
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <Button type="button" variant="outline" size="sm" onClick={() => setInviteOpen(false)}>
+                Close
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={inviting}
+                className="rounded-full bg-[#008080] hover:bg-[#007070] text-white px-4"
+              >
+                {inviting ? "Sending…" : "Send Invitation"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -1,9 +1,10 @@
-// Server-side storage, AES-256-GCM encryption, and admin validation for Workspace Settings.
+// Server-side per-workspace settings persistence, AES-256-GCM encryption, and hierarchical entitlement enforcement.
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { join } from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@/integrations/supabase/types";
+import type { Database, Json } from "@/integrations/supabase/types";
+import type { WorkspaceCeiling } from "./saas-types";
 import {
   DEFAULT_WORKSPACE_SETTINGS,
   type AuditLogEntry,
@@ -12,19 +13,21 @@ import {
 
 type Client = SupabaseClient<Database>;
 
-// In-memory runtime cache for rapid access during requests
-let inMemorySettings: WorkspaceSettings | null = null;
-let encryptedSharedKey: string | null = null;
+const workspaceSettingsCache = new Map<string, WorkspaceSettings>();
+const workspaceEncryptedKeyCache = new Map<string, string | null>();
 
 const CACHE_DIR = join(process.cwd(), ".output", "workspace-data");
-const CACHE_FILE = join(CACHE_DIR, "workspace-settings.json");
+
+function cacheFileForWorkspace(workspaceId: string): string {
+  const safeId = workspaceId.replace(/[^a-zA-Z0-9_-]/g, "_");
+  return join(CACHE_DIR, `workspace-settings-${safeId}.json`);
+}
 
 function getEncryptionKey(): Buffer {
-  const envKey = process.env["BEACON_ENCRYPTION_KEY"];
+  const envKey = process.env["BEACON_ENCRYPTION_KEY"] || process.env["WORKSPACE_ENCRYPTION_KEY"];
   if (envKey && /^[a-fA-F0-9]{64}$/.test(envKey)) {
     return Buffer.from(envKey, "hex");
   }
-  // Stable derived fallback key from Supabase credentials or application salt
   const seed =
     process.env["SUPABASE_SERVICE_ROLE_KEY"] ||
     process.env["SUPABASE_URL"] ||
@@ -65,7 +68,115 @@ export function decryptSharedApiKey(encryptedPayload: string): string {
   }
 }
 
-export async function requireAdminRole(client: Client, userId: string) {
+export function mergeWorkspaceSettings(raw: Partial<WorkspaceSettings> | null | undefined): WorkspaceSettings {
+  const s = raw || {};
+  return {
+    ...DEFAULT_WORKSPACE_SETTINGS,
+    ...s,
+    branding: { ...DEFAULT_WORKSPACE_SETTINGS.branding, ...(s.branding || {}) },
+    layout: { ...DEFAULT_WORKSPACE_SETTINGS.layout!, ...(s.layout || {}) },
+    navigation: { ...DEFAULT_WORKSPACE_SETTINGS.navigation, ...(s.navigation || {}) },
+    permissions: { ...DEFAULT_WORKSPACE_SETTINGS.permissions, ...(s.permissions || {}) },
+    dashboard: { ...DEFAULT_WORKSPACE_SETTINGS.dashboard, ...(s.dashboard || {}) },
+    ai: { ...DEFAULT_WORKSPACE_SETTINGS.ai, ...(s.ai || {}) },
+    apiManagement: {
+      ...DEFAULT_WORKSPACE_SETTINGS.apiManagement,
+      ...(s.apiManagement || {}),
+    },
+    features: { ...DEFAULT_WORKSPACE_SETTINGS.features, ...(s.features || {}) },
+    testing: { ...DEFAULT_WORKSPACE_SETTINGS.testing!, ...(s.testing || {}) },
+    rules: { ...DEFAULT_WORKSPACE_SETTINGS.rules, ...(s.rules || {}) },
+    auditLogs: Array.isArray(s.auditLogs) ? s.auditLogs : DEFAULT_WORKSPACE_SETTINGS.auditLogs,
+  };
+}
+
+/**
+ * Clamps company workspace settings against the Super Admin platform ceiling.
+ * Company Admins may restrict further, never exceed platform entitlements or policies.
+ */
+export function clampSettingsToCeiling(
+  settings: WorkspaceSettings,
+  ceiling?: WorkspaceCeiling | null,
+): WorkspaceSettings {
+  if (!ceiling) return settings;
+  const e = ceiling.entitlements;
+  return {
+    ...settings,
+    features: {
+      ...settings.features,
+      projects: settings.features.projects && e.projects,
+      tasks: settings.features.tasks && e.tasks,
+      team: settings.features.team && e.team,
+      salesCrm: settings.features.salesCrm && e.salesCrm,
+      beacon: settings.features.beacon && e.testing,
+      calendar: settings.features.calendar && e.calendar,
+      timeline: settings.features.timeline && e.timeline,
+      reports: settings.features.reports && e.reports,
+      documents: settings.features.documents && e.documents,
+      notes: settings.features.notes && e.notes,
+      notifications: settings.features.notifications && e.notifications,
+      aiAssistant: settings.features.aiAssistant && e.aiAssistant,
+    },
+    testing: {
+      ...settings.testing!,
+      enabled: (settings.testing?.enabled ?? true) && e.testing,
+      allowGithubSync: (settings.testing?.allowGithubSync ?? true) && e.githubIntegration,
+      enableAiReporting: (settings.testing?.enableAiReporting ?? true) && e.aiAssistant,
+    },
+    ai: {
+      ...settings.ai,
+      enabled: settings.ai.enabled && e.aiAssistant,
+      voiceAssistantEnabled: settings.ai.voiceAssistantEnabled && ceiling.aiPolicy.voiceAssistant,
+      callAgentEnabled: settings.ai.callAgentEnabled && ceiling.aiPolicy.callAgent,
+      attachmentProcessingEnabled:
+        settings.ai.attachmentProcessingEnabled && ceiling.aiPolicy.attachments,
+      allowedProviders: (settings.ai.allowedProviders || []).filter((p) =>
+        ceiling.aiPolicy.allowedProviders.includes(p),
+      ),
+      tools: Object.fromEntries(
+        Object.entries(settings.ai.tools || {}).map(([toolId, enabled]) => [
+          toolId,
+          ceiling.aiPolicy.restrictedTools.includes(toolId) ? false : enabled,
+        ]),
+      ),
+    },
+    apiManagement: {
+      ...settings.apiManagement,
+      allowPersonalKeysFor: !ceiling.aiPolicy.allowPersonalApi
+        ? "none"
+        : settings.apiManagement.allowPersonalKeysFor,
+    },
+  };
+}
+
+export async function requireAdminRole(
+  client: Client,
+  userId: string,
+  workspaceId = "ws-default",
+) {
+  // Check multi-tenant membership or Super Admin first
+  const { data: pa } = await client
+    .from("platform_admins")
+    .select("role, status")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (pa?.status === "active" && pa.role === "super_admin") return;
+
+  const { data: wm, error: wmErr } = await client
+    .from("workspace_memberships")
+    .select("role, status")
+    .eq("workspace_id", workspaceId)
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (!wmErr) {
+    if (wm?.status === "active" && wm.role === "admin") return;
+    throw new Error(
+      "Access denied. Only Company Administrators can manage workspace customizations.",
+    );
+  }
+
+  // Fallback for pre-migration database
   const { data, error } = await client
     .from("user_roles")
     .select("role")
@@ -73,7 +184,9 @@ export async function requireAdminRole(client: Client, userId: string) {
     .maybeSingle();
 
   if (error || data?.role !== "admin") {
-    throw new Error("Access denied. Only workspace administrators can manage workspace customizations.");
+    throw new Error(
+      "Access denied. Only workspace administrators can manage workspace customizations.",
+    );
   }
 }
 
@@ -86,83 +199,124 @@ async function ensureFileCacheDir() {
 }
 
 /**
- * Loads stored settings from memory, persistent cache, or database.
+ * Loads stored settings for a specific workspace from Postgres (with graceful fallback for unit tests / offline).
  */
-export async function loadWorkspaceSettingsServer(client?: Client): Promise<{
+export async function loadWorkspaceSettingsServer(
+  client?: Client,
+  workspaceId = "ws-default",
+  ceiling?: WorkspaceCeiling | null,
+): Promise<{
   settings: WorkspaceSettings;
   decryptedKey: string;
 }> {
-  if (inMemorySettings) {
+  if (client) {
+    try {
+      const [{ data: storeRow, error: storeErr }, { data: secretRow }] = await Promise.all([
+        client
+          .from("workspace_settings_store")
+          .select("settings")
+          .eq("workspace_id", workspaceId)
+          .maybeSingle(),
+        client
+          .from("workspace_ai_secrets")
+          .select("encrypted_key, masked_key, provider, default_model")
+          .eq("workspace_id", workspaceId)
+          .maybeSingle(),
+      ]);
+
+      if (!storeErr && storeRow?.settings) {
+        const merged = mergeWorkspaceSettings(storeRow.settings as unknown as Partial<WorkspaceSettings>);
+        const decrypted = secretRow?.encrypted_key ? decryptSharedApiKey(secretRow.encrypted_key) : "";
+        const resolvedMaskedKey = secretRow?.masked_key || merged.apiManagement.sharedKeyMasked;
+        const hydrated: WorkspaceSettings = {
+          ...merged,
+          apiManagement: {
+            ...merged.apiManagement,
+            hasSharedKey: Boolean(secretRow?.encrypted_key) || merged.apiManagement.hasSharedKey,
+            ...(resolvedMaskedKey ? { sharedKeyMasked: resolvedMaskedKey } : {}),
+          },
+        };
+        const clamped = clampSettingsToCeiling(hydrated, ceiling);
+        workspaceSettingsCache.set(workspaceId, clamped);
+        if (secretRow?.encrypted_key) {
+          workspaceEncryptedKeyCache.set(workspaceId, secretRow.encrypted_key);
+        }
+        return { settings: clamped, decryptedKey: decrypted };
+      }
+    } catch {
+      // Fall through cleanly if schema isn't migrated yet
+    }
+  }
+
+  const mem = workspaceSettingsCache.get(workspaceId);
+  if (mem) {
+    const enc = workspaceEncryptedKeyCache.get(workspaceId) || null;
     return {
-      settings: inMemorySettings,
-      decryptedKey: encryptedSharedKey ? decryptSharedApiKey(encryptedSharedKey) : "",
+      settings: clampSettingsToCeiling(mem, ceiling),
+      decryptedKey: enc ? decryptSharedApiKey(enc) : "",
     };
   }
 
-  // Attempt reading from local storage cache
+  // Legacy file cache fallback (isolated per workspaceId)
   try {
-    const file = await fs.readFile(CACHE_FILE, "utf8");
+    const file = await fs.readFile(cacheFileForWorkspace(workspaceId), "utf8");
     const parsed = JSON.parse(file) as {
       settings: WorkspaceSettings;
       encryptedKey?: string;
     };
     if (parsed.settings && parsed.settings.version) {
-      inMemorySettings = {
-        ...DEFAULT_WORKSPACE_SETTINGS,
-        ...parsed.settings,
-        branding: { ...DEFAULT_WORKSPACE_SETTINGS.branding, ...parsed.settings.branding },
-        navigation: { ...DEFAULT_WORKSPACE_SETTINGS.navigation, ...parsed.settings.navigation },
-        permissions: { ...DEFAULT_WORKSPACE_SETTINGS.permissions, ...parsed.settings.permissions },
-        dashboard: { ...DEFAULT_WORKSPACE_SETTINGS.dashboard, ...parsed.settings.dashboard },
-        ai: { ...DEFAULT_WORKSPACE_SETTINGS.ai, ...parsed.settings.ai },
+      const merged = mergeWorkspaceSettings(parsed.settings);
+      const hydrated: WorkspaceSettings = {
+        ...merged,
         apiManagement: {
-          ...DEFAULT_WORKSPACE_SETTINGS.apiManagement,
-          ...parsed.settings.apiManagement,
+          ...merged.apiManagement,
           hasSharedKey: !!parsed.encryptedKey,
         },
-        features: { ...DEFAULT_WORKSPACE_SETTINGS.features, ...parsed.settings.features },
-        rules: { ...DEFAULT_WORKSPACE_SETTINGS.rules, ...parsed.settings.rules },
-        auditLogs: parsed.settings.auditLogs || DEFAULT_WORKSPACE_SETTINGS.auditLogs,
       };
-      encryptedSharedKey = parsed.encryptedKey || null;
+      workspaceSettingsCache.set(workspaceId, hydrated);
+      workspaceEncryptedKeyCache.set(workspaceId, parsed.encryptedKey || null);
       return {
-        settings: inMemorySettings,
-        decryptedKey: encryptedSharedKey ? decryptSharedApiKey(encryptedSharedKey) : "",
+        settings: clampSettingsToCeiling(hydrated, ceiling),
+        decryptedKey: parsed.encryptedKey ? decryptSharedApiKey(parsed.encryptedKey) : "",
       };
     }
   } catch {
-    // If not in cache file, proceed
+    // ignore missing cache file
   }
 
-  // Fallback to default settings
-  inMemorySettings = { ...DEFAULT_WORKSPACE_SETTINGS };
-  return {
-    settings: inMemorySettings,
-    decryptedKey: "",
-  };
+  const def = clampSettingsToCeiling({ ...DEFAULT_WORKSPACE_SETTINGS }, ceiling);
+  workspaceSettingsCache.set(workspaceId, def);
+  return { settings: def, decryptedKey: "" };
 }
 
 /**
- * Persists workspace settings securely with audit log tracking and key encryption.
+ * Persists per-workspace customization settings and AES-256-GCM encrypted company AI key.
  */
 export async function saveWorkspaceSettingsServer(
   settings: WorkspaceSettings,
   newApiKey?: string,
   actor?: { id: string; name: string; email?: string },
   sectionChanged?: AuditLogEntry["section"],
+  client?: Client,
+  workspaceId = "ws-default",
+  ceiling?: WorkspaceCeiling | null,
 ): Promise<WorkspaceSettings> {
-  const current = await loadWorkspaceSettingsServer();
+  const current = await loadWorkspaceSettingsServer(client, workspaceId, ceiling);
 
-  let nextEncryptedKey = encryptedSharedKey;
+  let nextEncryptedKey = workspaceEncryptedKeyCache.get(workspaceId) ?? null;
   if (typeof newApiKey === "string") {
     if (newApiKey.trim()) {
+      if (ceiling && !ceiling.aiPolicy.allowCompanyApi) {
+        throw new Error(
+          "Company API keys are disabled for this workspace by your SaaS plan or platform policy.",
+        );
+      }
       nextEncryptedKey = encryptSharedApiKey(newApiKey.trim());
     } else {
       nextEncryptedKey = null;
     }
   }
 
-  // Build audit log entry if an actor made changes
   const now = new Date().toISOString();
   let updatedAuditLogs = [...(settings.auditLogs || current.settings.auditLogs || [])];
   if (actor) {
@@ -171,48 +325,79 @@ export async function saveWorkspaceSettingsServer(
       timestamp: now,
       actorId: actor.id,
       actorName: actor.name,
-      actorEmail: actor.email,
+      ...(actor.email ? { actorEmail: actor.email } : {}),
       section: sectionChanged || "all",
       description: `Updated workspace ${sectionChanged || "customization"} settings`,
     };
-    updatedAuditLogs = [logEntry, ...updatedAuditLogs].slice(0, 50); // Keep last 50 entries
+    updatedAuditLogs = [logEntry, ...updatedAuditLogs].slice(0, 50);
   }
 
+  const clampedInput = clampSettingsToCeiling(settings, ceiling);
+  const masked = nextEncryptedKey
+    ? `••••••••••••${decryptSharedApiKey(nextEncryptedKey).slice(-4)}`
+    : undefined;
+
+  const resolvedUpdatedBy = actor?.name || settings.updatedBy;
   const updatedSettings: WorkspaceSettings = {
-    ...settings,
+    ...clampedInput,
     version: (settings.version || 1) + 1,
     updatedAt: now,
-    updatedBy: actor?.name || settings.updatedBy,
+    ...(resolvedUpdatedBy ? { updatedBy: resolvedUpdatedBy } : {}),
     apiManagement: {
-      ...settings.apiManagement,
+      ...clampedInput.apiManagement,
       hasSharedKey: !!nextEncryptedKey,
-      sharedKeyMasked: nextEncryptedKey
-        ? `••••••••••••${decryptSharedApiKey(nextEncryptedKey).slice(-4)}`
-        : undefined,
+      ...(masked ? { sharedKeyMasked: masked } : {}),
     },
     auditLogs: updatedAuditLogs,
   };
 
-  inMemorySettings = updatedSettings;
-  encryptedSharedKey = nextEncryptedKey;
+  workspaceSettingsCache.set(workspaceId, updatedSettings);
+  workspaceEncryptedKeyCache.set(workspaceId, nextEncryptedKey);
 
-  // Persist to disk cache
+  // Persist to Postgres workspace_settings_store & workspace_ai_secrets
+  if (client) {
+    try {
+      await client.from("workspace_settings_store").upsert(
+        {
+          workspace_id: workspaceId,
+          settings: updatedSettings as unknown as Json,
+          updated_by: actor?.id || null,
+        },
+        { onConflict: "workspace_id" },
+      );
+
+      if (typeof newApiKey === "string") {
+        if (nextEncryptedKey) {
+          await client.from("workspace_ai_secrets").upsert(
+            {
+              workspace_id: workspaceId,
+              provider: updatedSettings.apiManagement.sharedProvider || "gemini",
+              default_model: updatedSettings.apiManagement.sharedModel || "gemini-2.5-flash",
+              encrypted_key: nextEncryptedKey,
+              masked_key: masked || "",
+              updated_by: actor?.id || null,
+            },
+            { onConflict: "workspace_id" },
+          );
+        } else {
+          await client.from("workspace_ai_secrets").delete().eq("workspace_id", workspaceId);
+        }
+      }
+    } catch (err) {
+      console.warn("[workspace-settings] DB persistence fallback:", (err as Error).message);
+    }
+  }
+
+  // Also cache on disk per workspaceId for non-DB test compatibility
   try {
     await ensureFileCacheDir();
     await fs.writeFile(
-      CACHE_FILE,
-      JSON.stringify(
-        {
-          settings: updatedSettings,
-          encryptedKey: nextEncryptedKey,
-        },
-        null,
-        2,
-      ),
+      cacheFileForWorkspace(workspaceId),
+      JSON.stringify({ settings: updatedSettings, encryptedKey: nextEncryptedKey }, null, 2),
       "utf8",
     );
-  } catch (err) {
-    console.warn("Could not write workspace settings cache file:", err);
+  } catch {
+    // ignore read-only FS
   }
 
   return updatedSettings;

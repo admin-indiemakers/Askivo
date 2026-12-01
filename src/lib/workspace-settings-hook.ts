@@ -1,4 +1,4 @@
-// Client hook for loading, updating, previewing, and applying Workspace Settings.
+// Client hook for loading, updating, previewing, and applying per-workspace Settings.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import {
   DEFAULT_WORKSPACE_SETTINGS,
   applyThemeToDom,
-  type RolePermissionMatrix,
+  type AuditLogEntry,
   type WorkspaceNavigationItem,
   type WorkspaceSettings,
 } from "./workspace-settings";
@@ -17,38 +17,48 @@ import {
   testSharedAiConnectionFn,
 } from "./workspace-settings.functions";
 import type { Role } from "./db-map";
+import { useStore } from "./store";
+import type { ModuleKey } from "./saas-types";
 
-const LOCAL_STORAGE_KEY = "askivo_workspace_settings_v1";
+const LOCAL_STORAGE_PREFIX = "askivo_workspace_settings_v2_";
+
+function storageKey(workspaceId: string): string {
+  return `${LOCAL_STORAGE_PREFIX}${workspaceId}`;
+}
 
 export function useWorkspaceSettings() {
   const qc = useQueryClient();
+  const store = useStore();
+  const wsId = store?.state?.workspaceId || "ws-default";
+  const activeWs = store?.state?.activeWorkspace ?? null;
+  const ceiling = store?.state?.ceiling ?? null;
+
   const fetchSettings = useServerFn(getWorkspaceSettingsFn);
   const saveSettings = useServerFn(saveWorkspaceSettingsFn);
   const resetSettings = useServerFn(resetWorkspaceSettingsFn);
   const testAiConnection = useServerFn(testSharedAiConnectionFn);
 
-  // Read initial from server with fallback to localStorage
   const { data: serverSettings, isLoading } = useQuery({
-    queryKey: ["workspace_settings"],
+    queryKey: ["workspace_settings", wsId],
     queryFn: async () => {
       try {
-        const res = await fetchSettings();
+        const res = await fetchSettings({ data: { workspaceId: wsId } });
         if (res && res.version) {
           if (typeof window !== "undefined") {
             try {
-              localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(res));
+              localStorage.setItem(storageKey(wsId), JSON.stringify(res));
             } catch {
-              // ignore
+              // ignore quota errors
             }
           }
           return res;
         }
       } catch {
-        // Fallback to local storage if offline
+        // Fallback to scoped local storage if offline
       }
       if (typeof window !== "undefined") {
         try {
-          const cached = localStorage.getItem(LOCAL_STORAGE_KEY);
+          const cached = localStorage.getItem(storageKey(wsId));
           if (cached) return JSON.parse(cached) as WorkspaceSettings;
         } catch {
           // ignore
@@ -59,23 +69,69 @@ export function useWorkspaceSettings() {
     staleTime: 30000,
   });
 
-  const baseSettings = serverSettings || DEFAULT_WORKSPACE_SETTINGS;
+  const baseSettings = useMemo(() => {
+    const raw = serverSettings || DEFAULT_WORKSPACE_SETTINGS;
+    // Reflect tenant company name/logo from workspace record when custom branding is still default
+    const useCompanyName =
+      activeWs?.companyName &&
+        (!raw.branding.name || raw.branding.name === DEFAULT_WORKSPACE_SETTINGS.branding.name)
+        ? activeWs.companyName
+        : raw.branding.name;
+    const useLogo = raw.branding.logoUrl || activeWs?.logoUrl || "";
+    const merged: WorkspaceSettings = {
+      ...raw,
+      branding: {
+        ...raw.branding,
+        name: useCompanyName,
+        logoUrl: useLogo,
+      },
+    };
+    if (!ceiling) return merged;
+    const e = ceiling.entitlements;
+    return {
+      ...merged,
+      features: {
+        ...merged.features,
+        projects: merged.features.projects && e.projects,
+        tasks: merged.features.tasks && e.tasks,
+        team: merged.features.team && e.team,
+        salesCrm: merged.features.salesCrm && e.salesCrm,
+        beacon: merged.features.beacon && e.testing,
+        calendar: merged.features.calendar && e.calendar,
+        timeline: merged.features.timeline && e.timeline,
+        reports: merged.features.reports && e.reports,
+        documents: merged.features.documents && e.documents,
+        notes: merged.features.notes && e.notes,
+        notifications: merged.features.notifications && e.notifications,
+        aiAssistant: merged.features.aiAssistant && e.aiAssistant,
+      },
+      testing: {
+        ...merged.testing!,
+        enabled: (merged.testing?.enabled ?? true) && e.testing,
+        allowGithubSync: (merged.testing?.allowGithubSync ?? true) && e.githubIntegration,
+        enableAiReporting: (merged.testing?.enableAiReporting ?? true) && e.aiAssistant,
+      },
+      ai: {
+        ...merged.ai,
+        enabled: merged.ai.enabled && e.aiAssistant,
+        voiceAssistantEnabled: merged.ai.voiceAssistantEnabled && ceiling.aiPolicy.voiceAssistant,
+        callAgentEnabled: merged.ai.callAgentEnabled && ceiling.aiPolicy.callAgent,
+        attachmentProcessingEnabled:
+          merged.ai.attachmentProcessingEnabled && ceiling.aiPolicy.attachments,
+      },
+    };
+  }, [serverSettings, activeWs, ceiling]);
 
-  // Working draft state for the admin Customize Workspace page
   const [draftSettings, setDraftSettings] = useState<WorkspaceSettings>(baseSettings);
   const [newSharedApiKey, setNewSharedApiKey] = useState<string>("");
   const [previewRole, setPreviewRole] = useState<Role | "actual">("actual");
   const [previewMemberId, setPreviewMemberId] = useState<string | "all">("all");
 
-  // Keep draft in sync if serverSettings loaded initially
   useEffect(() => {
-    if (serverSettings) {
-      setDraftSettings(serverSettings);
-      applyThemeToDom(serverSettings.branding);
-    }
-  }, [serverSettings]);
+    setDraftSettings(baseSettings);
+    applyThemeToDom(baseSettings.branding);
+  }, [baseSettings, wsId]);
 
-  // Dirty state detection
   const hasUnsavedChanges = useMemo(() => {
     return (
       JSON.stringify(draftSettings) !== JSON.stringify(baseSettings) ||
@@ -83,7 +139,6 @@ export function useWorkspaceSettings() {
     );
   }, [draftSettings, baseSettings, newSharedApiKey]);
 
-  // Apply draft branding in real-time during customization
   const updateDraft = useCallback((updater: (prev: WorkspaceSettings) => WorkspaceSettings) => {
     setDraftSettings((prev) => {
       const next = updater(prev);
@@ -98,74 +153,94 @@ export function useWorkspaceSettings() {
     applyThemeToDom(baseSettings.branding);
   }, [baseSettings]);
 
-  // Save mutation
   const saveMutation = useMutation({
-    mutationFn: async (sectionChanged?: any) => {
-      const res = await saveSettings({
+    mutationFn: async (sectionChanged?: AuditLogEntry["section"]) => {
+      return await saveSettings({
         data: {
+          workspaceId: wsId,
           settings: draftSettings,
           newApiKey: newSharedApiKey ? newSharedApiKey.trim() : undefined,
           sectionChanged,
         },
       });
-      return res;
     },
     onSuccess: (res) => {
-      qc.setQueryData(["workspace_settings"], res.settings);
-      setDraftSettings(res.settings);
+      const next = res.settings;
+      qc.setQueryData(["workspace_settings", wsId], next);
+      if (typeof window !== "undefined") {
+        try {
+          localStorage.setItem(storageKey(wsId), JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+      }
+      setDraftSettings(next);
       setNewSharedApiKey("");
-      applyThemeToDom(res.settings.branding);
+      applyThemeToDom(next.branding);
       toast.success("Workspace customization saved successfully!");
     },
-    onError: (err: any) => {
+    onError: (err: Error) => {
       toast.error(`Save failed: ${err.message || "Could not save customizations."}`);
     },
   });
 
-  // Reset to system defaults mutation
   const resetToDefaultsMutation = useMutation({
     mutationFn: async () => {
-      const res = await resetSettings();
-      return res;
+      return await resetSettings({ data: { workspaceId: wsId } });
     },
     onSuccess: (res) => {
-      qc.setQueryData(["workspace_settings"], res.settings);
-      setDraftSettings(res.settings);
+      const next = res.settings;
+      qc.setQueryData(["workspace_settings", wsId], next);
+      setDraftSettings(next);
       setNewSharedApiKey("");
-      applyThemeToDom(res.settings.branding);
+      applyThemeToDom(next.branding);
       toast.success("Workspace restored to default configuration.");
     },
-    onError: (err: any) => {
+    onError: (err: Error) => {
       toast.error(`Reset failed: ${err.message || "Could not reset configuration."}`);
     },
   });
 
-  // Calculate filtered navigation items for given role / member
   const getVisibleNavigation = useCallback(
-    (role: Role, memberId?: string, settingsToUse: WorkspaceSettings = baseSettings): WorkspaceNavigationItem[] => {
+    (
+      role: Role,
+      memberId?: string,
+      settingsToUse: WorkspaceSettings = baseSettings,
+    ): WorkspaceNavigationItem[] => {
       const activeRole = previewRole !== "actual" ? previewRole : role;
       const activeMember = previewMemberId !== "all" ? previewMemberId : memberId;
 
       return [...settingsToUse.navigation.items]
         .filter((item) => {
           if (!item.enabled) return false;
-          // Feature master toggle check
-          const featureKey = item.id === "sales" ? "salesCrm" : item.id === "ai" ? "aiAssistant" : item.id;
+          const featureKey =
+            item.id === "sales" ? "salesCrm" : item.id === "ai" ? "aiAssistant" : item.id;
+          const moduleKey: ModuleKey | null =
+            item.id === "beacon" || item.id === "testing"
+              ? "testing"
+              : featureKey in settingsToUse.features
+                ? (featureKey as ModuleKey)
+                : null;
+
+          // 1. Platform Ceiling enforcement (Super Admin plan + workspace overrides)
+          if (ceiling && moduleKey && ceiling.entitlements[moduleKey] === false) {
+            return false;
+          }
+
+          // 2. Company Admin feature toggle check
           if (
             featureKey in settingsToUse.features &&
             !settingsToUse.features[featureKey as keyof typeof settingsToUse.features]
           ) {
             return false;
           }
-          // Role access check
+
           if (item.rolesAllowed && !item.rolesAllowed.includes(activeRole)) {
             return false;
           }
-          // Member hide override
           if (activeMember && item.hiddenMemberIds?.includes(activeMember)) {
             return false;
           }
-          // Per-member permission overrides (pages, features, full AI access)
           const memberOverride = activeMember
             ? settingsToUse.permissions?.memberOverrides?.[activeMember]
             : undefined;
@@ -175,7 +250,6 @@ export function useWorkspaceSettings() {
             if (memberOverride.features?.[featureKey] === false) return false;
             if (memberOverride.pages?.[item.id] === true) return true;
           }
-          // Role permission matrix check
           const roleDefaults = settingsToUse.permissions.roleDefaults[activeRole];
           if (roleDefaults && roleDefaults.pages[item.id] === false) {
             return false;
@@ -185,16 +259,16 @@ export function useWorkspaceSettings() {
         .map((item) =>
           item.id === "beacon"
             ? {
-                ...item,
-                label: item.label === "Beacon" ? "Testing" : item.label,
-                path: item.path === "/beacon" ? "/testing" : item.path,
-                icon: item.icon === "RadioTower" ? "Bug" : item.icon,
-              }
+              ...item,
+              label: item.label === "Beacon" ? "Testing" : item.label,
+              path: item.path === "/beacon" ? "/testing" : item.path,
+              icon: item.icon === "RadioTower" ? "Bug" : item.icon,
+            }
             : item,
         )
         .sort((a, b) => a.order - b.order);
     },
-    [baseSettings, previewRole, previewMemberId],
+    [baseSettings, ceiling, previewRole, previewMemberId],
   );
 
   return {
@@ -210,13 +284,13 @@ export function useWorkspaceSettings() {
     previewMemberId,
     setPreviewMemberId,
     isLoading,
-    save: (section?: any) => saveMutation.mutate(section),
+    save: (section?: AuditLogEntry["section"]) => saveMutation.mutate(section),
     isSaving: saveMutation.isPending,
     resetToDefaults: () => resetToDefaultsMutation.mutate(),
     isResetting: resetToDefaultsMutation.isPending,
     testConnection: async (provider: "gemini" | "openai" | "openrouter", model: string, apiKey?: string) => {
       return await testAiConnection({
-        data: { provider, model, apiKey },
+        data: { workspaceId: wsId, provider, model, apiKey },
       });
     },
     getVisibleNavigation,

@@ -12,6 +12,8 @@ import type { OpResult, OpsContext } from "./workspace-ops";
 
 const rid = (p: string) => `${p}-${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`;
 
+const getWsId = (ctx: OpsContext) => ctx.workspaceId || "ws-default";
+
 async function testingAudit(
   ctx: OpsContext,
   tool: string,
@@ -23,6 +25,7 @@ async function testingAudit(
   const { data, error } = await ctx.sb
     .from("ai_actions")
     .insert({
+      workspace_id: getWsId(ctx),
       user_id: ctx.userId,
       member_id: ctx.meId || null,
       thread_id: ctx.threadId,
@@ -39,11 +42,13 @@ async function testingAudit(
 }
 
 export async function loadTestingSnapshot(ctx: OpsContext) {
-  const { data, error } = await (ctx.sb as any)
+  let q = (ctx.sb as any)
     .from("testing_issues")
     .select("*")
     .order("updated_at", { ascending: false })
     .limit(150);
+  if (ctx.workspaceId) q = q.eq("workspace_id", ctx.workspaceId);
+  const { data, error } = await q;
   if (error) {
     return { available: false as const, issues: [] as TestingIssue[] };
   }
@@ -114,11 +119,11 @@ export async function createTestingIssueOp(
 
   const { error } = await (ctx.sb as any)
     .from("testing_issues")
-    .insert({ id: issue.id, ...testingIssuePatchToRow(issue) });
+    .insert({ id: issue.id, workspace_id: getWsId(ctx), ...testingIssuePatchToRow(issue) });
 
   if (error) {
-    await testingAudit(ctx, "create_testing_issue", "failed", error.message, input, null);
-    return { ok: false, error: error.message };
+    const auditId = await testingAudit(ctx, "create_testing_issue", "failed", error.message, input, null);
+    return { ok: false, auditId, error: String(error.message || "Failed to create testing issue") };
   }
 
   const summary = `Reported ${issue.issueKey} "${issue.title}" (${issue.priority}, ${issue.severity})`;
@@ -128,13 +133,14 @@ export async function createTestingIssueOp(
   });
 
   await ctx.sb.from("activity").insert({
+    workspace_id: getWsId(ctx),
     actor_id: "ai",
     on_behalf_of: ctx.meId,
     text: `${summary} (for ${ctx.meName})`,
     project_id: issue.projectId,
   });
 
-  return { ok: true, actionId, summary, data: { issue } };
+  return { ok: true, auditId: actionId, data: { issue } };
 }
 
 export async function updateTestingIssueOp(
@@ -159,14 +165,16 @@ export async function updateTestingIssueOp(
     next.statusReason = patch.statusReason;
   }
 
-  const { error } = await (ctx.sb as any)
+  let updQ = (ctx.sb as any)
     .from("testing_issues")
     .update(testingIssuePatchToRow(next))
     .eq("id", existing.id);
+  if (ctx.workspaceId) updQ = updQ.eq("workspace_id", ctx.workspaceId);
+  const { error } = await updQ;
 
   if (error) {
-    await testingAudit(ctx, "update_testing_issue", "failed", error.message, patch, null);
-    return { ok: false, error: error.message };
+    const auditId = await testingAudit(ctx, "update_testing_issue", "failed", error.message, patch, null);
+    return { ok: false, auditId, error: String(error.message || "Failed to update testing issue") };
   }
 
   const updated = { ...existing, ...next };
@@ -177,11 +185,12 @@ export async function updateTestingIssueOp(
   });
 
   await ctx.sb.from("activity").insert({
+    workspace_id: getWsId(ctx),
     actor_id: "ai",
     on_behalf_of: ctx.meId,
     text: `${summary} (for ${ctx.meName})`,
     project_id: existing.projectId,
   });
 
-  return { ok: true, actionId, summary, data: { issue: updated } };
+  return { ok: true, auditId: actionId, data: { issue: updated } };
 }

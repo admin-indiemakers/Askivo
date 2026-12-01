@@ -19,7 +19,11 @@ export interface OpsContext {
   meEmail?: string | null;
   role: Role | null;
   threadId: string | null;
+  workspaceId?: string | undefined;
+  workspaceName?: string | undefined;
 }
+
+const getWsId = (ctx: OpsContext) => ctx.workspaceId || "ws-default";
 
 export type OpResult<T> =
   | { ok: true; data: T; auditId: string | null }
@@ -90,19 +94,58 @@ export async function resolveContext(
   sb: SupabaseClient<Database>,
   userId: string,
   threadId: string | null,
+  workspaceId = "ws-default",
 ): Promise<OpsContext> {
-  const [{ data: me }, { data: role }] = await Promise.all([
-    sb.from("members").select("id, name, email").eq("user_id", userId).maybeSingle(),
-    sb.from("user_roles").select("role").eq("user_id", userId).maybeSingle(),
+  const [{ data: me }, { data: wm, error: wmErr }, { data: wsRow }] = await Promise.all([
+    sb
+      .from("members")
+      .select("id, name, email")
+      .eq("workspace_id", workspaceId)
+      .eq("user_id", userId)
+      .maybeSingle(),
+    sb
+      .from("workspace_memberships")
+      .select("role, status")
+      .eq("workspace_id", workspaceId)
+      .eq("user_id", userId)
+      .maybeSingle(),
+    sb.from("workspaces").select("company_name, name").eq("id", workspaceId).maybeSingle(),
   ]);
+
+  let role: Role | null = wm?.status === "active" ? ((wm.role as Role) ?? null) : null;
+  if (wmErr) {
+    // Fallback for pre-migration database
+    const { data: legacyRole } = await sb
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", userId)
+      .maybeSingle();
+    role = (legacyRole?.role as Role) ?? null;
+  } else if (!role) {
+    // Check active Super Admin audited support access session
+    const { data: supp } = await sb
+      .from("support_access_sessions")
+      .select("id")
+      .eq("workspace_id", workspaceId)
+      .eq("super_admin_user_id", userId)
+      .eq("status", "active")
+      .is("revoked_at", null)
+      .gt("expires_at", new Date().toISOString())
+      .limit(1)
+      .maybeSingle();
+    if (supp) role = "admin";
+  }
+
   return {
     sb,
     userId,
     meId: me?.id ?? "",
     meName: me?.name ?? "Unknown user",
     meEmail: me?.email ?? null,
-    role: role?.role ?? null,
+    role,
     threadId,
+    workspaceId,
+    workspaceName: wsRow?.company_name || wsRow?.name || "Askivo Workspace",
   };
 }
 
@@ -117,6 +160,7 @@ async function audit(
   const { data, error } = await ctx.sb
     .from("ai_actions")
     .insert({
+      workspace_id: getWsId(ctx),
       user_id: ctx.userId,
       member_id: ctx.meId || null,
       thread_id: ctx.threadId,
@@ -134,6 +178,7 @@ async function audit(
 
 async function logAi(ctx: OpsContext, text: string, projectId: string | null) {
   const { error } = await ctx.sb.from("activity").insert({
+    workspace_id: getWsId(ctx),
     actor_id: "ai",
     on_behalf_of: ctx.meId,
     text: `${text} (for ${ctx.meName})`,
@@ -150,15 +195,21 @@ async function notify(
   projectId: string | null,
 ) {
   if (!recipientId || recipientId === ctx.meId) return;
-  const { error } = await ctx.sb
-    .from("notifications")
-    .insert({ kind, text, recipient_id: recipientId, project_id: projectId });
+  const { error } = await ctx.sb.from("notifications").insert({
+    workspace_id: getWsId(ctx),
+    kind,
+    text,
+    recipient_id: recipientId,
+    project_id: projectId,
+  });
   if (error) console.error("[nexus-ai] notification write failed", error.message);
 }
 
 async function memberName(ctx: OpsContext, id: string | null) {
   if (!id) return "nobody";
-  const { data } = await ctx.sb.from("members").select("name").eq("id", id).maybeSingle();
+  let q = ctx.sb.from("members").select("name").eq("id", id);
+  if (ctx.workspaceId) q = q.eq("workspace_id", ctx.workspaceId);
+  const { data } = await q.maybeSingle();
   return data?.name ?? id;
 }
 
@@ -183,18 +234,14 @@ export async function createTask(ctx: OpsContext, input: CreateTaskInput): Promi
   if (!ctx.meId) return fail("Your account isn’t linked to a team member yet.");
   if (!canAssignTo(ctx.role, ctx.meId, input.assigneeId))
     return fail("Only admins and project managers can assign tasks to other people.");
-  const { data: project } = await ctx.sb
-    .from("projects")
-    .select("id, name")
-    .eq("id", input.projectId)
-    .maybeSingle();
+  let projQ = ctx.sb.from("projects").select("id, name").eq("id", input.projectId);
+  if (ctx.workspaceId) projQ = projQ.eq("workspace_id", ctx.workspaceId);
+  const { data: project } = await projQ.maybeSingle();
   if (!project) return fail(`Project ${input.projectId} does not exist.`);
   if (input.assigneeId) {
-    const { data: m } = await ctx.sb
-      .from("members")
-      .select("id")
-      .eq("id", input.assigneeId)
-      .maybeSingle();
+    let memQ = ctx.sb.from("members").select("id").eq("id", input.assigneeId);
+    if (ctx.workspaceId) memQ = memQ.eq("workspace_id", ctx.workspaceId);
+    const { data: m } = await memQ.maybeSingle();
     if (!m) return fail(`Team member ${input.assigneeId} does not exist.`);
   }
   const today = iso(new Date());
@@ -203,6 +250,7 @@ export async function createTask(ctx: OpsContext, input: CreateTaskInput): Promi
     .from("tasks")
     .insert({
       id: rid("t"),
+      workspace_id: getWsId(ctx),
       title: input.title.trim(),
       description: input.description ?? "",
       project_id: input.projectId,
@@ -260,7 +308,9 @@ async function applyChange(
   ctx: OpsContext,
   c: TaskChange,
 ): Promise<{ ok: true; task: Task; summary: string } | { ok: false; error: string }> {
-  const { data: row } = await ctx.sb.from("tasks").select("*").eq("id", c.taskId).maybeSingle();
+  let taskQ = ctx.sb.from("tasks").select("*").eq("id", c.taskId);
+  if (ctx.workspaceId) taskQ = taskQ.eq("workspace_id", ctx.workspaceId);
+  const { data: row } = await taskQ.maybeSingle();
   if (!row) return { ok: false, error: `Task ${c.taskId} does not exist.` };
   const before = toTask(row);
   if (!canEditTask(ctx.role, ctx.meId, before))
@@ -363,11 +413,15 @@ export async function updateProjectOp(ctx: OpsContext, c: ProjectChange): Promis
   }
 
   let prjRow: Database["public"]["Tables"]["projects"]["Row"] | null = null;
-  const { data: byId } = await ctx.sb.from("projects").select("*").eq("id", c.projectId).maybeSingle();
+  let byIdQ = ctx.sb.from("projects").select("*").eq("id", c.projectId);
+  if (ctx.workspaceId) byIdQ = byIdQ.eq("workspace_id", ctx.workspaceId);
+  const { data: byId } = await byIdQ.maybeSingle();
   if (byId) {
     prjRow = byId;
   } else {
-    const { data: allPrjs } = await ctx.sb.from("projects").select("*");
+    let allPrjQ = ctx.sb.from("projects").select("*");
+    if (ctx.workspaceId) allPrjQ = allPrjQ.eq("workspace_id", ctx.workspaceId);
+    const { data: allPrjs } = await allPrjQ;
     const target = c.projectId.toLowerCase().trim();
     const cleanTarget = target.replace(/[^a-z0-9]/g, "");
     prjRow =
@@ -463,13 +517,15 @@ export async function updateProjectOp(ctx: OpsContext, c: ProjectChange): Promis
 
 /** Bulk changes are only recorded as a pending proposal; the user must confirm them. */
 export async function proposeChanges(ctx: OpsContext, summary: string, changes: TaskChange[]) {
-  const { data: rows } = await ctx.sb
+  let tasksQ = ctx.sb
     .from("tasks")
     .select("id, title")
     .in(
       "id",
       changes.map((c) => c.taskId),
     );
+  if (ctx.workspaceId) tasksQ = tasksQ.eq("workspace_id", ctx.workspaceId);
+  const { data: rows } = await tasksQ;
   const known = new Map((rows ?? []).map((r) => [r.id, r.title]));
   const missing = changes.filter((c) => !known.has(c.taskId)).map((c) => c.taskId);
   if (missing.length)
@@ -568,6 +624,7 @@ export async function applyPlanProposal(ctx: OpsContext, id: string, plan: PlanI
   );
   const { error: pe } = await ctx.sb.from("projects").insert({
     id: projectId,
+    workspace_id: getWsId(ctx),
     name: plan.name.trim() || "New project",
     description: plan.description,
     owner_id: ctx.meId,
@@ -594,6 +651,7 @@ export async function applyPlanProposal(ctx: OpsContext, id: string, plan: PlanI
       const start = addDays(now, Math.max(0, t.startWeek - 1) * 7);
       return {
         id: rid("t"),
+        workspace_id: getWsId(ctx),
         title: t.title.trim(),
         description: `Suggested role: ${t.role}. Estimated ${t.days} days.`,
         project_id: projectId,
@@ -689,14 +747,34 @@ export async function deleteMember(
     return fail("You cannot remove yourself from the workspace.");
   }
 
-  const { data: member, error: mErr } = await ctx.sb
-    .from("members")
-    .select("*")
-    .eq("id", input.memberId)
-    .maybeSingle();
+  let memberQ = ctx.sb.from("members").select("*").eq("id", input.memberId);
+  if (ctx.workspaceId) memberQ = memberQ.eq("workspace_id", ctx.workspaceId);
+  const { data: member, error: mErr } = await memberQ.maybeSingle();
 
   if (mErr || !member) {
     return fail(`Team member ${input.memberId} does not exist.`);
+  }
+
+  // Prevent accidentally removing the last active admin of the workspace
+  if (member.user_id) {
+    const { data: targetMembership } = await ctx.sb
+      .from("workspace_memberships")
+      .select("role")
+      .eq("workspace_id", getWsId(ctx))
+      .eq("user_id", member.user_id)
+      .maybeSingle();
+    if (targetMembership?.role === "admin") {
+      const { count } = await ctx.sb
+        .from("workspace_memberships")
+        .select("id", { count: "exact", head: true })
+        .eq("workspace_id", getWsId(ctx))
+        .eq("role", "admin")
+        .eq("status", "active")
+        .neq("user_id", member.user_id);
+      if (!count || count < 1) {
+        return fail("Cannot remove the last active Company Administrator of this workspace.");
+      }
+    }
   }
 
   let targetMemberName: string | null = null;
@@ -766,21 +844,26 @@ export async function deleteMember(
     }
   }
 
-  // 5. Delete member record
-  const { error: delErr } = await ctx.sb
-    .from("members")
-    .delete()
-    .eq("id", input.memberId);
+  // 5. Delete member record scoped to workspace
+  let delMemQ = ctx.sb.from("members").delete().eq("id", input.memberId);
+  if (ctx.workspaceId) delMemQ = delMemQ.eq("workspace_id", ctx.workspaceId);
+  const { error: delErr } = await delMemQ;
 
   if (delErr) {
     return fail(`Failed to delete member: ${delErr.message}`);
   }
 
-  // If member has user_id, remove user_roles record
+  // If member has user_id, remove workspace-scoped membership & user_roles ONLY for this workspace
   if (member.user_id) {
+    await ctx.sb
+      .from("workspace_memberships")
+      .delete()
+      .eq("workspace_id", getWsId(ctx))
+      .eq("user_id", member.user_id);
     await ctx.sb
       .from("user_roles")
       .delete()
+      .eq("workspace_id", getWsId(ctx))
       .eq("user_id", member.user_id);
   }
 
@@ -883,6 +966,7 @@ export async function applyMeetingProposal(ctx: OpsContext, id: string) {
 
   const { error: insErr } = await ctx.sb.from("calendar_events").insert({
     id: eventId,
+    workspace_id: getWsId(ctx),
     title: meeting.title,
     description: meeting.description ?? "",
     start_time: meeting.startTime,
@@ -996,6 +1080,7 @@ export async function scheduleMeetingOp(
   const meetingUrl = raw.meetingUrl?.trim() || generateInstantMeetingUrl(raw.title);
   const row = {
     id: eventId,
+    workspace_id: getWsId(ctx),
     title: raw.title.trim() || "Team Meeting",
     description: raw.description ?? "",
     start_time: raw.startTime,
@@ -1083,6 +1168,7 @@ export async function listCalendarEventsOp(
   filter: { date?: string | null | undefined; projectId?: string | null | undefined },
 ) {
   let q = ctx.sb.from("calendar_events").select("*").order("start_time", { ascending: true });
+  if (ctx.workspaceId) q = q.eq("workspace_id", ctx.workspaceId);
   if (filter.date) q = q.eq("date", filter.date);
   if (filter.projectId) q = q.eq("project_id", filter.projectId);
 
@@ -1124,52 +1210,98 @@ export async function addTeamMember(
     return { ok: false, error: `Invalid email address: '${email}'.`, auditId: null };
   }
 
-  // Check if member with this email already exists
-  const { data: existing } = await ctx.sb
-    .from("members")
-    .select("id, name, email")
-    .ilike("email", email)
-    .maybeSingle();
+  // Check if member with this email already exists in THIS workspace
+  let existQ = ctx.sb.from("members").select("id, name, email").ilike("email", email);
+  if (ctx.workspaceId) existQ = existQ.eq("workspace_id", ctx.workspaceId);
+  const { data: existing } = await existQ.maybeSingle();
 
   if (existing) {
     return {
       ok: false,
-      error: `A team member with email '${email}' already exists in the directory (${existing.name}).`,
+      error: `A team member with email '${email}' already exists in this workspace (${existing.name}).`,
       auditId: null,
     };
   }
 
-  const id = `u-${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`;
-  const initials =
-    name
-      .split(/\s+/)
-      .map((w) => w[0])
-      .join("")
-      .slice(0, 2)
-      .toUpperCase() || "TM";
-  const colors = ["chart-1", "chart-2", "chart-3", "chart-4", "chart-5", "primary"];
-  const color = colors[Math.floor(Math.random() * colors.length)]!;
+  const wsId = getWsId(ctx);
+  // Also attempt secure tokenized invitation via workspace_invitations when multi-tenant schema exists
+  const baseUrl = (input.appUrl || "https://askivo.in").replace(/\/$/, "");
+  let inviteUrl = `${baseUrl}/auth?mode=up&email=${encodeURIComponent(email)}&name=${encodeURIComponent(name)}`;
+  if (ctx.workspaceId) {
+    try {
+      const { createWorkspaceInvitationServer } = await import("@/lib/saas.server");
+      const res = await createWorkspaceInvitationServer(ctx.sb, ctx.userId, baseUrl, {
+        workspaceId: ctx.workspaceId,
+        email,
+        name,
+        role: appRole,
+        jobTitle: role,
+        sendEmail: true,
+      });
+      inviteUrl = res.inviteUrl;
+    } catch {
+      // Fallback to direct members row + email below if pre-migration or quota/limit applies
+    }
+  }
 
-  const { data: member, error } = await ctx.sb
+  // Ensure directory record exists in members if not already created by invitation
+  let memRow: Database["public"]["Tables"]["members"]["Row"] | null = null;
+  const { data: checkAfter } = await ctx.sb
     .from("members")
-    .insert({
-      id,
+    .select("*")
+    .eq("workspace_id", wsId)
+    .ilike("email", email)
+    .maybeSingle();
+
+  if (checkAfter) {
+    memRow = checkAfter;
+  } else {
+    const id = `u-${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`;
+    const initials =
+      name
+        .split(/\s+/)
+        .map((w) => w[0])
+        .join("")
+        .slice(0, 2)
+        .toUpperCase() || "TM";
+    const colors = ["chart-1", "chart-2", "chart-3", "chart-4", "chart-5", "primary"];
+    const color = colors[Math.floor(Math.random() * colors.length)]!;
+
+    const { data: member, error } = await ctx.sb
+      .from("members")
+      .insert({
+        id,
+        workspace_id: wsId,
+        name,
+        email,
+        role,
+        initials,
+        color,
+        availability: "available",
+      })
+      .select()
+      .single();
+
+    if (error || !member) {
+      return {
+        ok: false,
+        error: error?.message || "Failed to add member to database.",
+        auditId: null,
+      };
+    }
+    memRow = member;
+
+    void sendMemberInviteEmail({
       name,
       email,
       role,
-      initials,
-      color,
-      availability: "available",
-    })
-    .select()
-    .single();
-
-  if (error || !member) {
-    return {
-      ok: false,
-      error: error?.message || "Failed to add member to database.",
-      auditId: null,
-    };
+      appRole: ROLE_LABEL[appRole],
+      inviterName: ctx.meName || "Workspace Admin",
+      inviteUrl,
+      companyName: ctx.workspaceName,
+    }).catch((err) => {
+      console.error("[nexus-email] Failed to send member invite email:", err);
+    });
   }
 
   // Audit action
@@ -1179,7 +1311,7 @@ export async function addTeamMember(
     "executed",
     `Added team member ${name} (${role}, ${email})`,
     { name, email, role, appRole },
-    { id, name, email, role, appRole },
+    { id: memRow.id, name, email, role, appRole },
   );
 
   await logAi(
@@ -1188,24 +1320,9 @@ export async function addTeamMember(
     null,
   );
 
-  // Send invitation email in the background
-  const baseUrl = input.appUrl || "http://localhost:3000";
-  const inviteUrl = `${baseUrl}/auth?mode=up&email=${encodeURIComponent(email)}&name=${encodeURIComponent(name)}`;
-
-  void sendMemberInviteEmail({
-    name,
-    email,
-    role,
-    appRole: ROLE_LABEL[appRole],
-    inviterName: ctx.meName || "Workspace Admin",
-    inviteUrl,
-  }).catch((err) => {
-    console.error("[nexus-email] Failed to send member invite email:", err);
-  });
-
   return {
     ok: true,
-    data: toMember(member),
+    data: toMember(memRow),
     auditId,
   };
 }
@@ -1495,8 +1612,10 @@ export async function removeHardcodedWorkspaceData(
     "bijokbinoy2005@gmail.com",
   ];
 
-  // 1. Identify marked/hardcoded projects in DB
-  const { data: allProjects } = await ctx.sb.from("projects").select("id, name, description");
+  // 1. Identify marked/hardcoded projects in DB (scoped to workspace when workspaceId is provided)
+  let allProjQ = ctx.sb.from("projects").select("id, name, description");
+  if (ctx.workspaceId) allProjQ = (allProjQ as any).eq("workspace_id", ctx.workspaceId);
+  const { data: allProjects } = await allProjQ;
   const projectsToDelete = (allProjects || []).filter((p) => {
     const idMatch = HARDCODED_PROJECT_IDS.includes(p.id);
     const nameLower = p.name.trim().toLowerCase();
@@ -1516,7 +1635,9 @@ export async function removeHardcodedWorkspaceData(
     .map((p) => p.name);
 
   // 2. Identify hardcoded members in DB (NEVER delete admin or real candidate emails)
-  const { data: allMembers } = await ctx.sb.from("members").select("id, name, email, user_id");
+  let allMemQ = ctx.sb.from("members").select("id, name, email, user_id");
+  if (ctx.workspaceId) allMemQ = (allMemQ as any).eq("workspace_id", ctx.workspaceId);
+  const { data: allMembers } = await allMemQ;
   const membersToDelete = (allMembers || []).filter((m) => {
     if (ctx.userId && m.user_id === ctx.userId) return false;
     if (ctx.meId && m.id === ctx.meId) return false;
@@ -1696,7 +1817,9 @@ export async function applyWorkspaceOnboarding(
   const colors = ["chart-1", "chart-2", "chart-3", "chart-4", "chart-5", "primary"];
 
   // 1. Members
-  const { data: existingMembers } = await ctx.sb.from("members").select("id, name, email, user_id");
+  let exMemQ = ctx.sb.from("members").select("id, name, email, user_id");
+  if (ctx.workspaceId) exMemQ = exMemQ.eq("workspace_id", ctx.workspaceId);
+  const { data: existingMembers } = await exMemQ;
   const emailToMemberId = new Map<string, string>();
   for (const m of existingMembers ?? []) {
     if (m.email) emailToMemberId.set(m.email.toLowerCase(), m.id);
@@ -1722,6 +1845,7 @@ export async function applyWorkspaceOnboarding(
       emailToMemberId.set(emailClean, mid);
       newMembersToInsert.push({
         id: mid,
+        workspace_id: getWsId(ctx),
         name: m.name.trim(),
         email: emailClean,
         role: m.role?.trim() || "Team Member",
@@ -1752,7 +1876,9 @@ export async function applyWorkspaceOnboarding(
 
   // 2. Projects
   const normKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
-  const { data: existingProjects } = await ctx.sb.from("projects").select("id, name");
+  let exPrjQ = ctx.sb.from("projects").select("id, name");
+  if (ctx.workspaceId) exPrjQ = exPrjQ.eq("workspace_id", ctx.workspaceId);
+  const { data: existingProjects } = await exPrjQ;
   const projectNameId = new Map<string, string>();
   for (const prj of existingProjects ?? []) {
     projectNameId.set(normKey(prj.name), prj.id);
@@ -1782,6 +1908,7 @@ export async function applyWorkspaceOnboarding(
 
     newProjectsToInsert.push({
       id: pid,
+      workspace_id: getWsId(ctx),
       name: nameClean,
       description: prj.description || "",
       owner_id: ctx.meId || null,
@@ -1832,6 +1959,7 @@ export async function applyWorkspaceOnboarding(
 
     newTasksToInsert.push({
       id: tid,
+      workspace_id: getWsId(ctx),
       title: titleClean,
       description: t.description || "",
       status: taskStatus,

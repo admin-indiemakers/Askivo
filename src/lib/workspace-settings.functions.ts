@@ -1,22 +1,37 @@
-// TanStack Start server functions for Workspace Settings and API administration.
+// TanStack Start server functions for per-workspace Settings and API administration.
 import { createServerFn } from "@tanstack/react-start";
-import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
   DEFAULT_WORKSPACE_SETTINGS,
+  type AuditLogEntry,
   type WorkspaceSettings,
 } from "./workspace-settings";
-import {
-  loadWorkspaceSettingsServer,
-  requireAdminRole,
-  saveWorkspaceSettingsServer,
-} from "./workspace-settings.server";
 
 export const getWorkspaceSettingsFn = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
-    // Both members and admins can read resolved workspace settings (e.g. for branding & navigation)
-    const { settings } = await loadWorkspaceSettingsServer(context.supabase);
+  .validator((input: unknown) => (input || {}) as { workspaceId?: string })
+  .handler(async ({ context, data }) => {
+    const { loadWorkspaceSettingsServer } = await import("./workspace-settings.server");
+    const { resolveWorkspaceAuthorization, isMissingMultiTenantSchema } = await import(
+      "./saas.server"
+    );
+
+    const workspaceId = data?.workspaceId || "ws-default";
+    let ceiling = null;
+    try {
+      const authz = await resolveWorkspaceAuthorization(
+        context.supabase,
+        context.userId,
+        workspaceId,
+      );
+      ceiling = authz.ceiling;
+    } catch (err) {
+      if (!isMissingMultiTenantSchema(err as { message?: string })) {
+        // Fallback when pre-migration schema is used
+      }
+    }
+
+    const { settings } = await loadWorkspaceSettingsServer(context.supabase, workspaceId, ceiling);
     return settings;
   });
 
@@ -25,35 +40,68 @@ export const saveWorkspaceSettingsFn = createServerFn({ method: "POST" })
   .validator(
     (input: unknown) =>
       input as {
+        workspaceId?: string;
         settings: WorkspaceSettings;
         newApiKey?: string;
-        sectionChanged?: any;
+        sectionChanged?: AuditLogEntry["section"];
       },
   )
   .handler(async ({ context, data }) => {
-    await requireAdminRole(context.supabase, context.userId);
+    const {
+      requireAdminRole,
+      saveWorkspaceSettingsServer,
+    } = await import("./workspace-settings.server");
+    const { resolveWorkspaceAuthorization, writePlatformAuditLog } = await import("./saas.server");
 
-    // Fetch user profile name for audit log
+    const workspaceId = data.workspaceId || "ws-default";
+    await requireAdminRole(context.supabase, context.userId, workspaceId);
+
+    let ceiling = null;
+    try {
+      const authz = await resolveWorkspaceAuthorization(
+        context.supabase,
+        context.userId,
+        workspaceId,
+      );
+      ceiling = authz.ceiling;
+    } catch {
+      // Pre-migration fallback
+    }
+
     const { data: member } = await context.supabase
       .from("members")
-      .select("name, email")
+      .select("id, name, email")
+      .eq("workspace_id", workspaceId)
       .eq("user_id", context.userId)
       .maybeSingle();
 
     const actor = {
-      id: context.userId,
-      name: member?.name || "Workspace Admin",
-      email: member?.email || undefined,
+      id: member?.id || context.userId,
+      name: member?.name || "Company Admin",
+      ...(member?.email ? { email: member.email } : {}),
     };
 
-    const saved = await saveWorkspaceSettingsServer(
+    const updated = await saveWorkspaceSettingsServer(
       data.settings,
       data.newApiKey,
       actor,
       data.sectionChanged,
+      context.supabase,
+      workspaceId,
+      ceiling,
     );
 
-    return { ok: true, settings: saved };
+    await writePlatformAuditLog(context.supabase, {
+      actorUserId: context.userId,
+      actorEmail: member?.email || "",
+      actorRole: "admin",
+      workspaceId,
+      category: "workspace",
+      action: `Customized workspace (${data.sectionChanged || "all"})`,
+      details: { section: data.sectionChanged || "all", keyUpdated: typeof data.newApiKey === "string" },
+    });
+
+    return { ok: true, settings: updated };
   });
 
 export const testSharedAiConnectionFn = createServerFn({ method: "POST" })
@@ -61,82 +109,97 @@ export const testSharedAiConnectionFn = createServerFn({ method: "POST" })
   .validator(
     (input: unknown) =>
       input as {
+        workspaceId?: string;
         provider: "gemini" | "openai" | "openrouter";
         model: string;
         apiKey?: string;
       },
   )
   .handler(async ({ context, data }) => {
-    await requireAdminRole(context.supabase, context.userId);
+    const {
+      loadWorkspaceSettingsServer,
+      requireAdminRole,
+    } = await import("./workspace-settings.server");
 
-    const { decryptedKey } = await loadWorkspaceSettingsServer(context.supabase);
-    const keyToUse = data.apiKey?.trim() || decryptedKey;
+    const workspaceId = data.workspaceId || "ws-default";
+    await requireAdminRole(context.supabase, context.userId, workspaceId);
 
-    if (!keyToUse) {
-      throw new Error("No API key provided or currently saved to test.");
+    let apiKeyToTest = data.apiKey?.trim();
+    if (!apiKeyToTest) {
+      const current = await loadWorkspaceSettingsServer(context.supabase, workspaceId);
+      apiKeyToTest = current.decryptedKey;
     }
 
-    const start = Date.now();
+    if (!apiKeyToTest) {
+      return { ok: false, error: "No API key provided or saved for this workspace." };
+    }
 
     try {
-      if (data.provider === "gemini") {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${keyToUse}`;
-        const res = await fetch(url, { method: "GET", headers: { "Content-Type": "application/json" } });
-        if (!res.ok) {
-          const err = await res.text();
-          throw new Error(`Gemini connection rejected (${res.status}): ${err.slice(0, 200)}`);
-        }
-      } else if (data.provider === "openai") {
-        const url = "https://api.openai.com/v1/models";
-        const res = await fetch(url, {
-          method: "GET",
-          headers: { Authorization: `Bearer ${keyToUse}` },
-        });
-        if (!res.ok) {
-          const err = await res.text();
-          throw new Error(`OpenAI connection rejected (${res.status}): ${err.slice(0, 200)}`);
-        }
-      } else if (data.provider === "openrouter") {
-        const url = "https://openrouter.ai/api/v1/auth/key";
-        const res = await fetch(url, {
-          method: "GET",
-          headers: { Authorization: `Bearer ${keyToUse}` },
-        });
-        if (!res.ok) {
-          const err = await res.text();
-          throw new Error(`OpenRouter connection rejected (${res.status}): ${err.slice(0, 200)}`);
-        }
+      const url =
+        data.provider === "openrouter"
+          ? "https://openrouter.ai/api/v1/chat/completions"
+          : data.provider === "gemini"
+            ? "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+            : "https://api.openai.com/v1/chat/completions";
+
+      const res = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKeyToTest}`,
+        },
+        body: JSON.stringify({
+          model:
+            data.model ||
+            (data.provider === "gemini"
+              ? "gemini-2.5-flash"
+              : data.provider === "openrouter"
+                ? "openrouter/free"
+                : "gpt-4o-mini"),
+          messages: [{ role: "user", content: "Ping" }],
+          max_tokens: 5,
+        }),
+      });
+
+      if (!res.ok) {
+        const text = await res.text();
+        return { ok: false, error: text.slice(0, 200) || `HTTP ${res.status}` };
       }
-      const latencyMs = Date.now() - start;
-      return { ok: true, latencyMs, message: `Successfully connected to ${data.provider} (${latencyMs}ms)` };
-    } catch (e) {
-      throw new Error((e as Error).message || "Connection test failed.");
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: (err as Error).message };
     }
   });
 
 export const resetWorkspaceSettingsFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
-    await requireAdminRole(context.supabase, context.userId);
+  .validator((input: unknown) => (input || {}) as { workspaceId?: string })
+  .handler(async ({ context, data }) => {
+    const {
+      requireAdminRole,
+      saveWorkspaceSettingsServer,
+    } = await import("./workspace-settings.server");
+    const workspaceId = data?.workspaceId || "ws-default";
+    await requireAdminRole(context.supabase, context.userId, workspaceId);
 
     const { data: member } = await context.supabase
       .from("members")
-      .select("name, email")
+      .select("id, name, email")
+      .eq("workspace_id", workspaceId)
       .eq("user_id", context.userId)
       .maybeSingle();
 
-    const actor = {
-      id: context.userId,
-      name: member?.name || "Workspace Admin",
-      email: member?.email || undefined,
-    };
-
-    const saved = await saveWorkspaceSettingsServer(
+    const settings = await saveWorkspaceSettingsServer(
       DEFAULT_WORKSPACE_SETTINGS,
       "",
-      actor,
+      {
+        id: member?.id || context.userId,
+        name: member?.name || "Company Admin",
+        ...(member?.email ? { email: member.email } : {}),
+      },
       "all",
+      context.supabase,
+      workspaceId,
     );
-
-    return { ok: true, settings: saved };
+    return { ok: true, settings };
   });

@@ -315,57 +315,75 @@ export interface SendMemberInviteInput {
   appRole?: string | null | undefined;
   inviterName: string;
   inviteUrl: string;
+  companyName?: string | undefined;
+  workspaceName?: string | undefined;
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function buildMemberInviteHtml(input: SendMemberInviteInput): string {
+  const workspaceLabel = input.companyName || input.workspaceName || "Askivo Workspace";
+  const safeName = escapeHtml(input.name || "there");
+  const safeInviter = escapeHtml(input.inviterName);
+  const safeWs = escapeHtml(workspaceLabel);
+  const safeRole = escapeHtml(input.role);
+  const safeAppRole = input.appRole ? ` · ${escapeHtml(input.appRole)}` : "";
+  const safeUrl = escapeHtml(input.inviteUrl);
   return `
 <!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8">
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; margin: 0; padding: 0; background-color: #f9fafb; color: #111827; }
-    .container { max-width: 580px; margin: 36px auto; background: #ffffff; border-radius: 16px; border: 1px solid #e5e7eb; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05); }
-    .header { background: #111827; padding: 32px 24px; text-align: center; }
-    .header h1 { margin: 0; color: #ffffff; font-size: 20px; font-weight: 700; letter-spacing: -0.025em; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; margin: 0; padding: 0; background-color: #FAF6EE; color: #171717; }
+    .container { max-width: 580px; margin: 36px auto; background: #ffffff; border-radius: 20px; border: 1px solid #E9E4DC; overflow: hidden; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05); }
+    .header { background: #171717; padding: 28px 24px; text-align: center; }
+    .header h1 { margin: 0; color: #ffffff; font-size: 18px; font-weight: 700; letter-spacing: 0.02em; }
     .content { padding: 32px 28px; }
-    .title { font-size: 22px; font-weight: 700; color: #111827; margin: 0 0 12px 0; }
-    .body-text { font-size: 15px; color: #4b5563; line-height: 1.6; margin: 0 0 24px 0; }
-    .role-card { background: #f3f4f6; border-radius: 12px; padding: 16px 20px; margin-bottom: 28px; }
-    .role-label { font-size: 11px; font-weight: 600; text-transform: uppercase; color: #6b7280; letter-spacing: 0.05em; margin-bottom: 4px; }
-    .role-value { font-size: 16px; font-weight: 600; color: #111827; }
+    .title { font-size: 22px; font-weight: 700; color: #171717; margin: 0 0 12px 0; }
+    .body-text { font-size: 15px; color: #57534E; line-height: 1.6; margin: 0 0 24px 0; }
+    .role-card { background: #FAF6EE; border: 1px solid #E9E4DC; border-radius: 14px; padding: 16px 20px; margin-bottom: 28px; }
+    .role-label { font-size: 11px; font-weight: 600; text-transform: uppercase; color: #6B7280; letter-spacing: 0.05em; margin-bottom: 4px; }
+    .role-value { font-size: 16px; font-weight: 600; color: #171717; }
     .btn-container { text-align: center; margin: 32px 0 24px 0; }
-    .btn { display: inline-block; background: #111827; color: #ffffff !important; text-decoration: none; font-size: 15px; font-weight: 600; padding: 14px 32px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
-    .footer { border-top: 1px solid #f3f4f6; padding: 20px 28px; text-align: center; font-size: 12px; color: #9ca3af; }
+    .btn { display: inline-block; background: #008080; color: #ffffff !important; text-decoration: none; font-size: 15px; font-weight: 600; padding: 14px 32px; border-radius: 9999px; box-shadow: 0 2px 6px rgba(0,128,128,0.22); }
+    .footer { border-top: 1px solid #E9E4DC; padding: 20px 28px; text-align: center; font-size: 12px; color: #9ca3af; }
   </style>
 </head>
 <body>
   <div class="container">
     <div class="header">
-      <h1>ASKIVO WORKSPACE</h1>
+      <h1>${safeWs.toUpperCase()} · ASKIVO</h1>
     </div>
     <div class="content">
-      <h2 class="title">Welcome to the team, ${input.name}!</h2>
+      <h2 class="title">You're invited, ${safeName}!</h2>
       <p class="body-text">
-        <strong>${input.inviterName}</strong> has invited you to join the team in the <strong>Askivo Workspace</strong>.
+        <strong>${safeInviter}</strong> has invited you to join <strong>${safeWs}</strong> on Askivo.
       </p>
       <div class="role-card">
-        <div class="role-label">Your Role</div>
-        <div class="role-value">${input.role}${input.appRole ? ` · ${input.appRole}` : ""}</div>
+        <div class="role-label">Assigned Workspace Role</div>
+        <div class="role-value">${safeRole}${safeAppRole}</div>
       </div>
       <p class="body-text">
-        Click the button below to accept your invitation, create your password, and access your projects, tasks, and meetings.
+        Click the button below to securely verify your invitation, complete your account setup, and enter your company workspace.
       </p>
       <div class="btn-container">
-        <a href="${input.inviteUrl}" class="btn">Accept Invitation & Set Password</a>
+        <a href="${safeUrl}" class="btn">Accept Invitation & Set Up Account</a>
       </div>
-      <p style="font-size: 13px; color: #6b7280; text-align: center; margin-top: 24px;">
+      <p style="font-size: 13px; color: #6B7280; text-align: center; margin-top: 24px;">
         Or copy and paste this link into your browser:<br>
-        <a href="${input.inviteUrl}" style="color: #2563eb; word-break: break-all;">${input.inviteUrl}</a>
+        <a href="${safeUrl}" style="color: #008080; word-break: break-all;">${safeUrl}</a>
       </p>
     </div>
     <div class="footer">
-      Sent by Askivo Workspace
+      Sent by Askivo Platform on behalf of ${safeWs}
     </div>
   </div>
 </body>
@@ -385,7 +403,8 @@ export async function sendMemberInviteEmail(
     return { ok: false, sentCount: 0, skippedCount: 1, error: "Invalid email" };
   }
 
-  const subject = `You're invited to join Askivo Workspace by ${input.inviterName}`;
+  const wsLabel = input.companyName || input.workspaceName || "Askivo Workspace";
+  const subject = `You're invited to join ${wsLabel} on Askivo`;
   const html = buildMemberInviteHtml(input);
 
   // 1. Try Gmail SMTP (Nodemailer)

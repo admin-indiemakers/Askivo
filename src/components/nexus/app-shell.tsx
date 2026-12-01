@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
 import { formatDistanceToNow } from "date-fns";
 import {
+  AlertTriangle,
   AudioLines,
   Bell,
   Bot,
@@ -10,12 +12,15 @@ import {
   Bug,
   Building2,
   Calendar,
+  Check,
   ChevronsUpDown,
   FileText,
   FolderKanban,
   GanttChart,
   LayoutGrid,
+  LifeBuoy,
   ListChecks,
+  Lock,
   Maximize2,
   Menu,
   MessageSquare,
@@ -27,6 +32,8 @@ import {
   Plus,
   Search,
   Settings,
+  ShieldAlert,
+  ShieldCheck,
   Star,
   StickyNote,
   Clock,
@@ -39,10 +46,17 @@ import {
   Sliders,
   Sparkles,
   Wand2,
+  Wrench,
   Zap,
 } from "lucide-react";
 import askivoMark from "@/assets/askivo-mark.png";
 import { useWorkspaceSettings } from "@/lib/workspace-settings-hook";
+import { canMemberAccessRoute } from "@/lib/entitlements";
+import { revokeSupportAccessFn } from "@/lib/saas.functions";
+import {
+  CompanySupportDialog,
+  CreateSelfServeWorkspaceDialog,
+} from "./support-tickets-dialog";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -122,9 +136,9 @@ function isDarkColor(hex?: string): boolean {
     g = parseInt(hex.slice(3, 5), 16);
     b = parseInt(hex.slice(5, 7), 16);
   } else {
-    r = parseInt(hex[1] + hex[1], 16);
-    g = parseInt(hex[2] + hex[2], 16);
-    b = parseInt(hex[3] + hex[3], 16);
+    r = parseInt((hex[1] || "0") + (hex[1] || "0"), 16);
+    g = parseInt((hex[2] || "0") + (hex[2] || "0"), 16);
+    b = parseInt((hex[3] || "0") + (hex[3] || "0"), 16);
   }
   const luma = 0.299 * r + 0.587 * g + 0.114 * b;
   return luma < 128;
@@ -135,11 +149,15 @@ function SidebarNav({
   onToggleCollapse,
   onNavigate,
   onSearch,
+  onOpenSupport,
+  onOpenCreateWorkspace,
 }: {
   collapsed?: boolean;
   onToggleCollapse?: () => void;
   onNavigate?: () => void;
   onSearch?: () => void;
+  onOpenSupport?: () => void;
+  onOpenCreateWorkspace?: () => void;
 }) {
   const { state, ui } = useStore();
   const { settings, getVisibleNavigation } = useWorkspaceSettings();
@@ -158,6 +176,93 @@ function SidebarNav({
   const favs = state.projects.slice(0, 3);
   const recent = state.projects.slice(3, 6);
   const isActive = (to: string) => (to === "/" ? path === "/" : path.startsWith(to));
+  const workspaces = state?.workspaces ?? [];
+  const activeWs = state?.activeWorkspace;
+  const displayWorkspaceTitle =
+    activeWs?.companyName || settings.branding.name || "Askivo Workspace";
+  const displayWorkspaceSubtitle =
+    activeWs?.workspaceName || settings.branding.description || "Workspace";
+  const canCreateWorkspace = Boolean(
+    state?.platformSettings?.policies?.allowSelfServeWorkspaces || state?.platformRole,
+  );
+  const isPlatformStaff =
+    state?.platformRole === "super_admin" || state?.platformRole === "support_admin";
+
+  const renderWorkspaceMenuContent = (side?: "right" | "bottom") => (
+    <DropdownMenuContent
+      side={side}
+      align="start"
+      className="w-64 bg-[#FAF8F5] border border-[#E8E3D8] shadow-lg rounded-xl p-1"
+    >
+      <DropdownMenuLabel className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280] px-2.5 py-1.5">
+        Your Workspaces
+      </DropdownMenuLabel>
+      {workspaces.length > 0 ? (
+        workspaces.map((ws) => {
+          const isCurrent = ws.workspaceId === state?.workspaceId;
+          return (
+            <DropdownMenuItem
+              key={ws.workspaceId}
+              className={cn(
+                "flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 cursor-pointer",
+                isCurrent && "bg-white font-semibold shadow-2xs",
+              )}
+              onClick={() => {
+                if (!isCurrent) {
+                  void ui?.switchWorkspace?.(ws.workspaceId);
+                }
+                onNavigate?.();
+              }}
+            >
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-semibold text-[#171717]">
+                  {ws.companyName || ws.workspaceName}
+                </p>
+                <p className="truncate text-[10px] text-[#6B7280]">
+                  {ROLE_LABEL[ws.role] || ws.role}
+                  {ws.status !== "active" ? ` · ${ws.status}` : ""}
+                </p>
+              </div>
+              {isCurrent && <Check className="size-3.5 text-[#008080] shrink-0" />}
+            </DropdownMenuItem>
+          );
+        })
+      ) : (
+        <DropdownMenuItem className="flex items-center justify-between px-2.5 py-2">
+          <span className="truncate text-xs font-medium">{displayWorkspaceTitle}</span>
+          <Check className="size-3.5 text-[#008080]" />
+        </DropdownMenuItem>
+      )}
+
+      {canCreateWorkspace && (
+        <>
+          <DropdownMenuSeparator className="bg-[#E8E3D8]" />
+          <DropdownMenuItem
+            className="cursor-pointer rounded-lg text-xs font-medium text-[#008080]"
+            onClick={() => {
+              onOpenCreateWorkspace?.();
+              onNavigate?.();
+            }}
+          >
+            <Plus className="size-3.5 mr-2" />
+            Create workspace
+          </DropdownMenuItem>
+        </>
+      )}
+
+      {isPlatformStaff && (
+        <>
+          <DropdownMenuSeparator className="bg-[#E8E3D8]" />
+          <DropdownMenuItem asChild className="cursor-pointer rounded-lg text-xs font-semibold text-[#008080]">
+            <Link to="/super-admin" onClick={onNavigate}>
+              <ShieldCheck className="size-3.5 mr-2 text-[#008080]" />
+              Platform Super Admin
+            </Link>
+          </DropdownMenuItem>
+        </>
+      )}
+    </DropdownMenuContent>
+  );
 
   const visibleNav = useMemo(() => {
     const raw = getVisibleNavigation(state.myRole || "member", state.meId);
@@ -241,21 +346,15 @@ function SidebarNav({
             <DropdownMenu>
               <DropdownMenuTrigger
                 className="flex size-9 items-center justify-center rounded-xl p-1 hover:bg-white/80 transition-all cursor-pointer border border-transparent hover:border-[#E9E4DC] hover:shadow-2xs shrink-0"
-                title="Acme Inc. workspace"
+                title={displayWorkspaceTitle}
               >
                 <img
-                  src={settings.branding.logoUrl || askivoMark}
-                  alt={settings.branding.name || "Askivo"}
+                  src={activeWs?.logoUrl || settings.branding.logoUrl || askivoMark}
+                  alt={displayWorkspaceTitle}
                   className="size-7 rounded-lg object-contain"
                 />
               </DropdownMenuTrigger>
-              <DropdownMenuContent side="right" align="start" className="w-56 bg-[#FAF8F5] border border-[#E8E3D8]">
-                <DropdownMenuLabel>Workspaces</DropdownMenuLabel>
-                <DropdownMenuItem>{settings.branding.name || "Acme Inc."} ✓</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => toast.info("Multiple workspaces are coming soon.")}>
-                  + Create workspace
-                </DropdownMenuItem>
-              </DropdownMenuContent>
+              {renderWorkspaceMenuContent("right")}
             </DropdownMenu>
 
             {onToggleCollapse && (
@@ -280,8 +379,8 @@ function SidebarNav({
                 )}
               >
                 <img
-                  src={settings.branding.logoUrl || askivoMark}
-                  alt={settings.branding.name || "Askivo"}
+                  src={activeWs?.logoUrl || settings.branding.logoUrl || askivoMark}
+                  alt={displayWorkspaceTitle}
                   className="size-7 rounded-lg object-contain shrink-0"
                 />
                 <span className="min-w-0 flex-1 whitespace-nowrap overflow-hidden">
@@ -291,7 +390,7 @@ function SidebarNav({
                       isDarkSidebar ? "text-white" : "text-[#111111]",
                     )}
                   >
-                    {settings.branding.name || "ASKIVO"}
+                    {displayWorkspaceTitle}
                   </span>
                   <span
                     className={cn(
@@ -299,20 +398,14 @@ function SidebarNav({
                       isDarkSidebar ? "text-white/70" : "text-[#777777]",
                     )}
                   >
-                    {settings.branding.description || "Acme Inc. workspace"}
+                    {displayWorkspaceSubtitle}
                   </span>
                 </span>
                 <ChevronsUpDown
                   className={cn("size-3.5 shrink-0", isDarkSidebar ? "text-white/60" : "text-[#888888]")}
                 />
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-56 bg-[#FAF8F5] border border-[#E8E3D8]">
-                <DropdownMenuLabel>Workspaces</DropdownMenuLabel>
-                <DropdownMenuItem>{settings.branding.name || "Acme Inc."} ✓</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => toast.info("Multiple workspaces are coming soon.")}>
-                  + Create workspace
-                </DropdownMenuItem>
-              </DropdownMenuContent>
+              {renderWorkspaceMenuContent("bottom")}
             </DropdownMenu>
 
             {onToggleCollapse && (
@@ -754,17 +847,36 @@ function SidebarNav({
               </>
             )}
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-52 bg-[#FAF8F5] border border-[#E8E3D8]">
+          <DropdownMenuContent align="start" className="w-56 bg-[#FAF8F5] border border-[#E8E3D8]">
+            {isPlatformStaff && (
+              <DropdownMenuItem asChild>
+                <Link to="/super-admin" onClick={onNavigate}>
+                  <ShieldCheck className="size-4 mr-2 text-[#008080]" />
+                  Platform Super Admin
+                </Link>
+              </DropdownMenuItem>
+            )}
             {state.myRole === "admin" && (
               <DropdownMenuItem asChild>
-                <Link to="/customize">
+                <Link to="/customize" onClick={onNavigate}>
                   <Sliders className="size-4 mr-2 text-[#008080]" />
                   Customize Workspace
                 </Link>
               </DropdownMenuItem>
             )}
+            {state.myRole === "admin" && onOpenSupport && (
+              <DropdownMenuItem
+                onClick={() => {
+                  onOpenSupport();
+                  onNavigate?.();
+                }}
+              >
+                <LifeBuoy className="size-4 mr-2 text-[#008080]" />
+                Platform Support
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem asChild>
-              <Link to="/settings">
+              <Link to="/settings" search={{ tab: undefined }} onClick={onNavigate}>
                 <Settings className="size-4 mr-2" />
                 Settings
               </Link>
@@ -985,14 +1097,19 @@ export function NotificationBell() {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { state, ui } = useStore();
+  const { state, ui, refresh } = useStore();
   const { settings } = useWorkspaceSettings();
   const { isConnected: isAiConnected } = useUserAiConfig();
   const navigate = useNavigate();
+  const revokeSupport = useServerFn(revokeSupportAccessFn);
   const [mobileAi, setMobileAi] = useState(false);
   const [search, setSearch] = useState(false);
   const [voice, setVoice] = useState(false);
   const [wide, setWide] = useState(true);
+  const [supportOpen, setSupportOpen] = useState(false);
+  const [createWsOpen, setCreateWsOpen] = useState(false);
+  const [setupDismissed, setSetupDismissed] = useState(false);
+  const [revokingSupport, setRevokingSupport] = useState(false);
 
   // Collapsible Left Navigation Sidebar (slim icon rail mode)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
@@ -1124,10 +1241,36 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [path, ui]);
 
   const myMemberOverride = settings.permissions?.memberOverrides?.[state.meId];
-  const canUseAi = settings.ai.enabled !== false && myMemberOverride?.aiAccess !== false;
+  const canUseAi =
+    settings.ai.enabled !== false &&
+    myMemberOverride?.aiAccess !== false &&
+    state?.ceiling?.entitlements?.aiAssistant !== false &&
+    state?.ceiling?.aiPolicy?.mode !== "disabled";
   const canUseSideAi =
     canUseAi && settings.ai.launcherEnabled !== false && myMemberOverride?.sideAiChat !== false;
   const showAiDock = canUseSideAi && wide && ui.aiOpen && !isAiPage;
+
+  const isWorkspaceBlocked =
+    state?.accountStatus === "suspended" ||
+    Boolean(state?.platformSettings?.policies?.maintenanceMode && !state?.platformRole) ||
+    Boolean(
+      state?.loaded &&
+        (state?.workspaces?.length ?? 0) === 0 &&
+        !path.startsWith("/workspace/"),
+    ) ||
+    state?.activeWorkspace?.status === "suspended" ||
+    state?.activeWorkspace?.status === "archived" ||
+    state?.activeWorkspace?.status === "deleted";
+  const aiRouteGuard = isAiPage
+    ? canMemberAccessRoute({
+        pathname: path,
+        role: state?.myRole || "member",
+        memberId: state?.meId || null,
+        settings,
+        ceiling: state?.ceiling,
+        isSupportAccess: Boolean(state?.supportSession),
+      })
+    : { allowed: true };
 
   const launcherIconMap = {
     bot: Bot,
@@ -1197,6 +1340,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               collapsed={sidebarCollapsed}
               onToggleCollapse={toggleSidebarCollapse}
               onSearch={() => setSearch(true)}
+              onOpenSupport={() => setSupportOpen(true)}
+              onOpenCreateWorkspace={() => setCreateWsOpen(true)}
             />
           </div>
         </aside>
@@ -1222,6 +1367,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             <SheetTitle className="sr-only">Navigation</SheetTitle>
             <SidebarNav
               onNavigate={() => ui.setMobileNav(false)}
+              onOpenSupport={() => setSupportOpen(true)}
+              onOpenCreateWorkspace={() => setCreateWsOpen(true)}
               onSearch={() => {
                 ui.setMobileNav(false);
                 setSearch(true);
@@ -1232,7 +1379,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         {/* Right-Hand Main Workspace Area */}
         <div className="flex-1 flex flex-col h-full min-w-0 bg-white dark:bg-background relative overflow-hidden overscroll-none">
-          {isAiPage ? (
+          {isAiPage && !isWorkspaceBlocked && aiRouteGuard.allowed ? (
             /* AI Assistant Page occupies right content with its WorkspaceHeader and chat canvas */
             children
           ) : (
@@ -1257,12 +1404,12 @@ export function AppShell({ children }: { children: ReactNode }) {
                     aria-label="Askivo home"
                   >
                     <img
-                      src={settings.branding.logoUrl || askivoMark}
-                      alt={settings.branding.name || "Askivo logo"}
+                      src={state?.activeWorkspace?.logoUrl || settings.branding.logoUrl || askivoMark}
+                      alt={state?.activeWorkspace?.companyName || settings.branding.name || "Askivo logo"}
                       className="size-7 rounded-lg object-contain shadow-2xs group-hover:scale-105 transition-transform shrink-0"
                     />
                     <span className="text-base font-extrabold tracking-tight text-[#171717] truncate max-w-[140px]">
-                      {settings.branding.name || "Askivo"}
+                      {state?.activeWorkspace?.companyName || settings.branding.name || "Askivo"}
                     </span>
                   </Link>
                 </div>
@@ -1311,7 +1458,237 @@ export function AppShell({ children }: { children: ReactNode }) {
                     showAiDock ? "px-3.5 sm:px-5 md:px-6" : "px-3.5 sm:px-6 md:px-8",
                   )}
                 >
-                  {children}
+                  {/* Platform-level & SaaS status banners */}
+                  <div className="space-y-2.5 mb-3">
+                    {state?.supportSession?.status === "active" && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950 shadow-2xs">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <ShieldAlert className="size-4 text-amber-700 shrink-0" />
+                          <div className="min-w-0">
+                            <span className="font-bold">Audited Support Access Active</span>
+                            <span className="text-amber-800 ml-2">
+                              Reason: {state.supportSession.reason} · Expires{" "}
+                              {new Date(state.supportSession.expiresAt).toLocaleTimeString()}
+                            </span>
+                          </div>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={revokingSupport}
+                          className="h-7 rounded-full border-amber-400 bg-white text-amber-900 hover:bg-amber-100 text-[11px]"
+                          onClick={async () => {
+                            if (!state?.workspaceId) return;
+                            setRevokingSupport(true);
+                            try {
+                              await revokeSupport({
+                                data: {
+                                  workspaceId: state.workspaceId,
+                                  sessionId: state.supportSession?.id,
+                                },
+                              });
+                              toast.success("Support access ended.");
+                              await refresh();
+                              if (state?.platformRole) {
+                                void navigate({ to: "/super-admin" });
+                              }
+                            } catch (err) {
+                              toast.error((err as Error)?.message || "Failed to end support session.");
+                            } finally {
+                              setRevokingSupport(false);
+                            }
+                          }}
+                        >
+                          {revokingSupport ? "Ending…" : "End Support Access"}
+                        </Button>
+                      </div>
+                    )}
+
+                    {state?.platformSettings?.policies?.announcementEnabled &&
+                      state?.platformSettings?.policies?.announcementText && (
+                        <div
+                          className={cn(
+                            "rounded-2xl border px-4 py-2 text-xs font-medium flex items-center gap-2",
+                            state.platformSettings.policies.announcementTone === "warning"
+                              ? "border-amber-200 bg-amber-50 text-amber-900"
+                              : state.platformSettings.policies.announcementTone === "teal"
+                                ? "border-[#008080]/25 bg-[#008080]/8 text-[#005959]"
+                                : "border-[#EAE4D9] bg-[#FAF6EE] text-[#171717]",
+                          )}
+                        >
+                          <RadioTower className="size-3.5 shrink-0" />
+                          <span>{state.platformSettings.policies.announcementText}</span>
+                        </div>
+                      )}
+
+                    {state?.ceiling?.readOnlyDueToSubscription && (
+                      <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-900 flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          Your workspace subscription has expired or is canceled. Ask your administrator or contact Platform Support to renew.
+                        </span>
+                        {state.myRole === "admin" && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 rounded-full bg-white text-[11px]"
+                            onClick={() => setSupportOpen(true)}
+                          >
+                            Contact Support
+                          </Button>
+                        )}
+                      </div>
+                    )}
+
+                    {state?.multiTenantSetupRequired &&
+                      !setupDismissed &&
+                      (state?.platformRole || state?.myRole === "admin") && (
+                        <div className="rounded-2xl border border-amber-200 bg-[#FAF6EE] px-4 py-2.5 text-xs text-[#4B5563] flex flex-wrap items-center justify-between gap-2">
+                          <span>
+                            Multi-tenant SaaS database migration is pending. Run{" "}
+                            <code className="font-mono text-[#171717]">
+                              supabase/migrations/20261130120000_multi_tenant_super_admin.sql
+                            </code>{" "}
+                            on your Supabase project to activate Super Admin governance and workspace isolation.
+                          </span>
+                          <button
+                            type="button"
+                            className="text-[11px] font-semibold text-[#008080] hover:underline"
+                            onClick={() => setSetupDismissed(true)}
+                          >
+                            Dismiss
+                          </button>
+                        </div>
+                      )}
+                  </div>
+
+                  {(() => {
+                    if (state?.accountStatus === "suspended") {
+                      return (
+                        <div className="my-10 max-w-lg mx-auto rounded-[24px] border border-rose-200 bg-rose-50/70 p-7 text-center space-y-3">
+                          <AlertTriangle className="mx-auto size-8 text-rose-600" />
+                          <h2 className="text-lg font-bold text-[#171717]">Account Suspended</h2>
+                          <p className="text-xs text-[#4B5563]">
+                            Your Askivo account has been temporarily suspended by a Platform Administrator. Contact support for assistance.
+                          </p>
+                        </div>
+                      );
+                    }
+
+                    if (state?.platformSettings?.policies?.maintenanceMode && !state?.platformRole) {
+                      return (
+                        <div className="my-10 max-w-lg mx-auto rounded-[24px] border border-[#EAE4D9] bg-[#FAF8F5] p-7 text-center space-y-3">
+                          <Wrench className="mx-auto size-8 text-[#008080]" />
+                          <h2 className="text-lg font-bold text-[#171717]">Platform Maintenance</h2>
+                          <p className="text-xs text-[#4B5563]">
+                            {state.platformSettings.policies.maintenanceMessage ||
+                              "Askivo is undergoing scheduled platform maintenance. Please check back shortly."}
+                          </p>
+                        </div>
+                      );
+                    }
+
+                    if (
+                      state?.loaded &&
+                      (state?.workspaces?.length ?? 0) === 0 &&
+                      !path.startsWith("/workspace/")
+                    ) {
+                      return (
+                        <div className="my-10 max-w-lg mx-auto rounded-[24px] border border-[#EAE4D9] bg-[#FAF8F5] p-7 text-center space-y-4">
+                          <Building2 className="mx-auto size-8 text-[#008080]" />
+                          <div>
+                            <h2 className="text-lg font-bold text-[#171717]">No Company Workspaces Assigned</h2>
+                            <p className="mt-1 text-xs text-[#6B7280]">
+                              Your account is not currently assigned to an active company workspace.
+                              Ask your administrator for a workspace invitation link
+                              {state.platformSettings?.policies?.allowSelfServeWorkspaces
+                                ? " or create a new company workspace below."
+                                : "."}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap justify-center gap-2">
+                            {state.platformSettings?.policies?.allowSelfServeWorkspaces && (
+                              <Button
+                                size="sm"
+                                className="rounded-full bg-[#008080] hover:bg-[#006666] text-white"
+                                onClick={() => setCreateWsOpen(true)}
+                              >
+                                <Plus className="size-3.5 mr-1.5" />
+                                Create Workspace
+                              </Button>
+                            )}
+                            {state.platformRole && (
+                              <Button asChild size="sm" variant="outline" className="rounded-full">
+                                <Link to="/super-admin">
+                                  <ShieldCheck className="size-3.5 mr-1.5 text-[#008080]" />
+                                  Open Super Admin Console
+                                </Link>
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    const activeStatus = state?.activeWorkspace?.status;
+                    if (
+                      activeStatus === "suspended" ||
+                      activeStatus === "archived" ||
+                      activeStatus === "deleted"
+                    ) {
+                      return (
+                        <div className="my-10 max-w-lg mx-auto rounded-[24px] border border-amber-200 bg-amber-50/70 p-7 text-center space-y-3">
+                          <Lock className="mx-auto size-8 text-amber-700" />
+                          <h2 className="text-lg font-bold text-[#171717] capitalize">
+                            Workspace {activeStatus}
+                          </h2>
+                          <p className="text-xs text-[#4B5563]">
+                            {`This company workspace (${state.activeWorkspace?.companyName || state.workspaceId}) is currently ${activeStatus}.`}
+                          </p>
+                          {state.myRole === "admin" && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="rounded-full bg-white"
+                              onClick={() => setSupportOpen(true)}
+                            >
+                              Contact Platform Support
+                            </Button>
+                          )}
+                        </div>
+                      );
+                    }
+
+                    if (
+                      !path.startsWith("/workspace/") &&
+                      state?.loaded &&
+                      (state?.workspaces?.length ?? 0) > 0
+                    ) {
+                      const guard = canMemberAccessRoute({
+                        pathname: path,
+                        role: state.myRole || "member",
+                        memberId: state.meId || null,
+                        settings,
+                        ceiling: state.ceiling,
+                        isSupportAccess: Boolean(state.supportSession),
+                      });
+                      if (!guard.allowed) {
+                        return (
+                          <div className="my-10 max-w-lg mx-auto rounded-[24px] border border-[#EAE4D9] bg-[#FAF8F5] p-7 text-center space-y-3">
+                            <Lock className="mx-auto size-8 text-[#008080]" />
+                            <h2 className="text-lg font-bold text-[#171717]">Module Unavailable</h2>
+                            <p className="text-xs text-[#6B7280]">
+                              {guard.reason || "You do not have permission to view this page."}
+                            </p>
+                            <Button asChild size="sm" className="rounded-full bg-[#008080] text-white">
+                              <Link to="/">Back to Overview</Link>
+                            </Button>
+                          </div>
+                        );
+                      }
+                    }
+
+                    return children;
+                  })()}
                 </div>
               </main>
             </>
@@ -1438,6 +1815,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       <CreateTaskDialog />
       <AiConfigDialog />
       <VoiceAgent open={voice} onClose={() => setVoice(false)} />
+      <CompanySupportDialog open={supportOpen} onOpenChange={setSupportOpen} />
+      <CreateSelfServeWorkspaceDialog open={createWsOpen} onOpenChange={setCreateWsOpen} />
     </div>
   );
 }

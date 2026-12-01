@@ -42,6 +42,16 @@ import {
 } from "./testing-ops";
 import { nextTestingIssueKey, projectTestingStats, workspaceTestingStats } from "@/lib/selectors";
 import { loadWorkspaceSettingsServer } from "@/lib/workspace-settings.server";
+import {
+  getOptionalAdminClient,
+  isMissingMultiTenantSchema,
+  recordAiUsageServer,
+  requireSuperAdmin,
+  resolveServerAiCredential,
+  resolveWorkspaceAuthorization,
+} from "@/lib/saas.server";
+import { decryptSecretValue } from "@/lib/saas-crypto.server";
+import { buildSuperAdminTools } from "./super-admin-tools.server";
 
 const MODEL = "openai/gpt-6-astra";
 const json = (status: number, message: string) => Response.json({ error: message }, { status });
@@ -138,13 +148,19 @@ export function userClient(token: string) {
 }
 
 async function loadWorkspace(ctx: OpsContext) {
+  const wsId = ctx.workspaceId;
+  let mq = ctx.sb.from("members").select("*");
+  let pq = ctx.sb.from("projects").select("*");
+  let tq = ctx.sb.from("tasks").select("*");
+  let rq = ctx.sb.from("user_roles").select("user_id, role");
+  if (wsId) {
+    mq = mq.eq("workspace_id", wsId);
+    pq = pq.eq("workspace_id", wsId);
+    tq = tq.eq("workspace_id", wsId);
+    rq = rq.eq("workspace_id", wsId);
+  }
   const [[m, p, t, r], crm, testing] = await Promise.all([
-    Promise.all([
-      ctx.sb.from("members").select("*"),
-      ctx.sb.from("projects").select("*"),
-      ctx.sb.from("tasks").select("*"),
-      ctx.sb.from("user_roles").select("user_id, role"),
-    ]),
+    Promise.all([mq, pq, tq, rq]),
     loadCrmSnapshot(ctx),
     loadTestingSnapshot(ctx),
   ]);
@@ -205,6 +221,7 @@ export async function persistImageToStorageIfPossible(
   adminSb: SupabaseClient<Database>,
   dataUrlOrUrl: string,
   nameHint: string,
+  workspaceId = "ws-default",
 ): Promise<string> {
   if (!dataUrlOrUrl || !dataUrlOrUrl.startsWith("data:image/")) {
     return dataUrlOrUrl;
@@ -216,7 +233,7 @@ export async function persistImageToStorageIfPossible(
     const base64Data = match[2] || "";
     const buffer = Buffer.from(base64Data, "base64");
     const safeName = (nameHint || "logo.png").replace(/[^a-zA-Z0-9._-]/g, "_");
-    const storagePath = `logos/${Date.now()}-${safeName}`;
+    const storagePath = `${workspaceId}/logos/${Date.now()}-${safeName}`;
 
     const { error } = await adminSb.storage.from("workspace-docs").upload(storagePath, buffer, {
       contentType,
@@ -224,8 +241,10 @@ export async function persistImageToStorageIfPossible(
     });
 
     if (!error) {
-      const { data } = adminSb.storage.from("workspace-docs").getPublicUrl(storagePath);
-      if (data?.publicUrl) return data.publicUrl;
+      const { data } = await adminSb.storage
+        .from("workspace-docs")
+        .createSignedUrl(storagePath, 60 * 60 * 24 * 365);
+      if (data?.signedUrl) return data.signedUrl;
     }
   } catch (err) {
     console.warn("[upload-image] could not persist to workspace-docs storage:", err);
@@ -238,6 +257,7 @@ function buildTools(
   appUrl?: string,
   latestUploadedImage?: { url: string; name: string } | null,
   allowedTools?: Record<string, boolean>,
+  allowedModules?: { salesCrm?: boolean; testing?: boolean },
 ) {
   const brief = (w: Awaited<ReturnType<typeof loadWorkspace>>, tk: ReturnType<typeof toTask>) => ({
     id: tk.id,
@@ -253,7 +273,7 @@ function buildTools(
     daysUntilDue: daysUntil(tk.dueDate),
   });
 
-  return {
+  const allTools = {
     get_team_workload: tool({
       description:
         "Current workload of every team member, computed from live task assignments: open/active task counts, overdue, due in 7 days, and their self-set availability status. Use whenever the user asks 'list the members', 'who is free', 'who has nothing assigned', 'whose bucket is empty', capacity, team workload, or member assignments.",
@@ -666,13 +686,15 @@ function buildTools(
           }
         }
 
-        // If icon is a data URL, attempt server-side storage persistence using service role
+        // If icon is a data URL, attempt server-side storage persistence using workspace-prefixed bucket path
         if (iconToSet && iconToSet.startsWith("data:image/")) {
           try {
+            const storageClient = (await getOptionalAdminClient()) || ctx.sb;
             iconToSet = await persistImageToStorageIfPossible(
-              supabaseAdmin,
+              storageClient,
               iconToSet,
               latestUploadedImage?.name || "logo.png",
+              ctx.workspaceId || "ws-default",
             );
           } catch {
             // fallback to data url
@@ -1197,7 +1219,7 @@ function buildTools(
           status: input.status ?? null,
           priority: input.priority ?? null,
           severity: input.severity ?? null,
-          assigneeId: input.assigneeId,
+          assigneeId: input.assigneeId ?? null,
           statusReason: input.statusReason ?? null,
         });
         return r.ok ? { saved: true, issue: r.data?.issue } : { saved: false, error: r.error };
@@ -1324,11 +1346,11 @@ function buildTools(
     }),
   };
 
-  if (!allowedTools) return allTools;
-
   const filtered: Record<string, any> = {};
   for (const [name, toolInstance] of Object.entries(allTools)) {
-    if (allowedTools[name] !== false) {
+    if (allowedModules?.salesCrm === false && name.includes("crm")) continue;
+    if (allowedModules?.testing === false && name.includes("testing")) continue;
+    if (!allowedTools || allowedTools[name] !== false) {
       filtered[name] = toolInstance;
     }
   }
@@ -1502,6 +1524,8 @@ export async function handleChat(request: Request): Promise<Response> {
   let body: {
     messages?: UIMessage[];
     threadId?: string;
+    workspaceId?: string;
+    surface?: "workspace" | "super_admin";
     timeZone?: string;
     projectId?: string | null;
     userApiKey?: string;
@@ -1519,53 +1543,160 @@ export async function handleChat(request: Request): Promise<Response> {
 
   const { data: thread } = await sb
     .from("ai_threads")
-    .select("id, title")
+    .select("id, title, workspace_id")
     .eq("id", threadId)
     .maybeSingle();
   if (!thread) return json(404, "Conversation not found.");
 
-  const { data: userRoleRow } = await sb
-    .from("user_roles")
-    .select("role")
-    .eq("user_id", userId)
-    .maybeSingle();
-  const userRole = userRoleRow?.role || "member";
-
-  // Check centralized workspace AI policy & API management
-  const { settings: wsSettings, decryptedKey: wsSharedKey } = await loadWorkspaceSettingsServer(sb);
-
-  if (!wsSettings.ai.enabled && userRole !== "admin") {
-    return json(403, "Askivo AI has been disabled across this workspace by an administrator.");
-  }
-  if (wsSettings.ai.accessMode === "admin_only" && userRole !== "admin") {
-    return json(403, "Askivo AI is restricted to workspace administrators.");
-  }
-  if (wsSettings.ai.accessMode === "admin_manager" && userRole === "member") {
-    return json(403, "Askivo AI is restricted to workspace managers and administrators.");
-  }
+  const surface = body.surface || (thread.workspace_id === "ws-platform" ? "super_admin" : "workspace");
+  const requestedWsId = body.workspaceId || thread.workspace_id || "ws-default";
 
   let userKey = request.headers.get("x-user-ai-key") || body.userApiKey;
   let userModel = request.headers.get("x-user-ai-model") || body.userModel;
   let userProvider = request.headers.get("x-user-ai-provider") || body.userProvider;
 
-  // Centralized API Mode resolution
-  if (wsSettings.apiManagement.mode === "workspace" && wsSharedKey) {
-    userKey = wsSharedKey;
-    userProvider = wsSettings.apiManagement.sharedProvider;
-    userModel = wsSettings.apiManagement.sharedModel;
-  } else if (wsSettings.apiManagement.mode === "hybrid") {
-    if ((!userKey || !userKey.trim()) && wsSharedKey) {
-      userKey = wsSharedKey;
-      userProvider = wsSettings.apiManagement.sharedProvider;
-      userModel = wsSettings.apiManagement.sharedModel;
-    }
-  }
+  let isSuperAdminMode = false;
+  let keySource: "platform" | "company" | "personal" = "personal";
+  let ctx!: OpsContext;
+  let w: Awaited<ReturnType<typeof loadWorkspace>> | null = null;
+  let wsSettings!: Awaited<ReturnType<typeof loadWorkspaceSettingsServer>>["settings"];
+  let allowedModules = { salesCrm: true, testing: true };
 
-  if (!userKey || !userKey.trim()) {
-    return json(
-      400,
-      "Askivo AI is not configured. Please click 'Configure AI' in the top bar to set up your API key, or ask an administrator to configure the workspace API key in Customize Workspace.",
-    );
+  if (surface === "super_admin") {
+    try {
+      await requireSuperAdmin(sb, userId, "Super Admin AI Assistant");
+    } catch (err) {
+      return json(403, (err as Error).message);
+    }
+    isSuperAdminMode = true;
+    const db = (await getOptionalAdminClient()) || sb;
+    const { data: pSecrets } = await db
+      .from("platform_ai_secrets")
+      .select("provider, default_model, encrypted_key, is_active")
+      .eq("is_active", true);
+    const activePlatform = (pSecrets || [])[0];
+    if (activePlatform?.encrypted_key) {
+      try {
+        userKey = decryptSecretValue(activePlatform.encrypted_key);
+        userProvider = activePlatform.provider;
+        userModel = userModel || activePlatform.default_model;
+        keySource = "platform";
+      } catch {
+        // Fallback to personal key if platform decrypt fails
+      }
+    }
+    if (!userKey || !userKey.trim()) {
+      return json(
+        400,
+        "Configure a Platform AI API key in Super Admin → AI Management or provide a personal API key to run Super Admin AI.",
+      );
+    }
+  } else {
+    // Company Workspace mode: strictly validate workspace membership & hierarchy
+    let ceiling: Awaited<ReturnType<typeof resolveWorkspaceAuthorization>>["ceiling"] | null = null;
+    let authRole: Role | null = null;
+    let schemaMissing = false;
+
+    try {
+      const authz = await resolveWorkspaceAuthorization(sb, userId, requestedWsId);
+      ceiling = authz.ceiling;
+      authRole = authz.role;
+    } catch (err) {
+      if (isMissingMultiTenantSchema(err as { message?: string })) {
+        schemaMissing = true;
+      } else {
+        return json(403, (err as Error).message);
+      }
+    }
+
+    const loadedSettings = await loadWorkspaceSettingsServer(sb, requestedWsId, ceiling);
+    wsSettings = loadedSettings.settings;
+    const wsSharedKey = loadedSettings.decryptedKey;
+
+    ctx = await resolveContext(sb, userId, threadId, requestedWsId);
+    const effectiveRole = authRole || ctx.role || "member";
+    const memberOverride = ctx.meId ? wsSettings.permissions.memberOverrides[ctx.meId] : undefined;
+
+    if (memberOverride?.aiAccess === false) {
+      return json(403, "Askivo AI access is restricted for your member account.");
+    }
+
+    allowedModules = {
+      salesCrm:
+        wsSettings.features.salesCrm !== false &&
+        ceiling?.entitlements.salesCrm !== false &&
+        memberOverride?.canAccessCrm !== false &&
+        memberOverride?.features?.["salesCrm"] !== false,
+      testing:
+        wsSettings.features.beacon !== false &&
+        wsSettings.testing?.enabled !== false &&
+        ceiling?.entitlements.testing !== false,
+    };
+
+    if (!schemaMissing && ceiling) {
+      try {
+        const resolved = await resolveServerAiCredential({
+          sb,
+          workspaceId: requestedWsId,
+          userId,
+          role: effectiveRole,
+          ceiling,
+          companySettings: wsSettings,
+          personalKey: userKey,
+          personalProvider: userProvider,
+          personalModel: userModel,
+        });
+        userKey = resolved.apiKey;
+        userProvider = resolved.provider;
+        userModel = resolved.model;
+        keySource = resolved.keySource;
+      } catch (err) {
+        await recordAiUsageServer(sb, {
+          workspaceId: requestedWsId,
+          userId,
+          provider: userProvider || "unknown",
+          model: userModel || "unknown",
+          keySource,
+          status: "blocked",
+          errorCode: (err as Error).message.slice(0, 100),
+        });
+        return json(403, (err as Error).message);
+      }
+    } else {
+      // Pre-migration fallback
+      if (!wsSettings.ai.enabled && effectiveRole !== "admin") {
+        return json(403, "Askivo AI has been disabled across this workspace by an administrator.");
+      }
+      if (wsSettings.ai.accessMode === "admin_only" && effectiveRole !== "admin") {
+        return json(403, "Askivo AI is restricted to workspace administrators.");
+      }
+      if (wsSettings.ai.accessMode === "admin_manager" && effectiveRole === "member") {
+        return json(403, "Askivo AI is restricted to workspace managers and administrators.");
+      }
+      if (wsSettings.apiManagement.mode === "workspace" && wsSharedKey) {
+        userKey = wsSharedKey;
+        userProvider = wsSettings.apiManagement.sharedProvider;
+        userModel = wsSettings.apiManagement.sharedModel;
+        keySource = "company";
+      } else if (wsSettings.apiManagement.mode === "hybrid" && (!userKey || !userKey.trim()) && wsSharedKey) {
+        userKey = wsSharedKey;
+        userProvider = wsSettings.apiManagement.sharedProvider;
+        userModel = wsSettings.apiManagement.sharedModel;
+        keySource = "company";
+      }
+      if (!userKey || !userKey.trim()) {
+        return json(
+          400,
+          "Askivo AI is not configured. Please click 'Configure AI' in the top bar to set up your API key, or ask an administrator to configure the workspace API key in Customize Workspace.",
+        );
+      }
+    }
+
+    try {
+      w = await loadWorkspace(ctx);
+    } catch (e) {
+      return json(500, `Couldn’t read the workspace: ${(e as Error).message}`);
+    }
   }
 
   const apiKey = userKey.trim();
@@ -1593,14 +1724,6 @@ export async function handleChat(request: Request): Promise<Response> {
   } else {
     if (!selectedModel) selectedModel = "gpt-4o";
   }
-
-  const ctx = await resolveContext(sb, userId, threadId);
-  let w: Awaited<ReturnType<typeof loadWorkspace>>;
-  try {
-    w = await loadWorkspace(ctx);
-  } catch (e) {
-    return json(500, `Couldn’t read the workspace: ${(e as Error).message}`);
-  }
   let tz = "UTC";
   try {
     if (body.timeZone) {
@@ -1618,7 +1741,13 @@ export async function handleChat(request: Request): Promise<Response> {
     const { error } = await sb
       .from("ai_messages")
       .upsert(
-        { thread_id: threadId, user_id: userId, ui_id: cleanLast.id, message: cleanLast as unknown as Json },
+        {
+          workspace_id: isSuperAdminMode ? "ws-platform" : requestedWsId,
+          thread_id: threadId,
+          user_id: userId,
+          ui_id: cleanLast.id,
+          message: cleanLast as unknown as Json,
+        },
         { onConflict: "thread_id,ui_id" },
       );
     if (error) {
@@ -1636,7 +1765,13 @@ export async function handleChat(request: Request): Promise<Response> {
         await sb
           .from("ai_messages")
           .upsert(
-            { thread_id: threadId, user_id: userId, ui_id: cleanLast.id, message: fallbackMsg as unknown as Json },
+            {
+              workspace_id: isSuperAdminMode ? "ws-platform" : requestedWsId,
+              thread_id: threadId,
+              user_id: userId,
+              ui_id: cleanLast.id,
+              message: fallbackMsg as unknown as Json,
+            },
             { onConflict: "thread_id,ui_id" },
           );
       } catch { }
@@ -1689,21 +1824,48 @@ export async function handleChat(request: Request): Promise<Response> {
         ? `[System Context: Current real-world time is ${weekday}, ${local} at ${timeStr} (${tz}). Any earlier dates, times, or past-due notices in previous messages occurred in the past. "Today" is strictly ${local}.]\n\n`
         : "";
       let injected = false;
+      const attachedImageParts: Array<{ type: "file"; mediaType: string; url: string }> = [];
       const newParts = m.parts.map((p) => {
         if (p.type !== "text") return p;
         let text = p.text;
 
-        // Strip giant base64 data URLs from prompt context passed to LLM
+        if (isLatest) {
+          const urlMatches = [
+            ...text.matchAll(/(?:Image URL \/ Data|Image URL|Data):\s*(\S+)/gi),
+            ...text.matchAll(/(data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+)/gi),
+          ];
+          const seenUrls = new Set<string>();
+          for (const match of urlMatches) {
+            const url = match[1]?.trim();
+            if (!url || seenUrls.has(url)) continue;
+            if (!url.startsWith("data:image/") && !/^https?:\/\//i.test(url)) continue;
+            seenUrls.add(url);
+            let mediaType = "image/jpeg";
+            const dataMatch = url.match(/^data:([^;]+);base64,/i);
+            if (dataMatch?.[1]) {
+              mediaType = dataMatch[1];
+            } else if (/\.png(?:\?|$)/i.test(url)) {
+              mediaType = "image/png";
+            } else if (/\.webp(?:\?|$)/i.test(url)) {
+              mediaType = "image/webp";
+            } else if (/\.gif(?:\?|$)/i.test(url)) {
+              mediaType = "image/gif";
+            }
+            attachedImageParts.push({ type: "file", mediaType, url });
+          }
+        }
+
+        // Strip giant base64 data URLs from text prompt context passed to LLM
         text = text.replace(
           /(?:Image URL \/ Data|Image URL|Data):\s*(data:image\/[^\s\n\r]+)/gi,
           (_match, dataUrl: string) => {
             const approxKb = Math.round((dataUrl.length * 3) / 4 / 1024);
-            return `[Uploaded Image Attached: ${approxKb} KB — Set useUploadedImage: true in update_project to apply]`;
+            return `[Uploaded Image Attached: ${approxKb} KB]`;
           },
         );
         text = text.replace(
           /data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]{100,}/gi,
-          "[Uploaded Image Attached — Set useUploadedImage: true in update_project to apply]",
+          "[Uploaded Image Attached]",
         );
 
         if (!injected && isLatest) {
@@ -1712,7 +1874,7 @@ export async function handleChat(request: Request): Promise<Response> {
         }
         return { ...p, text };
       });
-      return { ...m, parts: newParts };
+      return { ...m, parts: [...newParts, ...attachedImageParts] };
     }
     return m;
   });
@@ -1752,15 +1914,39 @@ export async function handleChat(request: Request): Promise<Response> {
     /* fallback */
   }
 
-  const result = streamText({
-    model: modelInstance,
-    system:
-      systemPrompt(ctx, w, tz, body.projectId ?? null) +
+  const activeTools = isSuperAdminMode
+    ? buildSuperAdminTools(sb, userId, threadId)
+    : buildTools(ctx, appUrl, latestUploadedImage, wsSettings.ai.tools, allowedModules);
+
+  const activeSystemPrompt = isSuperAdminMode
+    ? [
+        `You are Askivo Super Admin AI — the platform-level governance and SaaS administration assistant.`,
+        `Signed in as Super Admin (${userId}). Current date (${tz}): ${local}.`,
+        `Rules:`,
+        `- Only use the provided platform tools to inspect workspaces, quotas, subscriptions, AI consumption, and propose platform administrative changes.`,
+        `- NEVER fabricate statistics, company names, or user counts.`,
+        `- NEVER attempt to inspect private company tasks, CRM deals, docs, or testing issues unless an explicit audited Support Access session is active.`,
+        `- NEVER pass literal "null" or "undefined" strings to tool parameters; omit optional fields if unknown.`,
+        `- Sensitive operations (creating workspaces, assigning plans, toggling modules, suspending/archiving workspaces) ALWAYS produce a pending confirmation proposal (requiresConfirmation: true) so the Super Admin can review and click the **Confirm** button on the card. If the user types "confirm" in chat instead of clicking the button, remind them to click the **Confirm** button on the proposal card.`,
+        `- When the Super Admin wants to create a workspace and attaches a screenshot or provides a website URL:`,
+        `  1. Carefully inspect any attached image to read the company/brand name, tagline, services, and any website URL shown (such as in the browser address bar).`,
+        `  2. If a website URL or domain is visible in the image or message, immediately call \`lookup_company_website\` with that URL to gather the company's full details (name, industry, description, contact email, location, logo/icon).`,
+        `  3. Auto-fill all derivable fields (companyName, workspaceName, slug, industry, description, companyEmail, country, timezone, logoUrl).`,
+        `  4. Present the pre-filled workspace details clearly to the Super Admin, and ONLY ask for the remaining required fields (\`planId\`, \`adminName\`, \`adminEmail\`). Do NOT call \`propose_create_workspace\` until all of \`companyName\`, \`slug\`, \`planId\` (one of free/starter/pro/business/enterprise), \`adminName\`, and \`adminEmail\` are known.`,
+        `  5. When calling \`propose_create_workspace\`, ALWAYS include all previously extracted details (workspaceName, industry, description, companyEmail, country, timezone, logoUrl) alongside companyName, slug, planId, adminName, and adminEmail.`,
+      ].join("\n")
+    : systemPrompt(ctx, w!, tz, body.projectId ?? null) +
       (wsSettings.ai.workspaceInstructions
         ? `\n\n[Workspace Custom Instructions]:\n${wsSettings.ai.workspaceInstructions}`
-        : ""),
+        : "");
+
+  const resolvedProviderName = isOpenRouter ? "openrouter" : isGemini ? "gemini" : "openai";
+
+  const result = streamText({
+    model: modelInstance,
+    system: activeSystemPrompt,
     messages: await convertToModelMessages(history),
-    tools: buildTools(ctx, appUrl, latestUploadedImage, wsSettings.ai.tools),
+    tools: activeTools,
     stopWhen: stepCountIs(50),
     abortSignal: request.signal,
     maxRetries: 2,
@@ -1873,10 +2059,14 @@ export async function handleChat(request: Request): Promise<Response> {
         ? `Askivo AI error: ${err.message}`
         : "Askivo AI hit an error answering that. Please try again.";
     },
-    onFinish: async ({ responseMessage }) => {
+    onFinish: async (event) => {
+      const { responseMessage } = event;
+      const totalUsage = (event as { totalUsage?: { inputTokens?: number; outputTokens?: number } })
+        .totalUsage;
       const cleanResp = sanitizeJsonForPostgres(responseMessage);
       const { error } = await sb.from("ai_messages").upsert(
         {
+          workspace_id: isSuperAdminMode ? "ws-platform" : requestedWsId,
           thread_id: threadId,
           user_id: userId,
           ui_id: cleanResp.id,
@@ -1889,6 +2079,22 @@ export async function handleChat(request: Request): Promise<Response> {
         .from("ai_threads")
         .update({ updated_at: new Date().toISOString() })
         .eq("id", threadId);
+
+      if (!isSuperAdminMode) {
+        const promptTokens = Number((totalUsage as { inputTokens?: number } | undefined)?.inputTokens || 0);
+        const completionTokens = Number((totalUsage as { outputTokens?: number } | undefined)?.outputTokens || 0);
+        await recordAiUsageServer(sb, {
+          workspaceId: requestedWsId,
+          userId,
+          provider: resolvedProviderName,
+          model: selectedModel || "unknown",
+          keySource,
+          promptTokens,
+          completionTokens,
+          totalTokens: promptTokens + completionTokens,
+          status: "success",
+        });
+      }
     },
   });
   return response;

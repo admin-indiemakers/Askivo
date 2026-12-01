@@ -5,7 +5,21 @@ import { decryptBeaconKey } from "./beacon-crypto.server";
 import { beaconEndpoint } from "./beacon-settings";
 
 type Client = SupabaseClient<Database>;
-export async function requireBeaconAdmin(client: Client, userId: string) {
+export async function requireBeaconAdmin(
+  client: Client,
+  userId: string,
+  workspaceId = "ws-default",
+) {
+  const { data: wm, error: wmErr } = await client
+    .from("workspace_memberships")
+    .select("role, status")
+    .eq("workspace_id", workspaceId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (!wmErr) {
+    if (wm?.status === "active" && wm.role === "admin") return;
+    throw new Error("Only Company Admins can configure integrations.");
+  }
   const { data, error } = await client
     .from("user_roles")
     .select("role")

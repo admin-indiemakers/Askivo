@@ -1,5 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { userClient } from "@/lib/ai/agent.server";
+import { isMissingMultiTenantSchema, resolveWorkspaceAuthorization } from "@/lib/saas.server";
+import { loadWorkspaceSettingsServer } from "@/lib/workspace-settings.server";
 
 // Natural speech for Nova via Lovable AI (Gemini TTS, warm female voice). Signed-in users only.
 const MODEL = "google/gemini-3.1-flash-tts-preview";
@@ -15,8 +17,25 @@ async function handle(request: Request) {
   const auth = request.headers.get("authorization") ?? "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
   if (!token) return err(401, "Please sign in.");
-  const { data, error } = await userClient(token).auth.getClaims(token);
-  if (error || !data?.claims?.sub) return err(401, "Session expired.");
+  const sb = userClient(token);
+  const { data, error } = await sb.auth.getClaims(token);
+  const userId = data?.claims?.sub;
+  if (error || !userId) return err(401, "Session expired.");
+
+  const workspaceId = request.headers.get("x-workspace-id");
+  if (workspaceId && workspaceId !== "ws-platform") {
+    try {
+      const authz = await resolveWorkspaceAuthorization(sb, userId, workspaceId);
+      const { settings } = await loadWorkspaceSettingsServer(sb, workspaceId, authz.ceiling);
+      if (!authz.ceiling.aiPolicy.voiceAssistant || !settings.ai.voiceAssistantEnabled) {
+        return err(403, "Voice Assistant is disabled for this workspace.");
+      }
+    } catch (e) {
+      if (!isMissingMultiTenantSchema(e as { message?: string })) {
+        return err(403, (e as Error).message);
+      }
+    }
+  }
   let text = "";
   try {
     text = String(((await request.json()) as { text?: unknown }).text ?? "")

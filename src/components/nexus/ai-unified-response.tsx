@@ -35,6 +35,7 @@ import {
   SavedCrmDealCard,
   SavedMeetingCard,
   SavedTaskCard,
+  SuperAdminProposalCard,
   TaskRows,
   TeamWorkloadMini,
   WorkspaceOnboardingCard,
@@ -143,6 +144,11 @@ interface RawToolOut {
   };
   event?: CalendarEvent;
   onboarding?: WorkspaceOnboardingInput;
+  requiresConfirmation?: boolean;
+  actionId?: string | null;
+  tool?: string;
+  summary?: string;
+  input?: Record<string, unknown>;
   tasks?: { id: string }[];
   deals?: {
     id: string;
@@ -168,7 +174,14 @@ export type ProposalItem =
   | { kind: "bulk_changes"; proposalId: string; changes: NonNullable<RawToolOut["changes"]> }
   | { kind: "project_plan"; proposalId: string; plan: PlanInput }
   | { kind: "meeting"; proposalId: string; meeting: NonNullable<RawToolOut["meeting"]> }
-  | { kind: "workspace_onboarding"; proposalId: string; onboarding: WorkspaceOnboardingInput };
+  | { kind: "workspace_onboarding"; proposalId: string; onboarding: WorkspaceOnboardingInput }
+  | {
+      kind: "super_admin_proposal";
+      proposalId: string;
+      tool: string;
+      summary: string;
+      input?: Record<string, unknown> | undefined;
+    };
 
 export interface UnifiedResponseData {
   displayText: string;
@@ -643,6 +656,18 @@ export function extractUnifiedResponseData(parts: UIMessage["parts"]): UnifiedRe
           kind: "workspace_onboarding",
           proposalId: pid,
           onboarding: out.onboarding,
+        });
+      }
+    } else if (out.requiresConfirmation === true && out.actionId) {
+      const pid = String(out.actionId);
+      if (!seenProposalIds.has(pid)) {
+        seenProposalIds.add(pid);
+        proposals.push({
+          kind: "super_admin_proposal",
+          proposalId: pid,
+          tool: String(out.tool || name || "platform_action"),
+          summary: String(out.summary || "Confirm platform action"),
+          input: out.input,
         });
       }
     } else if (name === "search_tasks" && Array.isArray(out.tasks)) {
@@ -1327,6 +1352,17 @@ export function AiUnifiedResponse({
                       key={prop.proposalId}
                       proposalId={prop.proposalId}
                       plan={prop.plan}
+                    />
+                  );
+                }
+                if (prop.kind === "super_admin_proposal") {
+                  return (
+                    <SuperAdminProposalCard
+                      key={prop.proposalId}
+                      actionId={prop.proposalId}
+                      tool={prop.tool}
+                      summary={prop.summary}
+                      input={prop.input}
                     />
                   );
                 }

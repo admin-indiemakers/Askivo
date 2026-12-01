@@ -47,6 +47,7 @@ import {
   confirmBulkChanges,
   confirmMeetingProposal,
   confirmProjectPlan,
+  confirmSuperAdminProposalFn,
   confirmWorkspaceOnboarding,
   getProposalStatus,
 } from "@/lib/ai.functions";
@@ -220,18 +221,19 @@ export function BulkChangesCard({
   const confirm = useServerFn(confirmBulkChanges);
   const cancel = useServerFn(cancelProposal);
   const [busy, setBusy] = useState(false);
+  const wsId = state?.workspaceId || "ws-default";
   const st = status.data?.status ?? "pending";
   const go = async (ok: boolean) => {
     setBusy(true);
     try {
       if (ok) {
-        const r = await confirm({ data: { proposalId } });
+        const r = await confirm({ data: { proposalId, workspaceId: wsId } });
         if (!r.ok) toast.error(r.error);
         else if (r.failed) toast.warning(`${r.applied} saved, ${r.failed} failed`);
         else toast.success(`${r.applied} changes saved`);
         await refresh();
       } else {
-        const r = await cancel({ data: { proposalId } });
+        const r = await cancel({ data: { proposalId, workspaceId: wsId } });
         if (!r.ok) toast.error(r.error);
       }
       await qc.invalidateQueries({ queryKey: ["proposal", proposalId] });
@@ -317,7 +319,7 @@ export function PlanCard({ proposalId, plan: initial }: { proposalId: string; pl
   const apply = async () => {
     setBusy(true);
     try {
-      const r = await confirm({ data: { proposalId, plan } });
+      const r = await confirm({ data: { proposalId, plan, workspaceId: state?.workspaceId || "ws-default" } });
       if (!r.ok) toast.error(r.error);
       else {
         toast.success(`Created ${plan.name} with ${r.taskCount} tasks`);
@@ -331,7 +333,7 @@ export function PlanCard({ proposalId, plan: initial }: { proposalId: string; pl
     setOpen(false);
   };
   const discard = async () => {
-    await cancel({ data: { proposalId } });
+    await cancel({ data: { proposalId, workspaceId: state?.workspaceId || "ws-default" } });
     await qc.invalidateQueries({ queryKey: ["proposal", proposalId] });
   };
   const setTask = (i: number, p: Partial<PlanInput["tasks"][number]>) =>
@@ -789,7 +791,7 @@ export function MeetingProposalCard({
   const handleConfirm = async () => {
     setBusy(true);
     try {
-      const r = await confirm({ data: { proposalId } });
+      const r = await confirm({ data: { proposalId, workspaceId: state?.workspaceId || "ws-default" } });
       if (!r.ok) {
         toast.error(r.error);
       } else {
@@ -805,7 +807,7 @@ export function MeetingProposalCard({
   const handleCancel = async () => {
     setBusy(true);
     try {
-      await cancel({ data: { proposalId } });
+      await cancel({ data: { proposalId, workspaceId: state?.workspaceId || "ws-default" } });
       await qc.invalidateQueries({ queryKey: ["proposal", proposalId] });
       toast.info("Meeting proposal cancelled.");
     } finally {
@@ -1062,7 +1064,7 @@ export function WorkspaceOnboardingCard({
   proposalId: string;
   onboarding: WorkspaceOnboardingInput;
 }) {
-  const { refresh } = useStore();
+  const { state, refresh } = useStore();
   const qc = useQueryClient();
   const status = useProposal(proposalId);
   const confirm = useServerFn(confirmWorkspaceOnboarding);
@@ -1088,6 +1090,7 @@ export function WorkspaceOnboardingCard({
       const res = await confirm({
         data: {
           proposalId,
+          workspaceId: state?.workspaceId || "ws-default",
           appUrl: typeof window !== "undefined" ? window.location.origin : undefined,
           cleanPreviousData: wipeOldData,
         },
@@ -1113,7 +1116,7 @@ export function WorkspaceOnboardingCard({
   const onCancel = async () => {
     setBusy(true);
     try {
-      await cancel({ data: { proposalId } });
+      await cancel({ data: { proposalId, workspaceId: state?.workspaceId || "ws-default" } });
       toast.info("Onboarding proposal cancelled.");
       await qc.invalidateQueries();
     } finally {
@@ -1402,6 +1405,120 @@ export function WorkspaceOnboardingCard({
         <div className="rounded-xl border border-border/60 bg-muted/50 p-2.5 text-xs text-muted-foreground flex items-center gap-2">
           <X className="size-4 text-muted-foreground" />
           <span>This workspace onboarding proposal was cancelled.</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function SuperAdminProposalCard({
+  actionId,
+  tool,
+  summary,
+  input,
+}: {
+  actionId: string;
+  tool: string;
+  summary: string;
+  input?: Record<string, unknown> | undefined;
+}) {
+  const qc = useQueryClient();
+  const status = useProposal(actionId);
+  const confirm = useServerFn(confirmSuperAdminProposalFn);
+  const cancel = useServerFn(cancelProposal);
+  const [busy, setBusy] = useState(false);
+
+  const st = status.data?.status ?? "pending";
+
+  const onConfirm = async () => {
+    setBusy(true);
+    try {
+      const res = await confirm({ data: { actionId } });
+      if (res?.ok) {
+        toast.success(`Platform action confirmed: ${summary}`);
+        await qc.invalidateQueries();
+      }
+    } catch (err) {
+      toast.error((err as Error)?.message || "Failed to execute platform action");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onCancel = async () => {
+    setBusy(true);
+    try {
+      await cancel({ data: { proposalId: actionId, workspaceId: "ws-platform" } });
+      toast.info("Platform proposal cancelled.");
+      await qc.invalidateQueries({ queryKey: ["proposal", actionId] });
+    } catch (err) {
+      toast.error((err as Error)?.message || "Failed to cancel proposal");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="rounded-xl border border-[#EAE4D9] bg-[#FAF8F5] p-3.5 space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="inline-flex size-6 items-center justify-center rounded-lg bg-[#008080]/10 text-[#008080] text-xs font-bold shrink-0">
+            SA
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-[#171717] truncate">
+              {summary || `Confirm ${tool}`}
+            </p>
+            <p className="text-[11px] text-[#6B7280] font-mono">{tool}</p>
+          </div>
+        </div>
+        <span
+          className={cn(
+            "rounded-full px-2 py-0.5 text-[10px] font-medium capitalize shrink-0",
+            st === "pending" && "bg-amber-100 text-amber-800",
+            st === "applied" && "bg-emerald-100 text-emerald-800",
+            st === "rejected" && "bg-muted text-muted-foreground",
+            st === "failed" && "bg-rose-100 text-rose-800",
+          )}
+        >
+          {st}
+        </span>
+      </div>
+
+      {input && Object.keys(input).length > 0 && (
+        <div className="rounded-lg border border-[#EAE4D9] bg-white px-2.5 py-2 text-[11px] text-[#4B5563] space-y-1">
+          {Object.entries(input).map(([k, v]) => (
+            <div key={k} className="flex items-center justify-between gap-3">
+              <span className="font-medium text-[#6B7280]">{k}</span>
+              <span className="font-mono text-[#171717] truncate max-w-[200px]">
+                {typeof v === "string" || typeof v === "number" || typeof v === "boolean"
+                  ? String(v)
+                  : JSON.stringify(v)}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {(st === "pending" || st === "failed") && (
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 text-xs"
+            disabled={busy}
+            onClick={() => void onCancel()}
+          >
+            Cancel
+          </Button>
+          <Button
+            size="sm"
+            className="h-7 text-xs bg-[#008080] hover:bg-[#006666] text-white"
+            disabled={busy}
+            onClick={() => void onConfirm()}
+          >
+            {busy ? "Applying…" : st === "failed" ? "Retry Action" : "Confirm Action"}
+          </Button>
         </div>
       )}
     </div>

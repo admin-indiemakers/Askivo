@@ -12,18 +12,42 @@ function githubHeaders(token?: string) {
   };
 }
 
+async function assertGithubAllowed(
+  sb: Parameters<typeof import("./saas.server")["resolveWorkspaceAuthorization"]>[0],
+  userId: string,
+  workspaceId?: string,
+) {
+  if (!workspaceId) return;
+  const { resolveWorkspaceAuthorization, isMissingMultiTenantSchema } = await import("./saas.server");
+  const { loadWorkspaceSettingsServer } = await import("./workspace-settings.server");
+  try {
+    const authz = await resolveWorkspaceAuthorization(sb, userId, workspaceId);
+    if (!authz.ceiling.entitlements.testing || !authz.ceiling.entitlements.githubIntegration) {
+      throw new Error("GitHub integration is not enabled on this workspace's plan.");
+    }
+    const { settings } = await loadWorkspaceSettingsServer(sb, workspaceId, authz.ceiling);
+    if (settings.testing?.allowGithubSync === false) {
+      throw new Error("GitHub integration has been disabled by your Company Administrator.");
+    }
+  } catch (err) {
+    if (!isMissingMultiTenantSchema(err as { message?: string })) throw err;
+  }
+}
+
 export const testGithubRepoFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) =>
     z
       .object({
+        workspaceId: z.string().optional(),
         owner: z.string().trim().min(1),
         repo: z.string().trim().min(1),
         token: z.string().optional(),
       })
       .parse(input),
   )
-  .handler(async ({ data }) => {
+  .handler(async ({ context, data }) => {
+    await assertGithubAllowed(context.supabase, context.userId, data.workspaceId);
     const res = await fetch(
       `https://api.github.com/repos/${encodeURIComponent(data.owner)}/${encodeURIComponent(data.repo)}`,
       { headers: githubHeaders(data.token) },
@@ -53,6 +77,7 @@ export const syncTestingIssueToGithubFn = createServerFn({ method: "POST" })
   .validator((input: unknown) =>
     z
       .object({
+        workspaceId: z.string().optional(),
         owner: z.string().trim().min(1),
         repo: z.string().trim().min(1),
         token: z.string().optional(),
@@ -70,7 +95,8 @@ export const syncTestingIssueToGithubFn = createServerFn({ method: "POST" })
       })
       .parse(input),
   )
-  .handler(async ({ data }) => {
+  .handler(async ({ context, data }) => {
+    await assertGithubAllowed(context.supabase, context.userId, data.workspaceId);
     const bodyParts = [
       `**Askivo Issue:** \`${data.issueKey}\``,
       `**Status:** ${data.status} | **Priority:** ${data.priority} | **Severity:** ${data.severity} | **Category:** ${data.category}`,
@@ -117,13 +143,15 @@ export const importGithubIssuesFn = createServerFn({ method: "POST" })
   .validator((input: unknown) =>
     z
       .object({
+        workspaceId: z.string().optional(),
         owner: z.string().trim().min(1),
         repo: z.string().trim().min(1),
         token: z.string().optional(),
       })
       .parse(input),
   )
-  .handler(async ({ data }) => {
+  .handler(async ({ context, data }) => {
+    await assertGithubAllowed(context.supabase, context.userId, data.workspaceId);
     const res = await fetch(
       `https://api.github.com/repos/${encodeURIComponent(data.owner)}/${encodeURIComponent(data.repo)}/issues?state=all&per_page=30`,
       { headers: githubHeaders(data.token) },
