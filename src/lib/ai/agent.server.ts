@@ -720,7 +720,18 @@ function buildTools(
           priority: input.priority ?? null,
           deadline: input.deadline ?? null,
         });
-        return r.ok ? { saved: true, project: r.data } : { saved: false, error: r.error };
+        return r.ok
+          ? {
+              saved: true,
+              project: {
+                id: r.data.id,
+                name: r.data.name,
+                status: r.data.status,
+                priority: r.data.priority,
+                iconUpdated: Boolean(iconToSet),
+              },
+            }
+          : { saved: false, error: r.error };
       },
     }),
     fetch_website_details: tool({
@@ -1992,12 +2003,40 @@ export async function handleChat(request: Request): Promise<Response> {
         : "");
 
   const resolvedProviderName = isOpenRouter ? "openrouter" : isGemini ? "gemini" : "openai";
+  let lastSavedAction: string | null = null;
+  const wrappedTools = Object.fromEntries(
+    Object.entries(activeTools).map(([toolName, toolDef]) => {
+      const origExecute = (toolDef as { execute?: (...args: unknown[]) => Promise<unknown> }).execute;
+      if (!origExecute) return [toolName, toolDef];
+      return [
+        toolName,
+        {
+          ...toolDef,
+          execute: async (...args: unknown[]) => {
+            const res = await origExecute(...args);
+            if (res && typeof res === "object") {
+              const r = res as Record<string, unknown>;
+              if (r["saved"] === true) {
+                const proj = r["project"] as { name?: string } | undefined;
+                lastSavedAction = proj?.name
+                  ? `Saved changes to "${proj.name}"`
+                  : `Saved ${toolName.replace(/_/g, " ")} changes`;
+              } else if (r["awaitingConfirmation"] === true || r["requiresConfirmation"] === true) {
+                lastSavedAction = "Created confirmation proposal card";
+              }
+            }
+            return res;
+          },
+        },
+      ];
+    }),
+  ) as typeof activeTools;
 
   const result = streamText({
     model: modelInstance,
     system: activeSystemPrompt,
     messages: await convertToModelMessages(history),
-    tools: activeTools,
+    tools: wrappedTools,
     stopWhen: stepCountIs(50),
     abortSignal: request.signal,
     maxRetries: 2,
@@ -2104,6 +2143,10 @@ export async function handleChat(request: Request): Promise<Response> {
           return "Google Gemini is currently experiencing high demand & capacity limits for this model (503 Service Unavailable). Click the model badge at the top to switch to Gemini 2.5 Flash for instant 2-second responses.";
         }
         return "The AI service is temporarily unavailable (503). Please try again shortly.";
+      }
+
+      if (lastSavedAction) {
+        return `${lastSavedAction}. (The follow-up summary failed with a transient stream error${err?.message ? `: ${err.message}` : ""}.)`;
       }
 
       return err?.message
