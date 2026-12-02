@@ -90,8 +90,6 @@ const SUGGESTIONS = [
   },
 ];
 
-let suppressNextAutoRestore = false;
-
 interface AiWorkspaceViewProps {
   routeThreadId?: string;
 }
@@ -112,22 +110,19 @@ export function AiWorkspaceView({ routeThreadId }: AiWorkspaceViewProps) {
   const activeThreadId = routeThreadId ?? ui.activeAiThreadId;
   const [sarvamCallOpen, setSarvamCallOpen] = useState(false);
   const [newChatSessionCounter, setNewChatSessionCounter] = useState(0);
+  const skipAutoRestoreRef = useRef(false);
 
   // Sync routeThreadId with global store if changed via URL
+  const setActiveAiThreadId = ui.setActiveAiThreadId;
   useEffect(() => {
-    if (routeThreadId) {
-      suppressNextAutoRestore = false;
-      ui.setActiveAiThreadId(routeThreadId);
+    if (routeThreadId && !skipAutoRestoreRef.current) {
+      setActiveAiThreadId(routeThreadId);
     }
-  }, [routeThreadId, ui]);
+  }, [routeThreadId, setActiveAiThreadId]);
 
   // Auto-restore / redirect to previous active thread when visiting /ai
   useEffect(() => {
-    if (routeThreadId) return;
-    if (suppressNextAutoRestore) {
-      suppressNextAutoRestore = false;
-      return;
-    }
+    if (routeThreadId || skipAutoRestoreRef.current) return;
 
     if (!threadsQuery.data || threadsQuery.data.length === 0) return;
 
@@ -137,30 +132,25 @@ export function AiWorkspaceView({ routeThreadId }: AiWorkspaceViewProps) {
     const threadExists = targetId && threadsQuery.data.some((t) => t.id === targetId);
 
     if (threadExists && targetId) {
-      ui.setActiveAiThreadId(targetId);
+      setActiveAiThreadId(targetId);
       void navigate({ to: "/ai/$threadId", params: { threadId: targetId }, replace: true });
     }
-  }, [threadsQuery.data, routeThreadId, ui, navigate]);
+  }, [threadsQuery.data, routeThreadId, ui.activeAiThreadId, setActiveAiThreadId, navigate]);
 
   const openThread = (id: string) => {
-    suppressNextAutoRestore = false;
+    skipAutoRestoreRef.current = false;
     ui.setActiveAiThreadId(id);
     void navigate({ to: "/ai/$threadId", params: { threadId: id } });
   };
 
   const handleNewChat = () => {
-    suppressNextAutoRestore = true;
+    skipAutoRestoreRef.current = true;
     if (typeof window !== "undefined") {
       localStorage.removeItem("nexus_active_ai_thread");
-      if (!routeThreadId && window.location.pathname !== "/ai") {
-        window.history.replaceState(null, "", "/ai");
-      }
     }
     ui.setActiveAiThreadId(null);
     setNewChatSessionCounter((c) => c + 1);
-    if (routeThreadId) {
-      void navigate({ to: "/ai" });
-    }
+    void navigate({ to: "/ai" });
   };
 
   const handleDeleteThread = async (id: string, e: React.MouseEvent) => {
@@ -169,18 +159,13 @@ export function AiWorkspaceView({ routeThreadId }: AiWorkspaceViewProps) {
       await remove({ data: { id } });
       await qc.invalidateQueries({ queryKey: ["ai-threads", wsId] });
       if (id === activeThreadId) {
-        suppressNextAutoRestore = true;
+        skipAutoRestoreRef.current = true;
         if (typeof window !== "undefined") {
           localStorage.removeItem("nexus_active_ai_thread");
-          if (!routeThreadId && window.location.pathname !== "/ai") {
-            window.history.replaceState(null, "", "/ai");
-          }
         }
         ui.setActiveAiThreadId(null);
         setNewChatSessionCounter((c) => c + 1);
-        if (routeThreadId) {
-          void navigate({ to: "/ai" });
-        }
+        void navigate({ to: "/ai" });
       }
       toast.success("Conversation deleted");
     } catch (err) {
