@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { fetchImageAsDataUrlFn } from "@/lib/saas.functions";
 import {
   Check,
   Crop,
@@ -159,9 +161,11 @@ export function LogoCustomizerDialog({
 }: LogoCustomizerDialogProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const fetchProxyImage = useServerFn(fetchImageAsDataUrlFn);
   const [src, setSrc] = useState(initialSrc);
   const [imgEl, setImgEl] = useState<HTMLImageElement | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadingImage, setLoadingImage] = useState(false);
 
   const [zoom, setZoom] = useState(1);
   const [offsetX, setOffsetX] = useState(0);
@@ -194,24 +198,49 @@ export function LogoCustomizerDialog({
   useEffect(() => {
     if (!open || !src) {
       setImgEl(null);
+      setLoadingImage(false);
       return;
     }
+    let cancelled = false;
+    const isRemote = /^https?:\/\//i.test(src);
+    setLoadingImage(true);
+    setLoadError(null);
+
     const img = new Image();
-    if (/^https?:\/\//i.test(src)) {
+    if (isRemote) {
       img.crossOrigin = "anonymous";
     }
     img.onload = () => {
+      if (cancelled) return;
       setImgEl(img);
       setLoadError(null);
+      setLoadingImage(false);
     };
-    img.onerror = () => {
-      setImgEl(null);
-      setLoadError(
-        "Could not load this image for editing (the remote host may block CORS). Upload a local image file instead.",
-      );
+    img.onerror = async () => {
+      if (cancelled) return;
+      if (isRemote) {
+        try {
+          const res = await fetchProxyImage({ data: { url: src } });
+          if (!cancelled && res?.dataUrl) {
+            setSrc(res.dataUrl);
+            return;
+          }
+        } catch {
+          // fall through to error message
+        }
+      }
+      if (!cancelled) {
+        setImgEl(null);
+        setLoadingImage(false);
+        setLoadError("Could not load this image for editing. Upload a local image file instead.");
+      }
     };
     img.src = src;
-  }, [open, src]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, src, fetchProxyImage]);
 
   const renderPreview = useCallback(() => {
     if (!canvasRef.current || !imgEl) return;
@@ -338,7 +367,7 @@ export function LogoCustomizerDialog({
                 />
               ) : (
                 <div className="p-4 text-center text-xs text-[#6B7280] space-y-2">
-                  <p>{loadError || "Choose an image file to start customizing."}</p>
+                  <p>{loadingImage ? "Loading image for editing…" : loadError || "Choose an image file to start customizing."}</p>
                 </div>
               )}
             </div>

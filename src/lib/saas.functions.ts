@@ -1330,3 +1330,46 @@ export const revokeSupportAccessFn = createServerFn({ method: "POST" })
     });
     return { ok: true };
   });
+
+export const fetchImageAsDataUrlFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) => input as { url: string })
+  .handler(async ({ data }): Promise<{ dataUrl: string }> => {
+    const raw = (data?.url || "").trim();
+    const parsed = new URL(raw);
+    if (!["http:", "https:"].includes(parsed.protocol)) {
+      throw new Error("Only http and https image URLs are supported.");
+    }
+    const host = parsed.hostname.toLowerCase();
+    const m172 = host.match(/^172\.(\d+)\./);
+    if (
+      host === "localhost" ||
+      host.endsWith(".local") ||
+      host.endsWith(".internal") ||
+      host === "0.0.0.0" ||
+      host === "::1" ||
+      /^(10\.|192\.168\.|169\.254\.|127\.)/.test(host) ||
+      (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31)
+    ) {
+      throw new Error("Private network URLs are blocked.");
+    }
+
+    const res = await fetch(parsed.toString(), {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (compatible; AskivoLogoFetcher/1.0)",
+        Accept: "image/*,*/*;q=0.8",
+      },
+      signal: AbortSignal.timeout(8000),
+      redirect: "follow",
+    });
+    if (!res.ok) {
+      throw new Error(`Could not fetch image (HTTP ${res.status}).`);
+    }
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.byteLength > 4 * 1024 * 1024) {
+      throw new Error("Remote image exceeds 4 MB limit.");
+    }
+    const headerType = res.headers.get("content-type")?.split(";")[0]?.trim() || "";
+    const mime = headerType.startsWith("image/") ? headerType : "image/png";
+    return { dataUrl: `data:${mime};base64,${buf.toString("base64")}` };
+  });
