@@ -400,8 +400,10 @@ function WorkspaceAdminDetailPage() {
 
   const enterWorkspace = () => {
     if (typeof window !== "undefined") {
-      localStorage.setItem("askivo_active_workspace_id", w.id);
-      window.location.assign("/");
+      if (state?.userId) {
+        localStorage.setItem(`askivo_active_workspace_${state.userId}`, w.id);
+      }
+      window.location.assign(`/?w=${encodeURIComponent(w.id)}`);
     }
   };
 
