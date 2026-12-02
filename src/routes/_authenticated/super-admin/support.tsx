@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, LifeBuoy, Search, Send } from "lucide-react";
+import { Check, Copy, ExternalLink, LifeBuoy, Search, Send } from "lucide-react";
 import { toast } from "sonner";
 import { pageHead } from "@/lib/head";
 import {
@@ -47,6 +47,18 @@ function PlatformSupportAdminPage() {
   const [replyBody, setReplyBody] = useState("");
   const [resolutionNotes, setResolutionNotes] = useState("");
   const [sending, setSending] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const copyTicketId = async (id: string) => {
+    try {
+      await navigator.clipboard.writeText(id);
+      setCopiedId(id);
+      toast.success("Ticket ID copied");
+      setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 2000);
+    } catch {
+      toast.error("Could not copy Ticket ID");
+    }
+  };
 
   const tickets = (q.data?.tickets ?? []) as PlatformSupportTicket[];
   const messages = q.data?.messages ?? [];
@@ -57,6 +69,7 @@ function PlatformSupportAdminPage() {
       if (statusFilter !== "all" && t.status !== statusFilter) return false;
       if (!query) return true;
       return (
+        t.id.toLowerCase().includes(query) ||
         t.subject.toLowerCase().includes(query) ||
         (t.companyName || "").toLowerCase().includes(query) ||
         t.createdByEmail.toLowerCase().includes(query)
@@ -160,6 +173,9 @@ function PlatformSupportAdminPage() {
                 <p className="text-[11px] text-[#6B7280] truncate">
                   {t.createdByName} · {t.priority} · {new Date(t.updatedAt).toLocaleDateString()}
                 </p>
+                <p className="mt-1 font-mono text-[10px] text-[#6B7280] truncate">
+                  ID: {t.id}
+                </p>
               </button>
             ))}
           </div>
@@ -175,6 +191,23 @@ function PlatformSupportAdminPage() {
                       <p className="text-xs text-[#6B7280]">
                         {active.companyName} · From {active.createdByName} ({active.createdByEmail})
                       </p>
+                      <div className="mt-1.5 flex items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E9E4DC] bg-[#FAF8F5] px-2.5 py-0.5 font-mono text-[11px] text-[#171717]">
+                          Ticket ID: {active.id}
+                          <button
+                            type="button"
+                            onClick={() => void copyTicketId(active.id)}
+                            className="inline-flex items-center text-[#008080] hover:text-[#006666] cursor-pointer"
+                            title="Copy Ticket ID"
+                          >
+                            {copiedId === active.id ? (
+                              <Check className="size-3" />
+                            ) : (
+                              <Copy className="size-3" />
+                            )}
+                          </button>
+                        </span>
+                      </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <Select

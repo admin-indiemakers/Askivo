@@ -28,6 +28,7 @@ import {
   deleteWorkspaceAdminFn,
   getWorkspaceAdminDetailFn,
   inviteWorkspaceMemberFn,
+  listPlatformSupportAdminFn,
   manageWorkspaceMembershipAdminFn,
   revokeSupportAccessFn,
   revokeWorkspaceInvitationFn,
@@ -41,6 +42,8 @@ import type {
   BillingCycle,
   ModuleKey,
   PaymentStatus,
+  PlatformSupportMessage,
+  PlatformSupportTicket,
   SubscriptionStatus,
   WorkspaceAiPolicy,
 } from "@/lib/saas-types";
@@ -96,6 +99,7 @@ function WorkspaceAdminDetailPage() {
   const updateSub = useServerFn(updateSubscriptionAdminFn);
   const startSupport = useServerFn(startSupportAccessFn);
   const revokeSupport = useServerFn(revokeSupportAccessFn);
+  const listSupport = useServerFn(listPlatformSupportAdminFn);
 
   const q = useQuery({
     queryKey: ["sa-workspace-detail", workspaceId],
@@ -147,7 +151,54 @@ function WorkspaceAdminDetailPage() {
   const [supportReason, setSupportReason] = useState("");
   const [supportDuration, setSupportDuration] = useState(30);
   const [supportTicketId, setSupportTicketId] = useState("");
+  const [lastAutoTicketId, setLastAutoTicketId] = useState<string | null>(null);
   const [startingSupport, setStartingSupport] = useState(false);
+
+  const supportQuery = useQuery({
+    queryKey: ["sa-support"],
+    queryFn: () => listSupport(),
+    enabled: supportModalOpen,
+  });
+
+  const supportTickets = (supportQuery.data?.tickets ?? []) as PlatformSupportTicket[];
+  const supportMessages = (supportQuery.data?.messages ?? []) as PlatformSupportMessage[];
+  const trimmedTicketId = supportTicketId.trim().toLowerCase();
+  const matchedTicket = trimmedTicketId
+    ? supportTickets.find((t) => t.id.toLowerCase() === trimmedTicketId) ?? null
+    : null;
+  const workspaceOpenTickets = supportTickets.filter(
+    (t) => t.workspaceId === workspaceId && (t.status === "open" || t.status === "in_progress"),
+  );
+
+  useEffect(() => {
+    if (!matchedTicket) {
+      if (!trimmedTicketId && lastAutoTicketId !== null) {
+        setLastAutoTicketId(null);
+      }
+      return;
+    }
+    if (lastAutoTicketId === matchedTicket.id) return;
+
+    const firstMsg =
+      supportMessages.find(
+        (m) => m.ticketId === matchedTicket.id && m.senderRole !== "super_admin",
+      ) ?? supportMessages.find((m) => m.ticketId === matchedTicket.id);
+
+    const detailSnippet = firstMsg?.body?.trim()
+      ? ` — ${firstMsg.body.trim().slice(0, 220)}`
+      : "";
+    setSupportReason(
+      `Investigating ticket #${matchedTicket.id.slice(0, 8)} (${matchedTicket.priority}): ${matchedTicket.subject}${detailSnippet}`,
+    );
+    setSupportDuration(
+      matchedTicket.priority === "urgent" || matchedTicket.priority === "high"
+        ? 60
+        : matchedTicket.priority === "low"
+          ? 15
+          : 30,
+    );
+    setLastAutoTicketId(matchedTicket.id);
+  }, [matchedTicket, trimmedTicketId, lastAutoTicketId, supportMessages]);
 
   // Delete Modal
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -1317,10 +1368,50 @@ function WorkspaceAdminDetailPage() {
                 <Input
                   value={supportTicketId}
                   onChange={(e) => setSupportTicketId(e.target.value)}
-                  placeholder="Optional reference"
+                  placeholder="Paste ticket ID to auto-fill"
                 />
               </div>
             </div>
+            {matchedTicket ? (
+              <div className="rounded-xl border border-[#008080]/25 bg-[#008080]/5 p-2.5 text-[11px] space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[#171717] truncate">
+                    {matchedTicket.subject}
+                  </span>
+                  <SaStatusPill status={matchedTicket.status} />
+                </div>
+                <p className="text-[#6B7280] truncate">
+                  {matchedTicket.createdByName} ({matchedTicket.createdByEmail}) · {matchedTicket.priority} priority
+                </p>
+                {matchedTicket.workspaceId !== w.id && (
+                  <p className="text-amber-700 font-medium">
+                    Note: this ticket belongs to another workspace ({matchedTicket.companyName || matchedTicket.workspaceId}).
+                  </p>
+                )}
+              </div>
+            ) : trimmedTicketId && !supportQuery.isLoading ? (
+              <p className="text-[11px] text-[#6B7280]">
+                No support ticket found for this ID (still allowed as an external reference).
+              </p>
+            ) : workspaceOpenTickets.length > 0 ? (
+              <div className="space-y-1">
+                <p className="text-[11px] font-medium text-[#6B7280]">
+                  Open tickets for this workspace (click to fill):
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {workspaceOpenTickets.slice(0, 3).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setSupportTicketId(t.id)}
+                      className="rounded-full border border-[#E9E4DC] bg-white px-2.5 py-0.5 text-[11px] text-[#171717] hover:border-[#008080] hover:text-[#008080] truncate max-w-full cursor-pointer"
+                    >
+                      {t.subject}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
             <div className="flex justify-end gap-2 pt-2">
               <Button
                 type="button"
