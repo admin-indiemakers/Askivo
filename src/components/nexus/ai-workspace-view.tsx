@@ -781,6 +781,8 @@ function WorkspaceChatSession({
   const {
     isListening,
     isTranscribing,
+    voiceMode,
+    micLevel,
     transcript: liveTranscript,
     selectedLanguage,
     setSelectedLanguage,
@@ -972,8 +974,25 @@ function WorkspaceChatSession({
                       ? "Transcribing your voice…"
                       : liveTranscript
                         ? `Listening: "${liveTranscript}"`
-                        : "Listening… speak now (click Done when finished)"}
+                        : voiceMode === "recorder"
+                          ? micLevel > 0.05
+                            ? "Hearing your voice… click Done to transcribe"
+                            : "Recording… speak into your mic, then click Done"
+                          : "Listening… speak now (click Done when finished)"}
                   </span>
+                  {isListening && voiceMode === "recorder" && (
+                    <span className="flex items-end gap-0.5 h-3 shrink-0" aria-hidden="true">
+                      {[0.25, 0.5, 0.85, 0.45].map((thresh, i) => (
+                        <span
+                          key={i}
+                          className="w-1 rounded-full bg-red-500 transition-all duration-75"
+                          style={{
+                            height: `${Math.max(25, Math.min(100, Math.round((micLevel / thresh) * 100)))}%`,
+                          }}
+                        />
+                      ))}
+                    </span>
+                  )}
                 </div>
                 {isListening && (
                   <button
@@ -1347,8 +1366,25 @@ function WorkspaceChatSession({
                           ? "Transcribing your voice…"
                           : liveTranscript
                             ? `Listening: "${liveTranscript}"`
-                            : "Listening… speak now (click Done when finished)"}
+                            : voiceMode === "recorder"
+                              ? micLevel > 0.05
+                                ? "Hearing your voice… click Done to transcribe"
+                                : "Recording… speak into your mic, then click Done"
+                              : "Listening… speak now (click Done when finished)"}
                       </span>
+                      {isListening && voiceMode === "recorder" && (
+                        <span className="flex items-end gap-0.5 h-3 shrink-0" aria-hidden="true">
+                          {[0.25, 0.5, 0.85, 0.45].map((thresh, i) => (
+                            <span
+                              key={i}
+                              className="w-1 rounded-full bg-red-500 transition-all duration-75"
+                              style={{
+                                height: `${Math.max(25, Math.min(100, Math.round((micLevel / thresh) * 100)))}%`,
+                              }}
+                            />
+                          ))}
+                        </span>
+                      )}
                     </div>
                     {isListening && (
                       <button

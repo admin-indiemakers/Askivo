@@ -223,6 +223,8 @@ export function useSpeechToText({
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [transcript, setTranscript] = useState("");
   const [selectedLanguage, setSelectedLanguage] = useState("en-IN");
+  const [voiceMode, setVoiceMode] = useState<"webspeech" | "recorder" | null>(null);
+  const [micLevel, setMicLevel] = useState(0);
 
   const onTranscriptRef = useRef(onTranscript);
   onTranscriptRef.current = onTranscript;
@@ -232,9 +234,12 @@ export function useSpeechToText({
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const sttAbortRef = useRef<AbortController | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const meterRafRef = useRef<number | null>(null);
   const isActiveRef = useRef<boolean>(false);
   const modeRef = useRef<"webspeech" | "recorder" | null>(null);
   const fallbackAttemptedRef = useRef<boolean>(false);
+  const finalSoFarRef = useRef<string>("");
 
   const hasWebSpeech =
     typeof window !== "undefined" && Boolean(getSpeechRecognitionConstructor());
@@ -246,6 +251,15 @@ export function useSpeechToText({
   const isSupported = hasWebSpeech || hasMediaRecorder;
 
   const cleanupMediaStream = useCallback(() => {
+    if (meterRafRef.current !== null) {
+      cancelAnimationFrame(meterRafRef.current);
+      meterRafRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      void audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    setMicLevel(0);
     if (mediaStreamRef.current) {
       mediaStreamRef.current.getTracks().forEach((t) => t.stop());
       mediaStreamRef.current = null;
@@ -328,6 +342,37 @@ export function useSpeechToText({
       }
       mediaStreamRef.current = stream;
       audioChunksRef.current = [];
+      setVoiceMode("recorder");
+
+      try {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          audioCtxRef.current = ctx;
+          const src = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 256;
+          src.connect(analyser);
+          const data = new Uint8Array(analyser.frequencyBinCount);
+          const tick = () => {
+            if (!isActiveRef.current) return;
+            analyser.getByteTimeDomainData(data);
+            let sum = 0;
+            for (let i = 0; i < data.length; i++) {
+              const v = ((data[i] ?? 128) - 128) / 128;
+              sum += v * v;
+            }
+            const rms = Math.sqrt(sum / data.length);
+            setMicLevel(Math.min(1, rms * 6));
+            meterRafRef.current = requestAnimationFrame(tick);
+          };
+          meterRafRef.current = requestAnimationFrame(tick);
+        }
+      } catch {
+        /* non-fatal if audio meter fails */
+      }
 
       const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
         ? "audio/webm;codecs=opus"
@@ -415,6 +460,8 @@ export function useSpeechToText({
 
       fallbackAttemptedRef.current = false;
       isActiveRef.current = true;
+      finalSoFarRef.current = "";
+      setTranscript("");
 
       const SpeechRecognition = getSpeechRecognitionConstructor();
       if (!SpeechRecognition) {
@@ -425,17 +472,16 @@ export function useSpeechToText({
       const recognition = new SpeechRecognition();
       recognitionRef.current = recognition;
       modeRef.current = "webspeech";
+      setVoiceMode("webspeech");
       recognition.continuous = true;
       recognition.interimResults = true;
       recognition.lang = langOverride || selectedLanguage;
 
-      let finalSoFar = "";
       let shouldFallbackToRecorder = false;
 
       recognition.onstart = () => {
         if (!isActiveRef.current) return;
         setIsListening(true);
-        setTranscript("");
       };
 
       recognition.onresult = (event: SpeechRecognitionEvent) => {
@@ -445,12 +491,12 @@ export function useSpeechToText({
           const res = event.results[i];
           if (!res || !res[0]) continue;
           if (res.isFinal) {
-            finalSoFar += res[0].transcript + " ";
+            finalSoFarRef.current += res[0].transcript + " ";
           } else {
             interim += res[0].transcript;
           }
         }
-        const full = (finalSoFar + interim).trim();
+        const full = (finalSoFarRef.current + interim).trim();
         if (!isActiveRef.current || !full) return;
         setTranscript(full);
         onTranscriptRef.current?.(full);
@@ -563,6 +609,8 @@ export function useSpeechToText({
     isSupported,
     isListening,
     isTranscribing,
+    voiceMode,
+    micLevel,
     transcript,
     selectedLanguage,
     setSelectedLanguage,
