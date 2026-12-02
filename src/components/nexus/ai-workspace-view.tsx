@@ -110,17 +110,19 @@ export function AiWorkspaceView({ routeThreadId }: AiWorkspaceViewProps) {
   const activeThreadId = routeThreadId ?? ui.activeAiThreadId;
   const [sarvamCallOpen, setSarvamCallOpen] = useState(false);
   const [newChatSessionCounter, setNewChatSessionCounter] = useState(0);
+  const skipAutoRestoreRef = useRef(false);
 
   // Sync routeThreadId with global store if changed via URL
   useEffect(() => {
     if (routeThreadId) {
+      skipAutoRestoreRef.current = false;
       ui.setActiveAiThreadId(routeThreadId);
     }
   }, [routeThreadId, ui]);
 
   // Auto-restore / redirect to previous active thread when visiting /ai
   useEffect(() => {
-    if (routeThreadId) return;
+    if (routeThreadId || skipAutoRestoreRef.current) return;
 
     if (!threadsQuery.data || threadsQuery.data.length === 0) return;
 
@@ -136,11 +138,16 @@ export function AiWorkspaceView({ routeThreadId }: AiWorkspaceViewProps) {
   }, [threadsQuery.data, routeThreadId, ui, navigate]);
 
   const openThread = (id: string) => {
+    skipAutoRestoreRef.current = false;
     ui.setActiveAiThreadId(id);
     void navigate({ to: "/ai/$threadId", params: { threadId: id } });
   };
 
   const handleNewChat = () => {
+    skipAutoRestoreRef.current = true;
+    if (typeof window !== "undefined") {
+      localStorage.removeItem("nexus_active_ai_thread");
+    }
     ui.setActiveAiThreadId(null);
     setNewChatSessionCounter((c) => c + 1);
     void navigate({ to: "/ai" });
@@ -152,6 +159,10 @@ export function AiWorkspaceView({ routeThreadId }: AiWorkspaceViewProps) {
       await remove({ data: { id } });
       await qc.invalidateQueries({ queryKey: ["ai-threads", wsId] });
       if (id === activeThreadId) {
+        skipAutoRestoreRef.current = true;
+        if (typeof window !== "undefined") {
+          localStorage.removeItem("nexus_active_ai_thread");
+        }
         ui.setActiveAiThreadId(null);
         setNewChatSessionCounter((c) => c + 1);
         void navigate({ to: "/ai" });

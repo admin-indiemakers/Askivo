@@ -184,6 +184,7 @@ interface SpeechRecognitionErrorEvent extends Event {
 interface SpeechRecognitionInstance extends EventTarget {
   continuous: boolean;
   interimResults: boolean;
+  maxAlternatives: number;
   lang: string;
   onstart: ((this: SpeechRecognitionInstance, ev: Event) => void) | null;
   onresult: ((this: SpeechRecognitionInstance, ev: SpeechRecognitionEvent) => void) | null;
@@ -421,7 +422,6 @@ export function useSpeechToText({
       let fatalError = false;
       let lastStartAt = 0;
       let rapidEmptyStops = 0;
-      let shouldFallbackToRecorder = false;
 
       const launch = () => {
         const recognition = new SpeechRecognition();
@@ -539,18 +539,6 @@ export function useSpeechToText({
           setIsListening(false);
           toast.error("Could not start microphone listening.");
         }
-        console.warn("[Voice] recognition error", event.error);
-
-        if (
-          (event.error === "network" || event.error === "service-not-allowed") &&
-          hasMediaRecorder &&
-          !fallbackAttemptedRef.current
-        ) {
-          fallbackAttemptedRef.current = true;
-          shouldFallbackToRecorder = true;
-          return;
-        }
-
       };
 
       setTranscript("");
