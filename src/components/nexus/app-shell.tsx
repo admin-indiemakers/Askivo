@@ -349,7 +349,7 @@ function SidebarNav({
                 title={displayWorkspaceTitle}
               >
                 <img
-                  src={activeWs?.logoUrl || settings.branding.logoUrl || askivoMark}
+                  src={settings.branding.logoUrl || activeWs?.logoUrl || askivoMark}
                   alt={displayWorkspaceTitle}
                   className="size-7 rounded-lg object-contain"
                 />
@@ -379,7 +379,7 @@ function SidebarNav({
                 )}
               >
                 <img
-                  src={activeWs?.logoUrl || settings.branding.logoUrl || askivoMark}
+                  src={settings.branding.logoUrl || activeWs?.logoUrl || askivoMark}
                   alt={displayWorkspaceTitle}
                   className="size-7 rounded-lg object-contain shrink-0"
                 />
@@ -1404,7 +1404,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     aria-label="Askivo home"
                   >
                     <img
-                      src={state?.activeWorkspace?.logoUrl || settings.branding.logoUrl || askivoMark}
+                      src={settings.branding.logoUrl || state?.activeWorkspace?.logoUrl || askivoMark}
                       alt={state?.activeWorkspace?.companyName || settings.branding.name || "Askivo logo"}
                       className="size-7 rounded-lg object-contain shadow-2xs group-hover:scale-105 transition-transform shrink-0"
                     />

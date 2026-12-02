@@ -51,7 +51,8 @@ export const saveWorkspaceSettingsFn = createServerFn({ method: "POST" })
       requireAdminRole,
       saveWorkspaceSettingsServer,
     } = await import("./workspace-settings.server");
-    const { resolveWorkspaceAuthorization, writePlatformAuditLog } = await import("./saas.server");
+    const { getOptionalAdminClient, resolveWorkspaceAuthorization, writePlatformAuditLog } =
+      await import("./saas.server");
 
     const workspaceId = data.workspaceId || "ws-default";
     await requireAdminRole(context.supabase, context.userId, workspaceId);
@@ -90,6 +91,20 @@ export const saveWorkspaceSettingsFn = createServerFn({ method: "POST" })
       workspaceId,
       ceiling,
     );
+
+    try {
+      const adminDb = (await getOptionalAdminClient()) || context.supabase;
+      const nextName = updated.branding.name?.trim();
+      await adminDb
+        .from("workspaces")
+        .update({
+          logo_url: updated.branding.logoUrl?.trim() || null,
+          ...(nextName ? { name: nextName } : {}),
+        })
+        .eq("id", workspaceId);
+    } catch {
+      // Non-fatal if workspaces table update is unavailable
+    }
 
     await writePlatformAuditLog(context.supabase, {
       actorUserId: context.userId,
