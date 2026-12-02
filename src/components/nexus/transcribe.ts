@@ -31,16 +31,7 @@ export async function transcribeClip(
     body: form,
     headers,
   });
-  if (!res.ok || !res.body) {
-    let msg = `Couldn't hear that (${res.status})`;
-    try {
-      const errJson = (await res.json()) as { error?: string };
-      if (errJson?.error) msg = errJson.error;
-    } catch {
-      /* ignore */
-    }
-    throw new Error(msg);
-  }
+  if (!res.ok || !res.body) throw new Error(`Couldn't hear that (${res.status})`);
   let text = "",
     final: string | null = null;
   const parser = createParser({
