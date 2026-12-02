@@ -614,9 +614,7 @@ function WorkspaceChatSession({
     Array<{ name: string; size: number; text: string; isImage?: boolean }>
   >([]);
 
-  const handleDocumentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const processAttachedFile = async (file: File) => {
     setIsExtractingDoc(true);
     const toastId = toast.loading(`Processing "${file.name}"...`);
     try {
@@ -694,7 +692,31 @@ function WorkspaceChatSession({
       toast.error(`Error reading "${file.name}": ${(err as Error)?.message || "Failed to parse file"}`, { id: toastId });
     } finally {
       setIsExtractingDoc(false);
-      if (e.target) e.target.value = "";
+    }
+  };
+
+  const handleDocumentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await processAttachedFile(file);
+    if (e.target) e.target.value = "";
+  };
+
+  const handlePaste = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (const item of Array.from(items)) {
+      if (item.kind === "file" && item.type.startsWith("image/")) {
+        const blob = item.getAsFile();
+        if (!blob) continue;
+        e.preventDefault();
+        const ext = blob.type.split("/")[1] || "png";
+        const namedFile = new File([blob], `pasted-image-${Date.now()}.${ext}`, {
+          type: blob.type || "image/png",
+        });
+        await processAttachedFile(namedFile);
+        return;
+      }
     }
   };
 
@@ -912,6 +934,13 @@ function WorkspaceChatSession({
   }, []);
 
   useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 150)}px`;
+  }, [input]);
+
+  useEffect(() => {
     if (messages.length > 0) {
       messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }
@@ -998,9 +1027,10 @@ function WorkspaceChatSession({
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
+              onPaste={(e) => void handlePaste(e)}
               placeholder="Ask anything about your projects, tasks, or team..."
               rows={2}
-              className="w-full bg-transparent resize-none border-0 p-0 text-base text-[#111111] placeholder:text-[#999999] focus:outline-none focus:ring-0 min-h-[58px] max-h-40 leading-relaxed"
+              className="w-full bg-transparent resize-none border-0 p-0 text-base text-[#111111] placeholder:text-[#999999] focus:outline-none focus:ring-0 min-h-[58px] max-h-[150px] overflow-y-auto leading-relaxed"
             />
 
             {/* Bottom controls bar: limit circle at bottom-left, mic & circular send at bottom-right */}
@@ -1309,9 +1339,10 @@ function WorkspaceChatSession({
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={handleKeyDown}
+                  onPaste={(e) => void handlePaste(e)}
                   placeholder="Ask a follow up question or assign tasks..."
                   rows={1}
-                  className="w-full bg-transparent resize-none border-0 p-0 text-sm text-[#111111] placeholder:text-[#999999] focus:outline-none focus:ring-0 min-h-[28px] max-h-32 leading-relaxed py-0.5"
+                  className="w-full bg-transparent resize-none border-0 p-0 text-sm text-[#111111] placeholder:text-[#999999] focus:outline-none focus:ring-0 min-h-[28px] max-h-[150px] overflow-y-auto leading-relaxed py-0.5"
                 />
 
                 <div className="flex items-center justify-between pt-1.5 border-t border-[#EAEAEA]/50 mt-1">
