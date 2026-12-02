@@ -776,16 +776,31 @@ function WorkspaceChatSession({
     [workspaceId],
   );
 
+  const voiceBaseInputRef = useRef("");
+
   const {
     isListening,
+    isTranscribing,
+    transcript: liveTranscript,
     selectedLanguage,
     setSelectedLanguage,
     toggleListening,
     stopListening,
     resetTranscript,
   } = useSpeechToText({
-    onTranscript: (spoken) => setInput(spoken),
+    workspaceId,
+    onTranscript: (spoken) => {
+      const base = voiceBaseInputRef.current.trim();
+      setInput(base ? `${base} ${spoken}` : spoken);
+    },
   });
+
+  const handleToggleVoice = () => {
+    if (!isListening && !isTranscribing) {
+      voiceBaseInputRef.current = input;
+    }
+    toggleListening();
+  };
 
   const {
     isSpeaking,
@@ -944,6 +959,33 @@ function WorkspaceChatSession({
 
           {/* Wide rounded prompt composer */}
           <div className="w-full rounded-3xl border border-[#EAEAEA] bg-white shadow-[0_2px_14px_rgba(0,0,0,0.03)] hover:border-[#D0D0D0] focus-within:border-[#111111] focus-within:shadow-[0_4px_24px_rgba(0,0,0,0.06)] transition-all p-3.5 sm:p-4.5">
+            {(isListening || isTranscribing) && (
+              <div className="mb-2.5 flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-700">
+                <div className="flex items-center gap-2 min-w-0">
+                  {isTranscribing ? (
+                    <Loader2 className="size-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <span className="size-2 rounded-full bg-red-500 animate-ping shrink-0" />
+                  )}
+                  <span className="font-medium truncate">
+                    {isTranscribing
+                      ? "Transcribing your voice…"
+                      : liveTranscript
+                        ? `Listening: "${liveTranscript}"`
+                        : "Listening… speak now (click Done when finished)"}
+                  </span>
+                </div>
+                {isListening && (
+                  <button
+                    type="button"
+                    onClick={stopListening}
+                    className="shrink-0 rounded-full bg-red-600 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-red-700 cursor-pointer"
+                  >
+                    Done
+                  </button>
+                )}
+              </div>
+            )}
             {/* Attached Document Chips */}
             {attachedDocs.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 mb-2.5 pb-2 border-b border-[#F0F0F0]">
@@ -1049,16 +1091,27 @@ function WorkspaceChatSession({
                 {/* Microphone Voice button */}
                 <button
                   type="button"
-                  onClick={toggleListening}
+                  onClick={handleToggleVoice}
+                  disabled={isTranscribing}
                   className={cn(
                     "p-2 rounded-full transition-all cursor-pointer",
                     isListening
                       ? "bg-red-500 text-white animate-pulse"
-                      : "text-[#777777] hover:text-[#111111] hover:bg-[#F0F0F0]",
+                      : isTranscribing
+                        ? "bg-amber-100 text-amber-700 cursor-wait"
+                        : "text-[#777777] hover:text-[#111111] hover:bg-[#F0F0F0]",
                   )}
-                  title={isListening ? "Listening... click to stop" : "Voice dictation"}
+                  title={
+                    isTranscribing
+                      ? "Transcribing voice..."
+                      : isListening
+                        ? "Listening... click to stop"
+                        : "Voice dictation"
+                  }
                 >
-                  {isListening ? (
+                  {isTranscribing ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : isListening ? (
                     <MicOff className="size-4" />
                   ) : (
                     <Mic className="size-4 stroke-[1.8]" />
@@ -1281,6 +1334,34 @@ function WorkspaceChatSession({
                   </div>
                 )}
 
+                {(isListening || isTranscribing) && (
+                  <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-700">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {isTranscribing ? (
+                        <Loader2 className="size-3.5 animate-spin shrink-0" />
+                      ) : (
+                        <span className="size-2 rounded-full bg-red-500 animate-ping shrink-0" />
+                      )}
+                      <span className="font-medium truncate">
+                        {isTranscribing
+                          ? "Transcribing your voice…"
+                          : liveTranscript
+                            ? `Listening: "${liveTranscript}"`
+                            : "Listening… speak now (click Done when finished)"}
+                      </span>
+                    </div>
+                    {isListening && (
+                      <button
+                        type="button"
+                        onClick={stopListening}
+                        className="shrink-0 rounded-full bg-red-600 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-red-700 cursor-pointer"
+                      >
+                        Done
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 <textarea
                   ref={textareaRef}
                   value={input}
@@ -1326,16 +1407,31 @@ function WorkspaceChatSession({
 
                     <button
                       type="button"
-                      onClick={toggleListening}
+                      onClick={handleToggleVoice}
+                      disabled={isTranscribing}
                       className={cn(
                         "p-1 rounded-full transition-all cursor-pointer",
                         isListening
                           ? "bg-red-500 text-white animate-pulse"
-                          : "text-[#777777] hover:text-[#111111] hover:bg-[#F0F0F0]/70",
+                          : isTranscribing
+                            ? "bg-amber-100 text-amber-700 cursor-wait"
+                            : "text-[#777777] hover:text-[#111111] hover:bg-[#F0F0F0]/70",
                       )}
-                      title={isListening ? "Listening... click to stop" : "Voice input"}
+                      title={
+                        isTranscribing
+                          ? "Transcribing voice..."
+                          : isListening
+                            ? "Listening... click to stop"
+                            : "Voice input"
+                      }
                     >
-                      {isListening ? <MicOff className="size-3.5" /> : <Mic className="size-3.5" />}
+                      {isTranscribing ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : isListening ? (
+                        <MicOff className="size-3.5" />
+                      ) : (
+                        <Mic className="size-3.5" />
+                      )}
                     </button>
 
                     <button

@@ -1,6 +1,7 @@
 // Speech recognition (STT) and voice synthesis (TTS) helper for Nexus AI
 import { useState, useEffect, useRef, useCallback } from "react";
 import { toast } from "sonner";
+import { transcribeClip } from "@/components/nexus/transcribe";
 
 export interface VoiceLanguage {
   code: string;
@@ -208,35 +209,84 @@ function getSpeechRecognitionConstructor(): SpeechRecognitionConstructor | undef
   return win.SpeechRecognition || win.webkitSpeechRecognition;
 }
 
-/** Hook for speech-to-text using Browser Web Speech API */
+/** Hook for speech-to-text using Browser Web Speech API with MediaRecorder + /api/stt fallback */
 export function useSpeechToText({
   onTranscript,
-  onAutoSubmit,
+  onAutoSubmit: _onAutoSubmit,
+  workspaceId,
 }: {
   onTranscript?: (text: string) => void;
   onAutoSubmit?: (text: string) => void;
+  workspaceId?: string;
 }) {
   const [isListening, setIsListening] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
   const [transcript, setTranscript] = useState("");
   const [selectedLanguage, setSelectedLanguage] = useState("en-IN");
+
+  const onTranscriptRef = useRef(onTranscript);
+  onTranscriptRef.current = onTranscript;
+
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const sttAbortRef = useRef<AbortController | null>(null);
   const isActiveRef = useRef<boolean>(false);
-  const isSupported = typeof window !== "undefined" && Boolean(getSpeechRecognitionConstructor());
+  const modeRef = useRef<"webspeech" | "recorder" | null>(null);
+  const fallbackAttemptedRef = useRef<boolean>(false);
+
+  const hasWebSpeech =
+    typeof window !== "undefined" && Boolean(getSpeechRecognitionConstructor());
+  const hasMediaRecorder =
+    typeof window !== "undefined" &&
+    typeof navigator !== "undefined" &&
+    Boolean(navigator.mediaDevices?.getUserMedia) &&
+    typeof MediaRecorder !== "undefined";
+  const isSupported = hasWebSpeech || hasMediaRecorder;
+
+  const cleanupMediaStream = useCallback(() => {
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+    }
+  }, []);
 
   const stopListening = useCallback(() => {
     isActiveRef.current = false;
+    if (modeRef.current === "recorder" && mediaRecorderRef.current) {
+      try {
+        if (mediaRecorderRef.current.state !== "inactive") {
+          mediaRecorderRef.current.stop();
+        }
+      } catch {
+        cleanupMediaStream();
+      }
+      setIsListening(false);
+      return;
+    }
+    modeRef.current = null;
     if (recognitionRef.current) {
       try {
-        recognitionRef.current.abort();
+        recognitionRef.current.stop();
       } catch {
-        /* ignore */
+        try {
+          recognitionRef.current.abort();
+        } catch {
+          /* ignore */
+        }
       }
     }
     setIsListening(false);
-  }, []);
+  }, [cleanupMediaStream]);
 
   const resetTranscript = useCallback(() => {
     isActiveRef.current = false;
+    modeRef.current = null;
+    if (sttAbortRef.current) {
+      sttAbortRef.current.abort();
+      sttAbortRef.current = null;
+    }
     if (recognitionRef.current) {
       try {
         recognitionRef.current.abort();
@@ -244,15 +294,114 @@ export function useSpeechToText({
         /* ignore */
       }
     }
+    if (mediaRecorderRef.current) {
+      try {
+        mediaRecorderRef.current.ondataavailable = null;
+        mediaRecorderRef.current.onstop = null;
+        if (mediaRecorderRef.current.state !== "inactive") {
+          mediaRecorderRef.current.stop();
+        }
+      } catch {
+        /* ignore */
+      }
+      mediaRecorderRef.current = null;
+    }
+    cleanupMediaStream();
+    audioChunksRef.current = [];
     setIsListening(false);
+    setIsTranscribing(false);
     setTranscript("");
-  }, []);
+  }, [cleanupMediaStream]);
+
+  const startMediaRecorder = useCallback(async () => {
+    if (!hasMediaRecorder) {
+      toast.error("Voice recording is not supported in this browser.");
+      isActiveRef.current = false;
+      setIsListening(false);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!isActiveRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      mediaStreamRef.current = stream;
+      audioChunksRef.current = [];
+
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+        ? "audio/webm;codecs=opus"
+        : MediaRecorder.isTypeSupported("audio/webm")
+          ? "audio/webm"
+          : MediaRecorder.isTypeSupported("audio/mp4")
+            ? "audio/mp4"
+            : "";
+
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+      modeRef.current = "recorder";
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          audioChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        cleanupMediaStream();
+        mediaRecorderRef.current = null;
+        modeRef.current = null;
+        const chunks = audioChunksRef.current;
+        audioChunksRef.current = [];
+        if (chunks.length === 0) {
+          setIsListening(false);
+          return;
+        }
+        const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+        if (blob.size < 400) {
+          setIsListening(false);
+          return;
+        }
+        const ctrl = new AbortController();
+        sttAbortRef.current = ctrl;
+        setIsTranscribing(true);
+        try {
+          const text = await transcribeClip(blob, ctrl.signal, workspaceId);
+          if (text) {
+            setTranscript(text);
+            onTranscriptRef.current?.(text);
+          } else {
+            toast.info("Could not catch any speech. Please try again.");
+          }
+        } catch (err) {
+          if ((err as Error)?.name !== "AbortError") {
+            toast.error((err as Error)?.message || "Voice transcription failed.");
+          }
+        } finally {
+          sttAbortRef.current = null;
+          setIsTranscribing(false);
+        }
+      };
+
+      recorder.start(250);
+      setIsListening(true);
+      setTranscript("");
+    } catch (err) {
+      console.error("[Voice] MediaRecorder start failed", err);
+      toast.error("Microphone access denied or unavailable.");
+      isActiveRef.current = false;
+      modeRef.current = null;
+      setIsListening(false);
+      cleanupMediaStream();
+    }
+  }, [hasMediaRecorder, cleanupMediaStream, workspaceId]);
 
   const startListening = useCallback(
     (langOverride?: string) => {
-      const SpeechRecognition = getSpeechRecognitionConstructor();
-      if (!isSupported || !SpeechRecognition) {
-        toast.error("Voice input is not supported in this browser. Please use Chrome or Edge.");
+      if (!isSupported) {
+        toast.error("Voice input is not supported in this browser.");
         return;
       }
 
@@ -264,16 +413,27 @@ export function useSpeechToText({
         }
       }
 
+      fallbackAttemptedRef.current = false;
+      isActiveRef.current = true;
+
+      const SpeechRecognition = getSpeechRecognitionConstructor();
+      if (!SpeechRecognition) {
+        void startMediaRecorder();
+        return;
+      }
+
       const recognition = new SpeechRecognition();
       recognitionRef.current = recognition;
+      modeRef.current = "webspeech";
       recognition.continuous = true;
       recognition.interimResults = true;
       recognition.lang = langOverride || selectedLanguage;
 
       let finalSoFar = "";
+      let shouldFallbackToRecorder = false;
 
       recognition.onstart = () => {
-        isActiveRef.current = true;
+        if (!isActiveRef.current) return;
         setIsListening(true);
         setTranscript("");
       };
@@ -291,50 +451,92 @@ export function useSpeechToText({
           }
         }
         const full = (finalSoFar + interim).trim();
-        if (!isActiveRef.current) return;
+        if (!isActiveRef.current || !full) return;
         setTranscript(full);
-        onTranscript?.(full);
+        onTranscriptRef.current?.(full);
       };
 
       recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
-        if (event.error !== "aborted") {
-          console.warn("[Voice] recognition error", event.error);
+        if (event.error === "aborted") return;
+        if (event.error === "no-speech") {
+          // Keep listening on silence; onend will restart if still active
+          return;
         }
+        console.warn("[Voice] recognition error", event.error);
+
+        if (
+          (event.error === "network" || event.error === "service-not-allowed") &&
+          hasMediaRecorder &&
+          !fallbackAttemptedRef.current
+        ) {
+          fallbackAttemptedRef.current = true;
+          shouldFallbackToRecorder = true;
+          return;
+        }
+
         if (event.error === "not-allowed") {
           toast.error("Microphone access denied. Please allow microphone permissions.");
+        } else if (event.error === "audio-capture") {
+          toast.error("No microphone detected or microphone is in use.");
+        } else {
+          toast.error(`Voice recognition error: ${event.error}`);
         }
         isActiveRef.current = false;
+        modeRef.current = null;
         setIsListening(false);
       };
 
       recognition.onend = () => {
+        if (shouldFallbackToRecorder && isActiveRef.current) {
+          shouldFallbackToRecorder = false;
+          void startMediaRecorder();
+          return;
+        }
+        if (isActiveRef.current && modeRef.current === "webspeech") {
+          // Browser stopped after a pause; keep session alive while active
+          try {
+            recognition.start();
+            return;
+          } catch {
+            /* fall through to stop */
+          }
+        }
         isActiveRef.current = false;
+        modeRef.current = null;
         setIsListening(false);
       };
 
       try {
-        isActiveRef.current = true;
+        setIsListening(true);
         recognition.start();
       } catch (e) {
         console.error("[Voice] start failed", e);
-        isActiveRef.current = false;
-        setIsListening(false);
+        if (hasMediaRecorder) {
+          void startMediaRecorder();
+        } else {
+          isActiveRef.current = false;
+          modeRef.current = null;
+          setIsListening(false);
+        }
       }
     },
-    [isSupported, selectedLanguage, onTranscript],
+    [isSupported, selectedLanguage, hasMediaRecorder, startMediaRecorder],
   );
 
   const toggleListening = useCallback(() => {
+    if (isTranscribing) return;
     if (isListening) {
       stopListening();
     } else {
       startListening();
     }
-  }, [isListening, startListening, stopListening]);
+  }, [isListening, isTranscribing, startListening, stopListening]);
 
   useEffect(() => {
     return () => {
       isActiveRef.current = false;
+      modeRef.current = null;
+      if (sttAbortRef.current) sttAbortRef.current.abort();
       if (recognitionRef.current) {
         try {
           recognitionRef.current.abort();
@@ -342,12 +544,25 @@ export function useSpeechToText({
           /* ignore */
         }
       }
+      if (mediaRecorderRef.current) {
+        try {
+          mediaRecorderRef.current.ondataavailable = null;
+          mediaRecorderRef.current.onstop = null;
+          if (mediaRecorderRef.current.state !== "inactive") {
+            mediaRecorderRef.current.stop();
+          }
+        } catch {
+          /* ignore */
+        }
+      }
+      cleanupMediaStream();
     };
-  }, []);
+  }, [cleanupMediaStream]);
 
   return {
     isSupported,
     isListening,
+    isTranscribing,
     transcript,
     selectedLanguage,
     setSelectedLanguage,
