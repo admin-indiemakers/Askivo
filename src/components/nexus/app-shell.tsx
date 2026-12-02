@@ -51,6 +51,7 @@ import {
 } from "lucide-react";
 import askivoMark from "@/assets/askivo-mark.png";
 import { useWorkspaceSettings } from "@/lib/workspace-settings-hook";
+import { resolveProjectPermissions } from "@/lib/workspace-settings";
 import { canMemberAccessRoute } from "@/lib/entitlements";
 import { revokeSupportAccessFn } from "@/lib/saas.functions";
 import {
@@ -464,10 +465,12 @@ function SidebarNav({
               <ListChecks className="size-4 mr-2" />
               New task
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => ui.setCreateProjectOpen(true)}>
-              <FolderKanban className="size-4 mr-2" />
-              New project
-            </DropdownMenuItem>
+            {resolveProjectPermissions(settings, state.myRole, state.meId).create && (
+              <DropdownMenuItem onClick={() => ui.setCreateProjectOpen(true)}>
+                <FolderKanban className="size-4 mr-2" />
+                New project
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem
               onClick={() => void navigate({ to: "/notes", search: { create: true } })}
             >

@@ -6,6 +6,7 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { z } from "zod/v4";
 import type { Database, Json } from "@/integrations/supabase/types";
 import { toMember, toProject, toTask, type Role } from "@/lib/db-map";
+import { fetchWebsiteSnapshot } from "./web-snapshot.server";
 import type { Priority, Status } from "@/lib/types";
 import { daysUntil, isOverdue, projectStats } from "@/lib/selectors";
 import { canManage, ROLE_LABEL } from "@/lib/permissions";
@@ -720,6 +721,24 @@ function buildTools(
           deadline: input.deadline ?? null,
         });
         return r.ok ? { saved: true, project: r.data } : { saved: false, error: r.error };
+      },
+    }),
+    fetch_website_details: tool({
+      description:
+        "Fetch a public website URL to extract its title, site name, description, visible page content, contact emails, and logo/icon URLs (logoUrl, iconUrl, ogImage). Use this whenever the user shares a website URL or when a website URL appears in an uploaded screenshot and you need real project details and its website logo.",
+      inputSchema: z.object({
+        url: z.string().describe("Public http/https website URL or domain (e.g. https://sankaranbakery.com)"),
+      }),
+      execute: async ({ url }) => {
+        try {
+          const snap = await fetchWebsiteSnapshot(url);
+          return { ok: true, ...snap };
+        } catch (err) {
+          return {
+            ok: false,
+            error: err instanceof Error ? err.message : "Could not fetch website details.",
+          };
+        }
       },
     }),
     propose_bulk_changes: tool({
@@ -1475,9 +1494,13 @@ Rules:
        - If their bucket is empty (0 open tasks): explicitly write "🟢 Bucket is empty (0 active tasks — Available for work)".
        - If they have tasks: write the number of active tasks and any overdue tasks.
     3. NEVER return an empty text response or just call navigate_to_view without answering!
-- PROJECT LOGOS, EMOJIS, AND BRAND ICONS:
-  * You CAN add or update project logos and brand icons using update_project!
-  * When the user uploads an image, logo file, or asks to apply an uploaded logo to a project (e.g. "I uploaded lovere project logo here add that logo", "did u add lourve logo", "add logo to DeeYam"):
+- PROJECT LOGOS, EMOJIS, AND BRAND ICONS & WEBSITE DETAILS:
+  * You CAN add or update project logos and brand icons using update_project, AND you CAN fetch real website details & logos using fetch_website_details!
+  * When the user shares a website URL (or a website URL is visible in an uploaded screenshot) to create or update a project:
+    1. Call fetch_website_details({ url }) FIRST to retrieve the real site title, description, page content, and logoUrl / iconUrl / ogImage.
+    2. Use the fetched website details for the project's name, description, milestones, and tasks instead of guessing.
+    3. Use the website's logoUrl (or iconUrl / ogImage) as the icon parameter in update_project (do NOT set a full-page webpage screenshot as the project logo).
+  * When the user uploads a dedicated logo/icon file and asks to apply it to a project (e.g. "add logo to DeeYam"):
     1. Identify the target project (matches ID or name, e.g. "Lourve", "DeeYam", "Next Gen").
     2. Call update_project with the projectId/name and useUploadedImage: true (or icon: "use_uploaded_image").
     3. CRITICAL: NEVER output or copy raw Base64 data into the icon parameter! The backend automatically retrieves the uploaded image.
@@ -1818,6 +1841,23 @@ export async function handleChat(request: Request): Promise<Response> {
 
   // Replay history without earlier reasoning items (stateless gateway).
   const latestUploadedImage = extractLatestUploadedImage(messages);
+  let lastUserWithImageIdx = -1;
+  let userCountFromEnd = 0;
+  for (let i = messages.length - 1; i >= 0 && userCountFromEnd < 2; i--) {
+    const msg = messages[i];
+    if (msg?.role !== "user") continue;
+    userCountFromEnd += 1;
+    const hasImg = msg.parts.some(
+      (p) =>
+        p.type === "text" &&
+        (/(?:Image URL \/ Data|Image URL|Data):\s*\S+/i.test(p.text) ||
+          /data:image\/[a-zA-Z0-9.+-]+;base64,/i.test(p.text)),
+    );
+    if (hasImg) {
+      lastUserWithImageIdx = i;
+      break;
+    }
+  }
 
   // Replay history without earlier reasoning items (stateless gateway).
   // Also strip huge raw Base64 data URLs from prompt context passed to the LLM to prevent
@@ -1828,6 +1868,7 @@ export async function handleChat(request: Request): Promise<Response> {
     }
     if (m.role === "user") {
       const isLatest = idx === messages.length - 1;
+      const attachVisionForThisTurn = idx === lastUserWithImageIdx;
       const timeAnchor = isLatest
         ? `[System Context: Current real-world time is ${weekday}, ${local} at ${timeStr} (${tz}). Any earlier dates, times, or past-due notices in previous messages occurred in the past. "Today" is strictly ${local}.]\n\n`
         : "";
@@ -1837,7 +1878,7 @@ export async function handleChat(request: Request): Promise<Response> {
         if (p.type !== "text") return p;
         let text = p.text;
 
-        if (isLatest) {
+        if (attachVisionForThisTurn) {
           const urlMatches = [
             ...text.matchAll(/(?:Image URL \/ Data|Image URL|Data):\s*(\S+)/gi),
             ...text.matchAll(/(data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+)/gi),

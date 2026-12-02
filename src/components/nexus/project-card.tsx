@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { format, parseISO } from "date-fns";
-import { MoreHorizontal, Plus, Share2 } from "lucide-react";
+import { MoreHorizontal, Plus, Share2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useActions, useStore } from "@/lib/store";
 import { memberById, projectStats } from "@/lib/selectors";
@@ -11,9 +11,21 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { resolveProjectPermissions } from "@/lib/workspace-settings";
+import { useWorkspaceSettings } from "@/lib/workspace-settings-hook";
 
 function isImageIcon(icon: string | null): icon is string {
   return Boolean(
@@ -34,7 +46,10 @@ export function ProjectCard({
   compact?: boolean;
 }) {
   const { state, ui } = useStore();
-  const { updateProject } = useActions();
+  const { updateProject, deleteProject } = useActions();
+  const { settings } = useWorkspaceSettings();
+  const projPerms = resolveProjectPermissions(settings, state.myRole, state.meId);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const s = projectStats(project, state.tasks);
   const members = project.memberIds.map((id) => memberById(state, id)!).filter(Boolean);
   const progressPercent = project.status === "completed" ? 100 : s.progress;
@@ -46,6 +61,7 @@ export function ProjectCard({
   const isImg = !imgFailed && isImageIcon(icon);
 
   return (
+    <>
     <Link
       to="/projects/$projectId"
       params={{ projectId: project.id }}
@@ -116,7 +132,7 @@ export function ProjectCard({
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-44 bg-white border border-[#E9E4DC] rounded-xl shadow-lg p-1 z-50">
-              {PROJECT_STATUSES.map((st) => (
+              {projPerms.edit && PROJECT_STATUSES.map((st) => (
                 <DropdownMenuItem
                   key={st.id}
                   className="text-xs cursor-pointer rounded-lg hover:bg-[#FAF6EE]"
@@ -151,6 +167,21 @@ export function ProjectCard({
                 <Share2 className="size-3.5 mr-1.5" />
                 Copy link
               </DropdownMenuItem>
+              {projPerms.delete && (
+                <>
+                  <DropdownMenuSeparator className="my-1 bg-[#E9E4DC]" />
+                  <DropdownMenuItem
+                    className="text-xs cursor-pointer rounded-lg text-rose-600 focus:text-rose-700 focus:bg-rose-50"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setConfirmDeleteOpen(true);
+                    }}
+                  >
+                    <Trash2 className="size-3.5 mr-1.5" />
+                    Delete project
+                  </DropdownMenuItem>
+                </>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -215,6 +246,41 @@ export function ProjectCard({
         </span>
       </p>
     </Link>
+    <Dialog open={confirmDeleteOpen} onOpenChange={setConfirmDeleteOpen}>
+      <DialogContent className="max-w-sm rounded-[24px] border-[#EAE4D9] bg-[#FAF8F5]">
+        <DialogHeader>
+          <DialogTitle className="text-base font-bold text-[#171717]">
+            Delete project “{project.name}”?
+          </DialogTitle>
+          <DialogDescription className="text-xs text-[#6B7280]">
+            This will permanently delete the project and its tasks. This action cannot be undone.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter className="gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setConfirmDeleteOpen(false)}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            className="bg-rose-600 hover:bg-rose-700 text-white"
+            onClick={() => {
+              deleteProject(project.id);
+              setConfirmDeleteOpen(false);
+              toast.success(`Deleted project “${project.name}”`);
+            }}
+          >
+            Delete project
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    </>
   );
 }
 

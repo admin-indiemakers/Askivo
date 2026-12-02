@@ -157,6 +157,7 @@ type Action =
   | { type: "reset" }
   | { type: "addProject"; project: Project }
   | { type: "updateProject"; id: string; patch: Partial<Project> }
+  | { type: "deleteProject"; id: string }
   | { type: "addTasks"; tasks: Task[] }
   | { type: "updateTask"; id: string; patch: Partial<Task> }
   | { type: "deleteTask"; id: string }
@@ -203,6 +204,12 @@ function reducer(s: State, a: Action): State {
       return {
         ...s,
         projects: s.projects.map((p) => (p.id === a.id ? { ...p, ...a.patch } : p)),
+      };
+    case "deleteProject":
+      return {
+        ...s,
+        projects: s.projects.filter((p) => p.id !== a.id),
+        tasks: s.tasks.filter((t) => t.projectId !== a.id),
       };
     case "addTasks":
       return { ...s, tasks: [...a.tasks, ...s.tasks] };
@@ -931,6 +938,14 @@ export function useActions() {
           "update the project",
           supabase.from("projects").update(projectPatchToRow(patch)).eq("id", id),
         );
+      },
+      deleteProject: (id: string) => {
+        const p = state.projects.find((x) => x.id === id);
+        dispatch({ type: "deleteProject", id });
+        void run(
+          "delete the project",
+          supabase.from("projects").delete().eq("id", id).select("id").single(),
+        ).then((ok) => ok && p && log(`deleted project “${p.name}”`));
       },
       addTask: (t: Partial<Task> & Pick<Task, "title" | "projectId">) => {
         const today = new Date().toISOString().slice(0, 10);

@@ -29,6 +29,7 @@ import { PROJECT_STATUSES, type ProjectStatus } from "@/lib/types";
 import { Empty } from "@/components/nexus/bits";
 import { ProjectCard, ProjectRow } from "@/components/nexus/project-card";
 import { cn } from "@/lib/utils";
+import { resolveProjectPermissions } from "@/lib/workspace-settings";
 import { useWorkspaceSettings } from "@/lib/workspace-settings-hook";
 
 export const Route = createFileRoute("/_authenticated/projects/")({
@@ -40,6 +41,7 @@ function ProjectsPage() {
   const { state, ui } = useStore();
   const { updateProject } = useActions();
   const { settings } = useWorkspaceSettings();
+  const projPerms = resolveProjectPermissions(settings, state.myRole, state.meId);
   const bannerBg = settings.branding.bannerBackgroundColor || "";
   const [view, setView] = useState<"grid" | "list" | "board">("grid");
   const [q, setQ] = useState("");
@@ -107,15 +109,17 @@ function ProjectsPage() {
           </p>
         </div>
 
-        {/* Create Project Button */}
-        <Button
-          size="sm"
-          className="h-8.5 sm:h-9 rounded-full bg-[#008080] hover:bg-[#007070] text-white shadow-xs text-xs font-semibold gap-1.5 px-3.5 sm:px-4 cursor-pointer shrink-0 mt-0.5 sm:mt-0"
-          onClick={() => ui.setCreateProjectOpen(true)}
-        >
-          <Plus className="size-3.5 stroke-[2.5]" />
-          Create project
-        </Button>
+        {/* Create Project Button (hidden from members unless permitted by admin) */}
+        {projPerms.create && (
+          <Button
+            size="sm"
+            className="h-8.5 sm:h-9 rounded-full bg-[#008080] hover:bg-[#007070] text-white shadow-xs text-xs font-semibold gap-1.5 px-3.5 sm:px-4 cursor-pointer shrink-0 mt-0.5 sm:mt-0"
+            onClick={() => ui.setCreateProjectOpen(true)}
+          >
+            <Plus className="size-3.5 stroke-[2.5]" />
+            Create project
+          </Button>
+        )}
       </div>
 
       {/* 2. Projects Overview Card */}
@@ -482,13 +486,15 @@ function ProjectsPage() {
         >
           Why are projects At Risk?
         </button>
-        <button
-          type="button"
-          onClick={() => ui.askAI("Add an appropriate logo or emoji icon to our projects (e.g. Next Gen, Lourve, DeeYam)")}
-          className="rounded-full border border-[#E9E4DC] bg-[#FAF6EE] px-2.5 py-1 text-[11px] text-[#57534E] hover:text-[#008080] hover:border-[#008080]/40 transition-colors shadow-2xs cursor-pointer shrink-0 whitespace-nowrap"
-        >
-          Add logo / icon to project
-        </button>
+        {projPerms.edit && (
+          <button
+            type="button"
+            onClick={() => ui.askAI("Add an appropriate logo or emoji icon to our projects (e.g. Next Gen, Lourve, DeeYam)")}
+            className="rounded-full border border-[#E9E4DC] bg-[#FAF6EE] px-2.5 py-1 text-[11px] text-[#57534E] hover:text-[#008080] hover:border-[#008080]/40 transition-colors shadow-2xs cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            Add logo / icon to project
+          </button>
+        )}
         <button
           type="button"
           onClick={() => ui.askAI("Generate a weekly project milestone and deadline digest for Hashil")}

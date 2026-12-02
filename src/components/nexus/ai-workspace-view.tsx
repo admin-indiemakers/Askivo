@@ -780,9 +780,7 @@ function WorkspaceChatSession({
 
   const {
     isListening,
-    transcript: voiceTranscript,
     isTranscribing,
-    transcript: liveTranscript,
     selectedLanguage,
     setSelectedLanguage,
     toggleListening,
@@ -796,15 +794,8 @@ function WorkspaceChatSession({
   });
 
   const handleToggleVoice = () => {
-    if (!isListening) {
-      voiceBaseInputRef.current = input.trim();
-    }
-    toggleListening();
-  };
-
-  const handleToggleVoice = () => {
     if (!isListening && !isTranscribing) {
-      voiceBaseInputRef.current = input;
+      voiceBaseInputRef.current = input.trim();
     }
     toggleListening();
   };
@@ -865,7 +856,7 @@ function WorkspaceChatSession({
         .map((d) => {
           const sizeStr = d.size ? ` (${formatBytes(d.size)})` : "";
           if (d.isImage) {
-            return `[Attached Project Logo / Image: ${d.name}${sizeStr}]\nImage URL / Data: ${d.text}\nPlease use this image URL or data to update the project logo/icon using the update_project tool.`;
+            return `[Attached Image: ${d.name}${sizeStr}]\nImage URL / Data: ${d.text}\nInspect this image carefully. If it is a logo/icon, you can apply it with update_project. If it is a webpage screenshot or document, extract the real text/URL/details from it (and call fetch_website_details if a website URL is shown) instead of using the full screenshot as the logo.`;
           }
           return `[Attached Document: ${d.name}${sizeStr}]\n--- Document Content ---\n${d.text}\n--- End Document ---`;
         })
@@ -966,33 +957,6 @@ function WorkspaceChatSession({
 
           {/* Wide rounded prompt composer */}
           <div className="w-full rounded-3xl border border-[#EAEAEA] bg-white shadow-[0_2px_14px_rgba(0,0,0,0.03)] hover:border-[#D0D0D0] focus-within:border-[#111111] focus-within:shadow-[0_4px_24px_rgba(0,0,0,0.06)] transition-all p-3.5 sm:p-4.5">
-            {(isListening || isTranscribing) && (
-              <div className="mb-2.5 flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-700">
-                <div className="flex items-center gap-2 min-w-0">
-                  {isTranscribing ? (
-                    <Loader2 className="size-3.5 animate-spin shrink-0" />
-                  ) : (
-                    <span className="size-2 rounded-full bg-red-500 animate-ping shrink-0" />
-                  )}
-                  <span className="font-medium truncate">
-                    {isTranscribing
-                      ? "Transcribing your voice…"
-                      : liveTranscript
-                        ? `Listening: "${liveTranscript}"`
-                        : "Listening… speak now (click Done when finished)"}
-                  </span>
-                </div>
-                {isListening && (
-                  <button
-                    type="button"
-                    onClick={stopListening}
-                    className="shrink-0 rounded-full bg-red-600 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-red-700 cursor-pointer"
-                  >
-                    Done
-                  </button>
-                )}
-              </div>
-            )}
             {/* Attached Document Chips */}
             {attachedDocs.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 mb-2.5 pb-2 border-b border-[#F0F0F0]">
@@ -1337,50 +1301,6 @@ function WorkspaceChatSession({
                         </button>
                       </div>
                     ))}
-                  </div>
-                )}
-
-                {isListening && (
-                  <div className="mb-1.5 flex items-center justify-between gap-2 rounded-lg bg-red-50 border border-red-200 px-2.5 py-1 text-[11px] text-red-700">
-                    <span className="inline-flex items-center gap-1.5 font-medium truncate">
-                      <span className="size-2 rounded-full bg-red-500 animate-pulse shrink-0" />
-                      {voiceTranscript ? `Listening: ${voiceTranscript}` : "Listening… speak clearly"}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={stopListening}
-                      className="text-[10px] font-semibold underline hover:text-red-900 shrink-0 cursor-pointer"
-                    >
-                      Stop
-                    </button>
-                  </div>
-                )}
-
-                {(isListening || isTranscribing) && (
-                  <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-700">
-                    <div className="flex items-center gap-2 min-w-0">
-                      {isTranscribing ? (
-                        <Loader2 className="size-3.5 animate-spin shrink-0" />
-                      ) : (
-                        <span className="size-2 rounded-full bg-red-500 animate-ping shrink-0" />
-                      )}
-                      <span className="font-medium truncate">
-                        {isTranscribing
-                          ? "Transcribing your voice…"
-                          : liveTranscript
-                            ? `Listening: "${liveTranscript}"`
-                            : "Listening… speak now (click Done when finished)"}
-                      </span>
-                    </div>
-                    {isListening && (
-                      <button
-                        type="button"
-                        onClick={stopListening}
-                        className="shrink-0 rounded-full bg-red-600 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-red-700 cursor-pointer"
-                      >
-                        Done
-                      </button>
-                    )}
                   </div>
                 )}
 

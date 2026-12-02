@@ -732,7 +732,7 @@ function ChatWindow({
             if (surface === "super_admin") {
               return `[Attached Image: ${d.name}${sizeStr}]\nImage URL / Data: ${d.text}\nPlease analyze this image to extract any company name, website URL, branding, or details visible in it.`;
             }
-            return `[Attached Project Logo / Image: ${d.name}${sizeStr}]\nImage URL / Data: ${d.text}\nPlease use this image URL or data to update the project logo/icon using the update_project tool.`;
+            return `[Attached Image: ${d.name}${sizeStr}]\nImage URL / Data: ${d.text}\nInspect this image carefully. If it is a logo/icon, you can apply it with update_project. If it is a webpage screenshot or document, extract the real text/URL/details from it (and call fetch_website_details if a website URL is shown) instead of using the full screenshot as the logo.`;
           }
           return `[Attached Document: ${d.name}${sizeStr}]\n--- Document Content ---\n${d.text}\n--- End Document ---`;
         })

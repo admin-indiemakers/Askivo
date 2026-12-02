@@ -790,6 +790,26 @@ export const DEFAULT_WORKSPACE_SETTINGS: WorkspaceSettings = {
 /**
  * Applies custom CSS variables dynamically to the document root based on branding config.
  */
+export function resolveProjectPermissions(
+  settings: WorkspaceSettings,
+  role: Role | null | undefined,
+  memberId?: string | null,
+) {
+  const effectiveRole: Role = role || "member";
+  const matrix =
+    settings.permissions?.roleDefaults?.[effectiveRole]?.projects ??
+    DEFAULT_ROLE_PERMISSIONS[effectiveRole].projects;
+  const override = memberId ? settings.permissions?.memberOverrides?.[memberId] : undefined;
+
+  return {
+    view: matrix.view,
+    create: override?.canCreateProject ?? matrix.create,
+    edit: matrix.edit,
+    delete: override?.canDeleteProject ?? matrix.delete,
+    manageMembers: matrix.manageMembers,
+  };
+}
+
 export function applyThemeToDom(branding: WorkspaceBranding) {
   if (typeof document === "undefined") return;
 

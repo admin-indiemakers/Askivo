@@ -233,10 +233,6 @@ export function useSpeechToText({
   const audioChunksRef = useRef<Blob[]>([]);
   const sttAbortRef = useRef<AbortController | null>(null);
   const isActiveRef = useRef<boolean>(false);
-  const onTranscriptRef = useRef(onTranscript);
-  const onAutoSubmitRef = useRef(onAutoSubmit);
-  onTranscriptRef.current = onTranscript;
-  onAutoSubmitRef.current = onAutoSubmit;
   const modeRef = useRef<"webspeech" | "recorder" | null>(null);
   const fallbackAttemptedRef = useRef<boolean>(false);
 
@@ -420,7 +416,8 @@ export function useSpeechToText({
         return;
       }
 
-      let finalSoFar = "";
+      let committedAcrossRestarts = "";
+      let currentSessionFinal = "";
       let fatalError = false;
       let lastStartAt = 0;
       let rapidEmptyStops = 0;
@@ -431,6 +428,7 @@ export function useSpeechToText({
         recognitionRef.current = recognition;
         recognition.continuous = true;
         recognition.interimResults = true;
+        recognition.maxAlternatives = 3;
         recognition.lang = langOverride || selectedLanguage;
 
         recognition.onstart = () => {
@@ -442,17 +440,34 @@ export function useSpeechToText({
         recognition.onresult = (event: SpeechRecognitionEvent) => {
           if (!isActiveRef.current) return;
           rapidEmptyStops = 0;
+          let sessionFinal = "";
           let interim = "";
-          for (let i = event.resultIndex; i < event.results.length; ++i) {
+          for (let i = 0; i < event.results.length; ++i) {
             const res = event.results[i];
             if (!res || !res[0]) continue;
+            let bestAlt = res[0];
+            if (res.isFinal && res.length > 1) {
+              for (let a = 1; a < res.length; ++a) {
+                const alt = res[a];
+                if (alt && alt.confidence > (bestAlt?.confidence ?? 0)) {
+                  bestAlt = alt;
+                }
+              }
+            }
+            const piece = (bestAlt?.transcript || "").trim();
+            if (!piece) continue;
             if (res.isFinal) {
-              finalSoFar += res[0].transcript + " ";
+              sessionFinal += (sessionFinal ? " " : "") + piece;
             } else {
-              interim += res[0].transcript;
+              interim += (interim ? " " : "") + piece;
             }
           }
-          const full = (finalSoFar + interim).trim();
+          currentSessionFinal = sessionFinal;
+          const full = [committedAcrossRestarts, sessionFinal, interim]
+            .filter(Boolean)
+            .join(" ")
+            .replace(/\s+/g, " ")
+            .trim();
           if (!isActiveRef.current) return;
           setTranscript(full);
           onTranscriptRef.current?.(full);
@@ -489,7 +504,14 @@ export function useSpeechToText({
             return;
           }
           const elapsed = Date.now() - lastStartAt;
-          if (elapsed < 400 && !finalSoFar.trim()) {
+          if (currentSessionFinal) {
+            committedAcrossRestarts = [committedAcrossRestarts, currentSessionFinal]
+              .filter(Boolean)
+              .join(" ")
+              .trim();
+            currentSessionFinal = "";
+          }
+          if (elapsed < 400 && !committedAcrossRestarts.trim()) {
             rapidEmptyStops += 1;
             if (rapidEmptyStops >= 2) {
               isActiveRef.current = false;
