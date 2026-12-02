@@ -195,7 +195,7 @@ interface SpeechRecognitionInstance extends EventTarget {
 }
 
 interface SpeechRecognitionConstructor {
-  new (): SpeechRecognitionInstance;
+  new(): SpeechRecognitionInstance;
 }
 
 interface WindowWithSpeechRecognition {
@@ -223,8 +223,6 @@ export function useSpeechToText({
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [transcript, setTranscript] = useState("");
   const [selectedLanguage, setSelectedLanguage] = useState("en-IN");
-  const [voiceMode, setVoiceMode] = useState<"webspeech" | "recorder" | null>(null);
-  const [micLevel, setMicLevel] = useState(0);
 
   const onTranscriptRef = useRef(onTranscript);
   onTranscriptRef.current = onTranscript;
@@ -234,12 +232,26 @@ export function useSpeechToText({
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const sttAbortRef = useRef<AbortController | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const meterRafRef = useRef<number | null>(null);
   const isActiveRef = useRef<boolean>(false);
+  const onTranscriptRef = useRef(onTranscript);
+  const onAutoSubmitRef = useRef(onAutoSubmit);
+  onTranscriptRef.current = onTranscript;
+  onAutoSubmitRef.current = onAutoSubmit;
   const modeRef = useRef<"webspeech" | "recorder" | null>(null);
   const fallbackAttemptedRef = useRef<boolean>(false);
-  const finalSoFarRef = useRef<string>("");
+
+  const clearRecognition = useCallback((rec: SpeechRecognitionInstance | null) => {
+    if (!rec) return;
+    rec.onstart = null;
+    rec.onresult = null;
+    rec.onerror = null;
+    rec.onend = null;
+    try {
+      rec.abort();
+    } catch {
+      /* ignore */
+    }
+  }, []);
 
   const hasWebSpeech =
     typeof window !== "undefined" && Boolean(getSpeechRecognitionConstructor());
@@ -251,15 +263,6 @@ export function useSpeechToText({
   const isSupported = hasWebSpeech || hasMediaRecorder;
 
   const cleanupMediaStream = useCallback(() => {
-    if (meterRafRef.current !== null) {
-      cancelAnimationFrame(meterRafRef.current);
-      meterRafRef.current = null;
-    }
-    if (audioCtxRef.current) {
-      void audioCtxRef.current.close().catch(() => {});
-      audioCtxRef.current = null;
-    }
-    setMicLevel(0);
     if (mediaStreamRef.current) {
       mediaStreamRef.current.getTracks().forEach((t) => t.stop());
       mediaStreamRef.current = null;
@@ -280,19 +283,10 @@ export function useSpeechToText({
       return;
     }
     modeRef.current = null;
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        try {
-          recognitionRef.current.abort();
-        } catch {
-          /* ignore */
-        }
-      }
-    }
+    clearRecognition(recognitionRef.current);
+    recognitionRef.current = null;
     setIsListening(false);
-  }, [cleanupMediaStream]);
+  }, [clearRecognition]);
 
   const resetTranscript = useCallback(() => {
     isActiveRef.current = false;
@@ -301,13 +295,8 @@ export function useSpeechToText({
       sttAbortRef.current.abort();
       sttAbortRef.current = null;
     }
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.abort();
-      } catch {
-        /* ignore */
-      }
-    }
+    clearRecognition(recognitionRef.current);
+    recognitionRef.current = null;
     if (mediaRecorderRef.current) {
       try {
         mediaRecorderRef.current.ondataavailable = null;
@@ -325,7 +314,7 @@ export function useSpeechToText({
     setIsListening(false);
     setIsTranscribing(false);
     setTranscript("");
-  }, [cleanupMediaStream]);
+  }, [clearRecognition]);
 
   const startMediaRecorder = useCallback(async () => {
     if (!hasMediaRecorder) {
@@ -342,37 +331,6 @@ export function useSpeechToText({
       }
       mediaStreamRef.current = stream;
       audioChunksRef.current = [];
-      setVoiceMode("recorder");
-
-      try {
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-        if (AudioCtx) {
-          const ctx = new AudioCtx();
-          audioCtxRef.current = ctx;
-          const src = ctx.createMediaStreamSource(stream);
-          const analyser = ctx.createAnalyser();
-          analyser.fftSize = 256;
-          src.connect(analyser);
-          const data = new Uint8Array(analyser.frequencyBinCount);
-          const tick = () => {
-            if (!isActiveRef.current) return;
-            analyser.getByteTimeDomainData(data);
-            let sum = 0;
-            for (let i = 0; i < data.length; i++) {
-              const v = ((data[i] ?? 128) - 128) / 128;
-              sum += v * v;
-            }
-            const rms = Math.sqrt(sum / data.length);
-            setMicLevel(Math.min(1, rms * 6));
-            meterRafRef.current = requestAnimationFrame(tick);
-          };
-          meterRafRef.current = requestAnimationFrame(tick);
-        }
-      } catch {
-        /* non-fatal if audio meter fails */
-      }
 
       const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
         ? "audio/webm;codecs=opus"
@@ -450,18 +408,11 @@ export function useSpeechToText({
         return;
       }
 
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.abort();
-        } catch {
-          /* ignore */
-        }
-      }
+      clearRecognition(recognitionRef.current);
+      recognitionRef.current = null;
 
       fallbackAttemptedRef.current = false;
       isActiveRef.current = true;
-      finalSoFarRef.current = "";
-      setTranscript("");
 
       const SpeechRecognition = getSpeechRecognitionConstructor();
       if (!SpeechRecognition) {
@@ -469,44 +420,102 @@ export function useSpeechToText({
         return;
       }
 
-      const recognition = new SpeechRecognition();
-      recognitionRef.current = recognition;
-      modeRef.current = "webspeech";
-      setVoiceMode("webspeech");
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.lang = langOverride || selectedLanguage;
-
+      let finalSoFar = "";
+      let fatalError = false;
+      let lastStartAt = 0;
+      let rapidEmptyStops = 0;
       let shouldFallbackToRecorder = false;
 
-      recognition.onstart = () => {
-        if (!isActiveRef.current) return;
-        setIsListening(true);
-      };
+      const launch = () => {
+        const recognition = new SpeechRecognition();
+        recognitionRef.current = recognition;
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.lang = langOverride || selectedLanguage;
 
-      recognition.onresult = (event: SpeechRecognitionEvent) => {
-        if (!isActiveRef.current) return;
-        let interim = "";
-        for (let i = event.resultIndex; i < event.results.length; ++i) {
-          const res = event.results[i];
-          if (!res || !res[0]) continue;
-          if (res.isFinal) {
-            finalSoFarRef.current += res[0].transcript + " ";
-          } else {
-            interim += res[0].transcript;
+        recognition.onstart = () => {
+          lastStartAt = Date.now();
+          isActiveRef.current = true;
+          setIsListening(true);
+        };
+
+        recognition.onresult = (event: SpeechRecognitionEvent) => {
+          if (!isActiveRef.current) return;
+          rapidEmptyStops = 0;
+          let interim = "";
+          for (let i = event.resultIndex; i < event.results.length; ++i) {
+            const res = event.results[i];
+            if (!res || !res[0]) continue;
+            if (res.isFinal) {
+              finalSoFar += res[0].transcript + " ";
+            } else {
+              interim += res[0].transcript;
+            }
           }
-        }
-        const full = (finalSoFarRef.current + interim).trim();
-        if (!isActiveRef.current || !full) return;
-        setTranscript(full);
-        onTranscriptRef.current?.(full);
-      };
+          const full = (finalSoFar + interim).trim();
+          if (!isActiveRef.current) return;
+          setTranscript(full);
+          onTranscriptRef.current?.(full);
+        };
 
-      recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
-        if (event.error === "aborted") return;
-        if (event.error === "no-speech") {
-          // Keep listening on silence; onend will restart if still active
-          return;
+        recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
+          if (event.error === "aborted") return;
+          if (event.error === "no-speech") {
+            // Keep session alive; onend will restart if user hasn't stopped
+            return;
+          }
+          console.warn("[Voice] recognition error", event.error);
+          fatalError = true;
+          isActiveRef.current = false;
+          setIsListening(false);
+
+          if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+            toast.error("Microphone access denied or blocked by this browser.");
+          } else if (event.error === "audio-capture") {
+            toast.error("No microphone found. Please check your audio input device.");
+          } else if (event.error === "network") {
+            toast.error(
+              "Voice recognition network error. If using Brave, switch to Chrome or Edge (Brave blocks Web Speech API).",
+            );
+          } else {
+            toast.error(`Voice input error: ${event.error}`);
+          }
+        };
+
+        recognition.onend = () => {
+          if (!isActiveRef.current || fatalError) {
+            isActiveRef.current = false;
+            setIsListening(false);
+            return;
+          }
+          const elapsed = Date.now() - lastStartAt;
+          if (elapsed < 400 && !finalSoFar.trim()) {
+            rapidEmptyStops += 1;
+            if (rapidEmptyStops >= 2) {
+              isActiveRef.current = false;
+              setIsListening(false);
+              toast.error("Voice input stopped unexpectedly. Check browser mic permissions or try Chrome/Edge.");
+              return;
+            }
+          }
+          // Auto-restart continuous listening after brief browser pause/no-speech
+          try {
+            launch();
+          } catch {
+            isActiveRef.current = false;
+            setIsListening(false);
+          }
+        };
+
+        try {
+          isActiveRef.current = true;
+          setIsListening(true);
+          recognition.start();
+        } catch (e) {
+          console.error("[Voice] start failed", e);
+          isActiveRef.current = false;
+          setIsListening(false);
+          toast.error("Could not start microphone listening.");
         }
         console.warn("[Voice] recognition error", event.error);
 
@@ -520,58 +529,17 @@ export function useSpeechToText({
           return;
         }
 
-        if (event.error === "not-allowed") {
-          toast.error("Microphone access denied. Please allow microphone permissions.");
-        } else if (event.error === "audio-capture") {
-          toast.error("No microphone detected or microphone is in use.");
-        } else {
-          toast.error(`Voice recognition error: ${event.error}`);
-        }
-        isActiveRef.current = false;
-        modeRef.current = null;
-        setIsListening(false);
       };
 
-      recognition.onend = () => {
-        if (shouldFallbackToRecorder && isActiveRef.current) {
-          shouldFallbackToRecorder = false;
-          void startMediaRecorder();
-          return;
-        }
-        if (isActiveRef.current && modeRef.current === "webspeech") {
-          // Browser stopped after a pause; keep session alive while active
-          try {
-            recognition.start();
-            return;
-          } catch {
-            /* fall through to stop */
-          }
-        }
-        isActiveRef.current = false;
-        modeRef.current = null;
-        setIsListening(false);
-      };
-
-      try {
-        setIsListening(true);
-        recognition.start();
-      } catch (e) {
-        console.error("[Voice] start failed", e);
-        if (hasMediaRecorder) {
-          void startMediaRecorder();
-        } else {
-          isActiveRef.current = false;
-          modeRef.current = null;
-          setIsListening(false);
-        }
-      }
+      setTranscript("");
+      launch();
     },
-    [isSupported, selectedLanguage, hasMediaRecorder, startMediaRecorder],
+    [isSupported, selectedLanguage, clearRecognition],
   );
 
   const toggleListening = useCallback(() => {
     if (isTranscribing) return;
-    if (isListening) {
+    if (isActiveRef.current || isListening) {
       stopListening();
     } else {
       startListening();
@@ -583,13 +551,8 @@ export function useSpeechToText({
       isActiveRef.current = false;
       modeRef.current = null;
       if (sttAbortRef.current) sttAbortRef.current.abort();
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.abort();
-        } catch {
-          /* ignore */
-        }
-      }
+      clearRecognition(recognitionRef.current);
+      recognitionRef.current = null;
       if (mediaRecorderRef.current) {
         try {
           mediaRecorderRef.current.ondataavailable = null;
@@ -603,14 +566,12 @@ export function useSpeechToText({
       }
       cleanupMediaStream();
     };
-  }, [cleanupMediaStream]);
+  }, [clearRecognition]);
 
   return {
     isSupported,
     isListening,
     isTranscribing,
-    voiceMode,
-    micLevel,
     transcript,
     selectedLanguage,
     setSelectedLanguage,

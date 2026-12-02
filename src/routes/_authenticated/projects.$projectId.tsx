@@ -106,8 +106,10 @@ function ProjectPage() {
         });
 
       if (!uploadErr) {
-        const { data } = supabase.storage.from("workspace-docs").getPublicUrl(storagePath);
-        publicImageUrl = data?.publicUrl || "";
+        const { data: signed } = await supabase.storage
+          .from("workspace-docs")
+          .createSignedUrl(storagePath, 60 * 60 * 24 * 365);
+        publicImageUrl = signed?.signedUrl || "";
       }
 
       if (!publicImageUrl) {

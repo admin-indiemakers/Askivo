@@ -675,13 +675,21 @@ function buildTools(
       }),
       execute: async (input) => {
         let iconToSet = input.icon ?? null;
-        if (
-          input.useUploadedImage ||
-          iconToSet === "use_uploaded_image" ||
-          iconToSet === "[Uploaded Image Data]" ||
-          (latestUploadedImage && !iconToSet)
-        ) {
-          if (latestUploadedImage) {
+        if (latestUploadedImage) {
+          const uploadedBase = latestUploadedImage.url.split("?")[0] || "";
+          const isTruncatedUpload =
+            Boolean(iconToSet) &&
+            Boolean(uploadedBase) &&
+            iconToSet!.startsWith("http") &&
+            iconToSet!.split("?")[0] === uploadedBase;
+
+          if (
+            input.useUploadedImage ||
+            iconToSet === "use_uploaded_image" ||
+            iconToSet === "[Uploaded Image Data]" ||
+            !iconToSet ||
+            isTruncatedUpload
+          ) {
             iconToSet = latestUploadedImage.url;
           }
         }

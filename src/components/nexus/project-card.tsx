@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { format, parseISO } from "date-fns";
 import { MoreHorizontal, Plus, Share2 } from "lucide-react";
@@ -14,6 +15,15 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
+function isImageIcon(icon: string | null): icon is string {
+  return Boolean(
+    icon &&
+      (icon.startsWith("http://") ||
+        icon.startsWith("https://") ||
+        icon.startsWith("data:")),
+  );
+}
+
 export function ProjectCard({
   project,
   className,
@@ -29,7 +39,11 @@ export function ProjectCard({
   const members = project.memberIds.map((id) => memberById(state, id)!).filter(Boolean);
   const progressPercent = project.status === "completed" ? 100 : s.progress;
   const icon = getProjectIcon(project);
-  const isImg = icon && (icon.startsWith("http://") || icon.startsWith("https://") || icon.startsWith("data:"));
+  const [imgFailed, setImgFailed] = useState(false);
+  useEffect(() => {
+    setImgFailed(false);
+  }, [icon]);
+  const isImg = !imgFailed && isImageIcon(icon);
 
   return (
     <Link
@@ -51,7 +65,12 @@ export function ProjectCard({
             )}
           >
             {isImg ? (
-              <img src={icon} alt="" className="size-full rounded-full object-cover" />
+              <img
+                src={icon}
+                alt=""
+                onError={() => setImgFailed(true)}
+                className="size-full rounded-full object-cover"
+              />
             ) : icon ? (
               <span className="text-sm select-none leading-none">{icon}</span>
             ) : (
@@ -206,7 +225,11 @@ export function ProjectRow({ project }: { project: Project }) {
   const members = rawMembers.length > 0 ? rawMembers : [memberById(state, project.ownerId)!].filter(Boolean);
   const progressPercent = project.status === "completed" ? 100 : s.progress;
   const icon = getProjectIcon(project);
-  const isImg = icon && (icon.startsWith("http://") || icon.startsWith("https://") || icon.startsWith("data:"));
+  const [imgFailed, setImgFailed] = useState(false);
+  useEffect(() => {
+    setImgFailed(false);
+  }, [icon]);
+  const isImg = !imgFailed && isImageIcon(icon);
 
   return (
     <Link
@@ -223,6 +246,7 @@ export function ProjectRow({ project }: { project: Project }) {
               <img
                 src={icon}
                 alt=""
+                onError={() => setImgFailed(true)}
                 className="size-6 rounded-full object-cover shrink-0 border border-[#E9E4DC] shadow-2xs"
               />
             ) : icon ? (

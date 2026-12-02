@@ -780,9 +780,8 @@ function WorkspaceChatSession({
 
   const {
     isListening,
+    transcript: voiceTranscript,
     isTranscribing,
-    voiceMode,
-    micLevel,
     transcript: liveTranscript,
     selectedLanguage,
     setSelectedLanguage,
@@ -790,12 +789,18 @@ function WorkspaceChatSession({
     stopListening,
     resetTranscript,
   } = useSpeechToText({
-    workspaceId,
     onTranscript: (spoken) => {
-      const base = voiceBaseInputRef.current.trim();
-      setInput(base ? `${base} ${spoken}` : spoken);
+      const base = voiceBaseInputRef.current;
+      setInput(base ? `${base} ${spoken}`.trim() : spoken);
     },
   });
+
+  const handleToggleVoice = () => {
+    if (!isListening) {
+      voiceBaseInputRef.current = input.trim();
+    }
+    toggleListening();
+  };
 
   const handleToggleVoice = () => {
     if (!isListening && !isTranscribing) {
@@ -974,25 +979,8 @@ function WorkspaceChatSession({
                       ? "Transcribing your voice…"
                       : liveTranscript
                         ? `Listening: "${liveTranscript}"`
-                        : voiceMode === "recorder"
-                          ? micLevel > 0.05
-                            ? "Hearing your voice… click Done to transcribe"
-                            : "Recording… speak into your mic, then click Done"
-                          : "Listening… speak now (click Done when finished)"}
+                        : "Listening… speak now (click Done when finished)"}
                   </span>
-                  {isListening && voiceMode === "recorder" && (
-                    <span className="flex items-end gap-0.5 h-3 shrink-0" aria-hidden="true">
-                      {[0.25, 0.5, 0.85, 0.45].map((thresh, i) => (
-                        <span
-                          key={i}
-                          className="w-1 rounded-full bg-red-500 transition-all duration-75"
-                          style={{
-                            height: `${Math.max(25, Math.min(100, Math.round((micLevel / thresh) * 100)))}%`,
-                          }}
-                        />
-                      ))}
-                    </span>
-                  )}
                 </div>
                 {isListening && (
                   <button
@@ -1111,7 +1099,6 @@ function WorkspaceChatSession({
                 <button
                   type="button"
                   onClick={handleToggleVoice}
-                  disabled={isTranscribing}
                   className={cn(
                     "p-2 rounded-full transition-all cursor-pointer",
                     isListening
@@ -1244,9 +1231,9 @@ function WorkspaceChatSession({
                 const prevUserText =
                   prevMsg?.role === "user"
                     ? prevMsg.parts
-                        .filter((p) => p.type === "text" && Boolean((p as { text?: string }).text))
-                        .map((p) => (p as { text?: string }).text || "")
-                        .join("\n")
+                      .filter((p) => p.type === "text" && Boolean((p as { text?: string }).text))
+                      .map((p) => (p as { text?: string }).text || "")
+                      .join("\n")
                     : "";
                 const { images: prevImages, docs: prevDocs } = parseUserAttachedText(prevUserText);
 
@@ -1353,6 +1340,22 @@ function WorkspaceChatSession({
                   </div>
                 )}
 
+                {isListening && (
+                  <div className="mb-1.5 flex items-center justify-between gap-2 rounded-lg bg-red-50 border border-red-200 px-2.5 py-1 text-[11px] text-red-700">
+                    <span className="inline-flex items-center gap-1.5 font-medium truncate">
+                      <span className="size-2 rounded-full bg-red-500 animate-pulse shrink-0" />
+                      {voiceTranscript ? `Listening: ${voiceTranscript}` : "Listening… speak clearly"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={stopListening}
+                      className="text-[10px] font-semibold underline hover:text-red-900 shrink-0 cursor-pointer"
+                    >
+                      Stop
+                    </button>
+                  </div>
+                )}
+
                 {(isListening || isTranscribing) && (
                   <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-700">
                     <div className="flex items-center gap-2 min-w-0">
@@ -1366,25 +1369,8 @@ function WorkspaceChatSession({
                           ? "Transcribing your voice…"
                           : liveTranscript
                             ? `Listening: "${liveTranscript}"`
-                            : voiceMode === "recorder"
-                              ? micLevel > 0.05
-                                ? "Hearing your voice… click Done to transcribe"
-                                : "Recording… speak into your mic, then click Done"
-                              : "Listening… speak now (click Done when finished)"}
+                            : "Listening… speak now (click Done when finished)"}
                       </span>
-                      {isListening && voiceMode === "recorder" && (
-                        <span className="flex items-end gap-0.5 h-3 shrink-0" aria-hidden="true">
-                          {[0.25, 0.5, 0.85, 0.45].map((thresh, i) => (
-                            <span
-                              key={i}
-                              className="w-1 rounded-full bg-red-500 transition-all duration-75"
-                              style={{
-                                height: `${Math.max(25, Math.min(100, Math.round((micLevel / thresh) * 100)))}%`,
-                              }}
-                            />
-                          ))}
-                        </span>
-                      )}
                     </div>
                     {isListening && (
                       <button
@@ -1444,7 +1430,6 @@ function WorkspaceChatSession({
                     <button
                       type="button"
                       onClick={handleToggleVoice}
-                      disabled={isTranscribing}
                       className={cn(
                         "p-1 rounded-full transition-all cursor-pointer",
                         isListening
