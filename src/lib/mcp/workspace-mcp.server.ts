@@ -20,7 +20,8 @@ import {
   canManage,
 } from "@/lib/permissions";
 import { toMember, toProject, toTask, type Role } from "@/lib/db-map";
-import type { Status } from "@/lib/types";
+import type { Status, TestingAttachment } from "@/lib/types";
+import { persistImageToStorageIfPossible } from "@/lib/ai/agent.server";
 import {
   addTeamMember,
   createTask,
@@ -431,6 +432,40 @@ function hasScope(ctx: ResolvedMcpContext, needed: McpScope): boolean {
   return ctx.scopes.includes(needed);
 }
 
+async function persistMcpAttachment(
+  ctx: ResolvedMcpContext,
+  rawImage: string,
+  nameHint?: string,
+): Promise<TestingAttachment | null> {
+  const trimmed = rawImage.trim();
+  if (!trimmed) return null;
+  const name = (nameHint || `screenshot-${Date.now()}.png`).trim();
+  let url = trimmed;
+  let mimeType = "image/png";
+  let size = 0;
+
+  const isDataUrl = /^data:image\//i.test(trimmed);
+  const isRawBase64 = !/^https?:\/\//i.test(trimmed) && !isDataUrl && trimmed.length > 64;
+  const normalizedDataUrl = isRawBase64 ? `data:image/png;base64,${trimmed}` : trimmed;
+
+  if (normalizedDataUrl.startsWith("data:image/")) {
+    const m = normalizedDataUrl.match(/^data:([^;]+);base64,(.+)$/);
+    if (m?.[1]) mimeType = m[1];
+    if (m?.[2]) size = Math.round((m[2].length * 3) / 4);
+    url = await persistImageToStorageIfPossible(ctx.sb, normalizedDataUrl, name, ctx.workspaceId);
+  } else if (!/^https?:\/\//i.test(trimmed)) {
+    return null;
+  }
+
+  return {
+    id: `att-${crypto.randomUUID().slice(0, 8)}`,
+    name,
+    url,
+    mimeType,
+    size,
+  };
+}
+
 const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "list_projects",
@@ -771,6 +806,11 @@ const MCP_TOOLS: McpToolDefinition[] = [
         stepsToReproduce: { type: "string" },
         expectedResult: { type: "string" },
         actualResult: { type: "string" },
+        imageUrl: {
+          type: "string",
+          description: "Optional public image URL or base64 data URL (data:image/...) to attach as a screenshot.",
+        },
+        imageName: { type: "string", description: "Optional screenshot filename (e.g. bug.png)." },
       },
       required: ["projectId", "title"],
     },
@@ -797,7 +837,24 @@ const MCP_TOOLS: McpToolDefinition[] = [
         actualResult: (args["actualResult"] as string) ?? "",
       });
       if (!r.ok) throw new Error(r.error);
-      return { saved: true, issue: r.data };
+      let finalIssue = r.data.issue;
+      if (typeof args["imageUrl"] === "string" && args["imageUrl"].trim()) {
+        const att = await persistMcpAttachment(
+          ctx,
+          args["imageUrl"],
+          args["imageName"] as string | undefined,
+        );
+        if (att) {
+          const nextAtts = [...(finalIssue.attachments ?? []), att];
+          await (ctx.sb as any)
+            .from("testing_issues")
+            .update({ attachments: nextAtts })
+            .eq("id", finalIssue.id)
+            .eq("workspace_id", ctx.workspaceId);
+          finalIssue = { ...finalIssue, attachments: nextAtts };
+        }
+      }
+      return { saved: true, issue: finalIssue };
     },
   },
   {
@@ -827,6 +884,11 @@ const MCP_TOOLS: McpToolDefinition[] = [
         severity: { type: "string", enum: ["Blocker", "Critical", "Major", "Minor", "Cosmetic"] },
         assigneeId: { type: "string" },
         fixSummary: { type: "string" },
+        imageUrl: {
+          type: "string",
+          description: "Optional public image URL or base64 data URL (data:image/...) to attach to the issue.",
+        },
+        imageName: { type: "string", description: "Optional screenshot filename." },
       },
       required: ["issueIdOrKey"],
     },
@@ -847,7 +909,24 @@ const MCP_TOOLS: McpToolDefinition[] = [
         statusReason: (args["fixSummary"] as string) ?? null,
       });
       if (!r.ok) throw new Error(r.error);
-      return { saved: true, issue: r.data };
+      let finalIssue = r.data.issue;
+      if (typeof args["imageUrl"] === "string" && args["imageUrl"].trim()) {
+        const att = await persistMcpAttachment(
+          ctx,
+          args["imageUrl"],
+          args["imageName"] as string | undefined,
+        );
+        if (att) {
+          const nextAtts = [...(finalIssue.attachments ?? []), att];
+          await (ctx.sb as any)
+            .from("testing_issues")
+            .update({ attachments: nextAtts })
+            .eq("id", finalIssue.id)
+            .eq("workspace_id", ctx.workspaceId);
+          finalIssue = { ...finalIssue, attachments: nextAtts };
+        }
+      }
+      return { saved: true, issue: finalIssue };
     },
   },
   {
