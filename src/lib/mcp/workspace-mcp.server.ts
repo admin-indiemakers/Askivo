@@ -387,7 +387,7 @@ export async function resolveMcpContextFromBearer(
     throw new Error("MCP access is disabled for Team Members in this workspace.");
   }
 
-  const ops = await resolveContext(adminSb, userId, workspaceId);
+  const ops = await resolveContext(adminSb, userId, null, workspaceId);
   const projectPerms = resolveProjectPermissions(settings, role, ops.meId);
 
   // Best-effort last_used_at update
