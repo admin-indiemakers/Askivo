@@ -350,7 +350,7 @@ function SidebarNav({
                 title={displayWorkspaceTitle}
               >
                 <img
-                  src={settings.branding.logoUrl || activeWs?.logoUrl || askivoMark}
+                  src={activeWs?.logoUrl || settings.branding.logoUrl || askivoMark}
                   alt={displayWorkspaceTitle}
                   className="size-7 rounded-lg object-contain"
                 />
@@ -380,7 +380,7 @@ function SidebarNav({
                 )}
               >
                 <img
-                  src={settings.branding.logoUrl || activeWs?.logoUrl || askivoMark}
+                  src={activeWs?.logoUrl || settings.branding.logoUrl || askivoMark}
                   alt={displayWorkspaceTitle}
                   className="size-7 rounded-lg object-contain shrink-0"
                 />
@@ -1258,21 +1258,21 @@ export function AppShell({ children }: { children: ReactNode }) {
     Boolean(state?.platformSettings?.policies?.maintenanceMode && !state?.platformRole) ||
     Boolean(
       state?.loaded &&
-        (state?.workspaces?.length ?? 0) === 0 &&
-        !path.startsWith("/workspace/"),
+      (state?.workspaces?.length ?? 0) === 0 &&
+      !path.startsWith("/workspace/"),
     ) ||
     state?.activeWorkspace?.status === "suspended" ||
     state?.activeWorkspace?.status === "archived" ||
     state?.activeWorkspace?.status === "deleted";
   const aiRouteGuard = isAiPage
     ? canMemberAccessRoute({
-        pathname: path,
-        role: state?.myRole || "member",
-        memberId: state?.meId || null,
-        settings,
-        ceiling: state?.ceiling,
-        isSupportAccess: Boolean(state?.supportSession),
-      })
+      pathname: path,
+      role: state?.myRole || "member",
+      memberId: state?.meId || null,
+      settings,
+      ceiling: state?.ceiling,
+      isSupportAccess: Boolean(state?.supportSession),
+    })
     : { allowed: true };
 
   const launcherIconMap = {
@@ -1407,7 +1407,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     aria-label="Askivo home"
                   >
                     <img
-                      src={settings.branding.logoUrl || state?.activeWorkspace?.logoUrl || askivoMark}
+                      src={state?.activeWorkspace?.logoUrl || settings.branding.logoUrl || askivoMark}
                       alt={state?.activeWorkspace?.companyName || settings.branding.name || "Askivo logo"}
                       className="size-7 rounded-lg object-contain shadow-2xs group-hover:scale-105 transition-transform shrink-0"
                     />

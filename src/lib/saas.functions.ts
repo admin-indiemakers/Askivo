@@ -463,6 +463,44 @@ export const updateWorkspaceAdminFn = createServerFn({ method: "POST" })
       .eq("id", data.workspaceId);
     if (error) throw new Error(error.message);
 
+    // Keep workspace_settings.branding in sync when Super Admin updates logo or workspace identity
+    if (
+      p.logoUrl !== undefined ||
+      p.companyName !== undefined ||
+      p.name !== undefined ||
+      p.description !== undefined
+    ) {
+      try {
+        const { loadWorkspaceSettingsServer, saveWorkspaceSettingsServer } = await import(
+          "./workspace-settings.server"
+        );
+        const { settings: currentSettings } = await loadWorkspaceSettingsServer(
+          db,
+          data.workspaceId,
+        );
+        const nextBranding = {
+          ...currentSettings.branding,
+          ...(p.logoUrl !== undefined ? { logoUrl: p.logoUrl ?? "" } : {}),
+          ...(p.companyName !== undefined
+            ? { name: p.companyName.trim() }
+            : p.name !== undefined
+              ? { name: p.name.trim() }
+              : {}),
+          ...(p.description !== undefined ? { description: p.description.trim() } : {}),
+        };
+        await saveWorkspaceSettingsServer(
+          { ...currentSettings, branding: nextBranding },
+          undefined,
+          { id: context.userId, name: email || "Super Admin", email },
+          "branding",
+          db,
+          data.workspaceId,
+        );
+      } catch {
+        // non-fatal if workspace_settings row cannot be updated
+      }
+    }
+
     await writePlatformAuditLog(context.supabase, {
       actorUserId: context.userId,
       actorEmail: email,
