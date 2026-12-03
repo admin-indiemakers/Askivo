@@ -104,6 +104,14 @@ async function handlePost({ request }: { request: Request }) {
   }
 
   if (method === "initialize") {
+    const allowedNames = listAllowedMcpTools(ctx).map((t) => t.name);
+    const blocked: string[] = [];
+    if (!allowedNames.includes("create_project")) blocked.push("create_project");
+    if (!allowedNames.includes("update_project")) blocked.push("update_project");
+    if (!allowedNames.includes("delete_project")) blocked.push("delete_project");
+    if (!allowedNames.includes("add_team_member")) blocked.push("add_team_member");
+    if (!allowedNames.includes("delete_member")) blocked.push("delete_member");
+
     return Response.json({
       jsonrpc: "2.0",
       id,
@@ -115,6 +123,11 @@ async function handlePost({ request }: { request: Request }) {
           title: `${ctx.workspaceName} MCP`,
           version: "1.0.0",
         },
+        instructions: `Connected to Askivo workspace "${ctx.workspaceName}" as role "${ctx.role}". Allowed tools: ${allowedNames.join(", ")}.${
+          blocked.length > 0
+            ? ` Blocked for your role (${ctx.role}): ${blocked.join(", ")}. If the user asks to perform a blocked action (such as creating a project), clearly inform them that their "${ctx.role}" role does not have permission and do NOT attempt to open a browser or bypass via the web UI.`
+            : ""
+        }`,
       },
     });
   }

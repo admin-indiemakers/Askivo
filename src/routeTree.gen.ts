@@ -53,6 +53,7 @@ import { Route as AuthenticatedSuperAdminUsersRouteImport } from './routes/_auth
 import { Route as AuthenticatedTestingIndexRouteImport } from './routes/_authenticated/testing.index'
 import { Route as AuthenticatedTestingProjectIdRouteImport } from './routes/_authenticated/testing.$projectId'
 import { Route as AuthenticatedWorkspaceSlugRouteImport } from './routes/_authenticated/workspace.$slug'
+import { Route as ApiMcpPlatformRouteImport } from './routes/api/mcp.platform'
 import { Route as AuthenticatedSuperAdminWorkspacesIndexRouteImport } from './routes/_authenticated/super-admin/workspaces.index'
 import { Route as AuthenticatedSuperAdminWorkspacesWorkspaceIdRouteImport } from './routes/_authenticated/super-admin/workspaces.$workspaceId'
 
@@ -295,6 +296,11 @@ const AuthenticatedWorkspaceSlugRoute =
     path: '/workspace/$slug',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const ApiMcpPlatformRoute = ApiMcpPlatformRouteImport.update({
+  id: '/platform',
+  path: '/platform',
+  getParentRoute: () => ApiMcpRoute,
+} as any)
 const AuthenticatedSuperAdminWorkspacesIndexRoute =
   AuthenticatedSuperAdminWorkspacesIndexRouteImport.update({
     id: '/workspaces/',
@@ -328,7 +334,7 @@ export interface FileRoutesByFullPath {
   '/testing': typeof AuthenticatedTestingRouteWithChildren
   '/timeline': typeof AuthenticatedTimelineRoute
   '/api/chat': typeof ApiChatRoute
-  '/api/mcp': typeof ApiMcpRoute
+  '/api/mcp': typeof ApiMcpRouteWithChildren
   '/api/stt': typeof ApiSttRoute
   '/api/tts': typeof ApiTtsRoute
   '/ai/$threadId': typeof AuthenticatedAiThreadIdRoute
@@ -347,6 +353,7 @@ export interface FileRoutesByFullPath {
   '/super-admin/users': typeof AuthenticatedSuperAdminUsersRoute
   '/testing/$projectId': typeof AuthenticatedTestingProjectIdRoute
   '/workspace/$slug': typeof AuthenticatedWorkspaceSlugRoute
+  '/api/mcp/platform': typeof ApiMcpPlatformRoute
   '/ai/': typeof AuthenticatedAiIndexRoute
   '/projects/': typeof AuthenticatedProjectsIndexRoute
   '/sales/': typeof AuthenticatedSalesIndexRoute
@@ -370,7 +377,7 @@ export interface FileRoutesByTo {
   '/team': typeof AuthenticatedTeamRoute
   '/timeline': typeof AuthenticatedTimelineRoute
   '/api/chat': typeof ApiChatRoute
-  '/api/mcp': typeof ApiMcpRoute
+  '/api/mcp': typeof ApiMcpRouteWithChildren
   '/api/stt': typeof ApiSttRoute
   '/api/tts': typeof ApiTtsRoute
   '/': typeof AuthenticatedIndexRoute
@@ -390,6 +397,7 @@ export interface FileRoutesByTo {
   '/super-admin/users': typeof AuthenticatedSuperAdminUsersRoute
   '/testing/$projectId': typeof AuthenticatedTestingProjectIdRoute
   '/workspace/$slug': typeof AuthenticatedWorkspaceSlugRoute
+  '/api/mcp/platform': typeof ApiMcpPlatformRoute
   '/ai': typeof AuthenticatedAiIndexRoute
   '/projects': typeof AuthenticatedProjectsIndexRoute
   '/sales': typeof AuthenticatedSalesIndexRoute
@@ -419,7 +427,7 @@ export interface FileRoutesById {
   '/_authenticated/testing': typeof AuthenticatedTestingRouteWithChildren
   '/_authenticated/timeline': typeof AuthenticatedTimelineRoute
   '/api/chat': typeof ApiChatRoute
-  '/api/mcp': typeof ApiMcpRoute
+  '/api/mcp': typeof ApiMcpRouteWithChildren
   '/api/stt': typeof ApiSttRoute
   '/api/tts': typeof ApiTtsRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
@@ -439,6 +447,7 @@ export interface FileRoutesById {
   '/_authenticated/super-admin/users': typeof AuthenticatedSuperAdminUsersRoute
   '/_authenticated/testing/$projectId': typeof AuthenticatedTestingProjectIdRoute
   '/_authenticated/workspace/$slug': typeof AuthenticatedWorkspaceSlugRoute
+  '/api/mcp/platform': typeof ApiMcpPlatformRoute
   '/_authenticated/ai/': typeof AuthenticatedAiIndexRoute
   '/_authenticated/projects/': typeof AuthenticatedProjectsIndexRoute
   '/_authenticated/sales/': typeof AuthenticatedSalesIndexRoute
@@ -488,6 +497,7 @@ export interface FileRouteTypes {
     | '/super-admin/users'
     | '/testing/$projectId'
     | '/workspace/$slug'
+    | '/api/mcp/platform'
     | '/ai/'
     | '/projects/'
     | '/sales/'
@@ -531,6 +541,7 @@ export interface FileRouteTypes {
     | '/super-admin/users'
     | '/testing/$projectId'
     | '/workspace/$slug'
+    | '/api/mcp/platform'
     | '/ai'
     | '/projects'
     | '/sales'
@@ -579,6 +590,7 @@ export interface FileRouteTypes {
     | '/_authenticated/super-admin/users'
     | '/_authenticated/testing/$projectId'
     | '/_authenticated/workspace/$slug'
+    | '/api/mcp/platform'
     | '/_authenticated/ai/'
     | '/_authenticated/projects/'
     | '/_authenticated/sales/'
@@ -593,7 +605,7 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRoute
   InviteRoute: typeof InviteRoute
   ApiChatRoute: typeof ApiChatRoute
-  ApiMcpRoute: typeof ApiMcpRoute
+  ApiMcpRoute: typeof ApiMcpRouteWithChildren
   ApiSttRoute: typeof ApiSttRoute
   ApiTtsRoute: typeof ApiTtsRoute
 }
@@ -908,6 +920,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWorkspaceSlugRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/mcp/platform': {
+      id: '/api/mcp/platform'
+      path: '/platform'
+      fullPath: '/api/mcp/platform'
+      preLoaderRoute: typeof ApiMcpPlatformRouteImport
+      parentRoute: typeof ApiMcpRoute
+    }
     '/_authenticated/super-admin/workspaces/': {
       id: '/_authenticated/super-admin/workspaces/'
       path: '/workspaces'
@@ -1058,12 +1077,23 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
 const AuthenticatedRouteRouteWithChildren =
   AuthenticatedRouteRoute._addFileChildren(AuthenticatedRouteRouteChildren)
 
+interface ApiMcpRouteChildren {
+  ApiMcpPlatformRoute: typeof ApiMcpPlatformRoute
+}
+
+const ApiMcpRouteChildren: ApiMcpRouteChildren = {
+  ApiMcpPlatformRoute: ApiMcpPlatformRoute,
+}
+
+const ApiMcpRouteWithChildren =
+  ApiMcpRoute._addFileChildren(ApiMcpRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
   InviteRoute: InviteRoute,
   ApiChatRoute: ApiChatRoute,
-  ApiMcpRoute: ApiMcpRoute,
+  ApiMcpRoute: ApiMcpRouteWithChildren,
   ApiSttRoute: ApiSttRoute,
   ApiTtsRoute: ApiTtsRoute,
 }

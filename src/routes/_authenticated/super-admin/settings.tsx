@@ -13,6 +13,7 @@ import {
 import { DEFAULT_PLATFORM_SETTINGS } from "@/lib/entitlements";
 import type { PlatformSettingsConfig } from "@/lib/saas-types";
 import { SaOverviewBanner, SaPageHeader } from "@/components/nexus/super-admin-shell";
+import { PlatformMcpPanel } from "@/components/nexus/platform-mcp-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -62,6 +63,7 @@ function PlatformSettingsAdminPage() {
   };
 
   return (
+    <div className="space-y-6">
     <form onSubmit={(e) => void handleSave(e)} className="space-y-6">
       <SaPageHeader
         badge="Global Configuration"
@@ -383,5 +385,7 @@ function PlatformSettingsAdminPage() {
         </div>
       </div>
     </form>
+    <PlatformMcpPanel />
+    </div>
   );
 }

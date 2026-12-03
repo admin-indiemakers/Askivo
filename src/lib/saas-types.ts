@@ -258,7 +258,20 @@ export interface PlatformAuditLog {
   createdAt: string;
 }
 
+export interface PlatformMcpTokenRecord {
+  id: string;
+  userId: string;
+  label: string;
+  tokenPrefix: string;
+  tokenHash: string;
+  status: "active" | "revoked";
+  expiresAt: string | null;
+  lastUsedAt: string | null;
+  createdAt: string;
+}
+
 export interface PlatformSettingsConfig {
+  platformMcpTokens?: PlatformMcpTokenRecord[];
   brandingDefaults: {
     platformName: string;
     logoUrl: string;

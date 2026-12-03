@@ -138,6 +138,9 @@ export function mergePlatformSettings(raw: unknown): PlatformSettingsConfig {
       Array.isArray(input.supportedTimezones) && input.supportedTimezones.length
         ? input.supportedTimezones
         : DEFAULT_PLATFORM_SETTINGS.supportedTimezones,
+    ...(Array.isArray(input.platformMcpTokens)
+      ? { platformMcpTokens: input.platformMcpTokens }
+      : {}),
   };
 }
 

@@ -468,6 +468,37 @@ async function persistMcpAttachment(
 
 const MCP_TOOLS: McpToolDefinition[] = [
   {
+    name: "get_my_permissions",
+    group: "projects",
+    requiredScope: "read",
+    description:
+      "Check the signed-in user's workspace role (admin/manager/member), allowed tools, and blocked actions.",
+    inputSchema: { type: "object", properties: {} },
+    canExpose: () => true,
+    execute: async (ctx) => {
+      const blocked: string[] = [];
+      if (!ctx.projectPerms.create || (ctx.role !== "admin" && !ctx.mcp.allowProjectCreation)) {
+        blocked.push("create_project");
+      }
+      if (!ctx.projectPerms.edit) blocked.push("update_project");
+      if (!ctx.mcp.allowDeletions || !ctx.projectPerms.delete) blocked.push("delete_project");
+      if (!canManage(ctx.role)) blocked.push("add_team_member");
+      if (ctx.role !== "admin" || !ctx.mcp.allowDeletions) blocked.push("delete_member");
+      return {
+        workspaceId: ctx.workspaceId,
+        workspaceName: ctx.workspaceName,
+        role: ctx.role,
+        scopes: ctx.scopes,
+        allowedTools: listAllowedMcpTools(ctx).map((t) => t.name),
+        blockedTools: blocked,
+        note:
+          blocked.length > 0
+            ? `Your role (${ctx.role}) cannot run: ${blocked.join(", ")}. Ask a Workspace Admin if you need access.`
+            : "Full workspace access.",
+      };
+    },
+  },
+  {
     name: "list_projects",
     group: "projects",
     requiredScope: "read",
