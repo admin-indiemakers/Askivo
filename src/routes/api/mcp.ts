@@ -11,7 +11,13 @@ function extractBearerToken(request: Request): string {
   if (auth.toLowerCase().startsWith("bearer ")) {
     return auth.slice(7).trim();
   }
-  return request.headers.get("x-askivo-mcp-token")?.trim() || "";
+  const headerToken = request.headers.get("x-askivo-mcp-token")?.trim();
+  if (headerToken) return headerToken;
+  try {
+    return new URL(request.url).searchParams.get("token")?.trim() || "";
+  } catch {
+    return "";
+  }
 }
 
 function jsonRpcError(id: unknown, code: number, message: string, status = 200) {

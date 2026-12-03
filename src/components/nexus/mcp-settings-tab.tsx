@@ -316,18 +316,20 @@ export function McpSettingsTab() {
             </div>
           ) : (
             <div className="rounded-xl border border-[#E9E4DC] bg-[#FAF8F5] p-3.5 text-xs text-[#374151] space-y-1.5">
-              <p className="font-semibold text-[#171717]">Connect via ChatGPT Custom GPT Actions</p>
+              <p className="font-semibold text-[#171717]">Connect via ChatGPT Plugins (Custom MCP Server)</p>
               <ol className="list-decimal pl-4 space-y-1">
                 <li>
-                  In ChatGPT → <b>Explore GPTs → Create → Configure → Actions → Import from URL</b>, paste:{" "}
-                  <code className="rounded bg-white px-1 py-0.5 border border-[#E9E4DC]">{openApiUrl}</code>
+                  In ChatGPT → <b>Plugins → Create plugin (Add custom MCP server)</b>, set <b>Server URL</b> to:{" "}
+                  <code className="rounded bg-white px-1 py-0.5 border border-[#E9E4DC] break-all">
+                    {`${mcpEndpoint}?token=${newRawToken || "<YOUR_ASKIVO_MCP_TOKEN>"}`}
+                  </code>
                 </li>
                 <li>
-                  Set <b>Authentication</b> to <b>API Key → Bearer</b> and paste your personal{" "}
-                  <code className="rounded bg-white px-1 py-0.5 border border-[#E9E4DC]">askivo_mcp_...</code> token.
+                  Set <b>Authentication</b> to <b>No authentication</b> (your token is in the URL).
                 </li>
                 <li>
-                  ChatGPT will only execute tools permitted for your workspace role and token scopes.
+                  Check <b>I understand and want to continue</b> and click <b>Create as a plugin</b>. ChatGPT will only
+                  expose and run tools permitted for your workspace role and token scopes.
                 </li>
               </ol>
             </div>
