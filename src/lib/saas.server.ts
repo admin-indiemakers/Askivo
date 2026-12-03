@@ -602,6 +602,7 @@ export async function getMyPlatformContext(
 
   if (activeWorkspace) {
     try {
+      await ensureWorkspaceMembersSynced(sb, activeWorkspace.workspaceId);
       const authz = await resolveWorkspaceAuthorization(sb, userId, activeWorkspace.workspaceId);
       ceiling = authz.ceiling;
       if (authz.supportSession) supportSession = authz.supportSession;
@@ -639,6 +640,114 @@ export async function getMyPlatformContext(
     platformSettings: ps,
     quota,
   };
+}
+
+async function syncWorkspaceMemberDirectoryRow(
+  db: SbClient,
+  input: {
+    workspaceId: string;
+    userId: string;
+    email: string;
+    name: string;
+    role: Role;
+    jobTitle?: string | undefined;
+  },
+) {
+  const cleanEmail = input.email.trim().toLowerCase();
+  const displayName = input.name.trim() || cleanEmail.split("@")[0] || "User";
+  const jobRole =
+    input.jobTitle?.trim() ||
+    (input.role === "admin"
+      ? "Company Admin"
+      : input.role === "manager"
+        ? "Project Manager"
+        : "Team Member");
+  const initials =
+    displayName
+      .replace(/[^a-zA-Z0-9]/g, "")
+      .slice(0, 2)
+      .toUpperCase() || "US";
+
+  const { data: byUser } = await db
+    .from("members")
+    .select("id")
+    .eq("workspace_id", input.workspaceId)
+    .eq("user_id", input.userId)
+    .maybeSingle();
+
+  const existing =
+    byUser ||
+    (cleanEmail
+      ? (
+          await db
+            .from("members")
+            .select("id")
+            .eq("workspace_id", input.workspaceId)
+            .ilike("email", cleanEmail)
+            .maybeSingle()
+        ).data
+      : null);
+
+  if (existing?.id) {
+    await db
+      .from("members")
+      .update({
+        user_id: input.userId,
+        email: cleanEmail,
+        name: displayName,
+        role: jobRole,
+      })
+      .eq("id", existing.id);
+    return;
+  }
+
+  const { error } = await db.from("members").insert({
+    id: `u-${crypto.randomUUID().slice(0, 8)}`,
+    workspace_id: input.workspaceId,
+    user_id: input.userId,
+    email: cleanEmail,
+    name: displayName,
+    role: jobRole,
+    initials,
+    color: "teal",
+    availability: "available",
+  });
+  if (error) {
+    console.warn("[syncWorkspaceMemberDirectoryRow] insert failed:", error.message);
+  }
+}
+
+async function ensureWorkspaceMembersSynced(sb: SbClient, workspaceId: string) {
+  const db = (await getOptionalAdminClient()) || sb;
+  const [{ data: memberships }, { data: dirMembers }] = await Promise.all([
+    db
+      .from("workspace_memberships")
+      .select("user_id, role")
+      .eq("workspace_id", workspaceId)
+      .eq("status", "active"),
+    db.from("members").select("user_id").eq("workspace_id", workspaceId),
+  ]);
+  const presentIds = new Set((dirMembers ?? []).map((m) => m.user_id).filter(Boolean));
+  const missing = (memberships ?? []).filter((m) => m.user_id && !presentIds.has(m.user_id));
+  if (missing.length === 0) return;
+
+  const missingUserIds = missing.map((m) => m.user_id);
+  const { data: profiles } = await db
+    .from("platform_user_profiles")
+    .select("user_id, email, full_name")
+    .in("user_id", missingUserIds);
+  const profMap = new Map((profiles ?? []).map((p) => [p.user_id, p]));
+
+  for (const m of missing) {
+    const prof = profMap.get(m.user_id);
+    await syncWorkspaceMemberDirectoryRow(db, {
+      workspaceId,
+      userId: m.user_id,
+      email: prof?.email || "",
+      name: prof?.full_name || prof?.email?.split("@")[0] || "Team Member",
+      role: (m.role as Role) || "member",
+    });
+  }
 }
 
 export async function provisionWorkspaceServer(
@@ -798,15 +907,13 @@ export async function provisionWorkspaceServer(
       { workspace_id: wsRow.id, user_id: existingProfile.user_id, role: "admin" },
       { onConflict: "workspace_id,user_id" },
     );
-    await db.from("members").insert({
-      workspace_id: wsRow.id,
-      user_id: existingProfile.user_id,
+    await syncWorkspaceMemberDirectoryRow(db, {
+      workspaceId: wsRow.id,
+      userId: existingProfile.user_id,
       email: cleanAdminEmail,
       name: input.adminName.trim() || existingProfile.full_name || "Company Admin",
-      role: "Company Admin",
-      initials,
-      color: "teal",
-      availability: "available",
+      role: "admin",
+      jobTitle: "Company Admin",
     });
   }
 
@@ -991,19 +1098,14 @@ export async function createWorkspaceInvitationServer(
       { workspace_id: input.workspaceId, user_id: existingProfile.user_id, role: input.role },
       { onConflict: "workspace_id,user_id" },
     );
-    await db.from("members").upsert(
-      {
-        workspace_id: input.workspaceId,
-        user_id: existingProfile.user_id,
-        email: cleanEmail,
-        name: input.name.trim() || existingProfile.full_name || cleanEmail.split("@")[0] || "User",
-        role: input.jobTitle || (input.role === "admin" ? "Company Admin" : input.role === "manager" ? "Project Manager" : "Team Member"),
-        initials,
-        color: "teal",
-        availability: "available",
-      },
-      { onConflict: "workspace_id,user_id" },
-    );
+    await syncWorkspaceMemberDirectoryRow(db, {
+      workspaceId: input.workspaceId,
+      userId: existingProfile.user_id,
+      email: cleanEmail,
+      name: input.name.trim() || existingProfile.full_name || cleanEmail.split("@")[0] || "User",
+      role: input.role,
+      jobTitle: input.jobTitle,
+    });
   }
 
   const inviteUrl = existingProfile?.user_id
