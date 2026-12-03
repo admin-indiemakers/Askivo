@@ -39,7 +39,7 @@ export function parseUserAttachedText(rawText: string): ParsedUserMessage {
   // 1. Extract attached images (project logos, screenshots, photos)
   // Handles both [Attached Project Logo / Image: ...] and [Attached Image: ...]
   const imageRegex =
-    /\[Attached (?:Project Logo \/ )?Image:\s*([^\]\n]+)\](?:[\s\S]*?(?:Image URL \/ Data|Image URL|Data):\s*(\S+))?(?:[\s\S]*?(?:Please use this image URL or data[^\n.]*\.?))?/gi;
+    /\[Attached (?:Project Logo \/ )?Image:\s*([^\]\n]+)\](?:[\s\S]*?(?:Image URL \/ Data|Image URL|Data):\s*(\S+))?(?:[\s\S]*?(?:Please use this image URL or data[^\n.]*\.?|Inspect this image carefully\.[\s\S]*?instead of using the full screenshot as the logo\.?|Please analyze this image to extract[^\n.]*\.?))?/gi;
 
   let imgMatch;
   while ((imgMatch = imageRegex.exec(rawText)) !== null) {
@@ -100,6 +100,8 @@ export function parseUserAttachedText(rawText: string): ParsedUserMessage {
     .replace(docRegex, "")
     .replace(/^Please process the attached file\(s\):?\s*/gi, "")
     .replace(/Please use this image URL or data to update the project logo\/icon using the update_project tool\.?/gi, "")
+    .replace(/Inspect this image carefully\.[\s\S]*?instead of using the full screenshot as the logo\.?/gi, "")
+    .replace(/Please analyze this image to extract any company name, website URL, branding, or details visible in it\.?/gi, "")
     .replace(/data:image\/[a-zA-Z0-9.+_-]+;base64,[A-Za-z0-9+/=]+/gi, "")
     .replace(/^\s*\[Attached.*?\]\s*$/gm, "")
     .replace(/^\s*(?:Image URL \/ Data|Image URL|Data):\s*$/gm, "")
@@ -125,25 +127,20 @@ export function UserMessageBubble({
 
   return (
     <div className={cn("space-y-2.5", className)}>
-      {/* Clean User Prompt Text */}
-      {promptText ? (
-        <div className="whitespace-pre-wrap leading-relaxed text-[13.5px]">{promptText}</div>
-      ) : null}
-
-      {/* Uploaded Images Display (Small clickable preview + filename + metadata) */}
+      {/* Uploaded Images Display at Top Corner (Small clickable preview + filename + metadata) */}
       {images.length > 0 && (
-        <div className={cn("space-y-2", promptText && "pt-1")}>
+        <div className="flex flex-wrap items-start gap-2">
           {images.map((img, idx) => (
             <div
               key={idx}
-              className="group/img flex items-center gap-3 rounded-2xl border border-white/20 bg-white/10 p-2 text-white shadow-2xs backdrop-blur-xs transition-colors hover:bg-white/15"
+              className="group/img flex w-fit max-w-full items-center gap-2.5 rounded-xl border border-[#E4E4E7] bg-white px-2.5 py-1.5 text-[#171717] shadow-2xs transition-colors hover:bg-[#FAFAFA]"
             >
               {/* Clickable Image Preview Thumbnail */}
               {img.url ? (
                 <button
                   type="button"
                   onClick={() => setPreviewImage(img)}
-                  className="relative size-14 shrink-0 overflow-hidden rounded-xl border border-white/25 bg-black/30 cursor-pointer shadow-inner focus:outline-none focus:ring-2 focus:ring-teal-400"
+                  className="relative size-10 shrink-0 overflow-hidden rounded-lg border border-[#E4E4E7] bg-[#F4F4F5] cursor-pointer focus:outline-none focus:ring-2 focus:ring-teal-500"
                   title="Click to preview full image"
                 >
                   <img
@@ -152,22 +149,22 @@ export function UserMessageBubble({
                     className="size-full object-cover transition-transform duration-200 group-hover/img:scale-105"
                   />
                   <div className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 group-hover/img:opacity-100 transition-opacity">
-                    <Eye className="size-4 text-white drop-shadow" />
+                    <Eye className="size-3.5 text-white drop-shadow" />
                   </div>
                 </button>
               ) : (
-                <div className="flex size-14 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/10 text-white/70">
-                  <ImageIcon className="size-5" />
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-[#E4E4E7] bg-[#F4F4F5] text-[#6B7280]">
+                  <ImageIcon className="size-4" />
                 </div>
               )}
 
               {/* File Info & Action */}
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-semibold text-white/95" title={img.name}>
+              <div className="min-w-0">
+                <p className="truncate max-w-[190px] text-xs font-semibold text-[#171717]" title={img.name}>
                   {img.name}
                 </p>
-                <div className="mt-1 flex items-center gap-2 text-[11px] text-white/75">
-                  <span className="rounded bg-white/20 px-1.5 py-0.5 text-[10px] font-medium tracking-wide uppercase">
+                <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-[#6B7280]">
+                  <span className="rounded bg-[#F4F4F5] px-1.5 py-0.5 text-[9px] font-semibold tracking-wide uppercase text-[#4B5563]">
                     {img.ext || "Image"}
                   </span>
                   {img.size && <span>{img.size}</span>}
@@ -175,7 +172,7 @@ export function UserMessageBubble({
                     <button
                       type="button"
                       onClick={() => setPreviewImage(img)}
-                      className="ml-auto text-teal-200 hover:text-white underline underline-offset-2 transition-colors cursor-pointer text-[10px]"
+                      className="ml-1 text-[#008080] hover:text-[#006666] underline underline-offset-2 transition-colors cursor-pointer text-[10px] font-medium"
                     >
                       Preview
                     </button>
@@ -187,6 +184,11 @@ export function UserMessageBubble({
         </div>
       )}
 
+      {/* Clean User Prompt Text */}
+      {promptText ? (
+        <div className="whitespace-pre-wrap leading-relaxed text-[13.5px] text-[#171717]">{promptText}</div>
+      ) : null}
+
       {/* Uploaded Documents Display (File icon + filename + filetype + size) */}
       {docs.length > 0 && (
         <div className={cn("space-y-2", promptText && "pt-1")}>
@@ -196,16 +198,16 @@ export function UserMessageBubble({
 
             return (
               <div key={idx} className="flex flex-col gap-1.5">
-                <div className="flex items-center gap-2.5 rounded-2xl border border-white/20 bg-white/10 px-3 py-2 text-xs text-white shadow-2xs backdrop-blur-xs">
-                  <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white/15">
-                    <FileText className={cn("size-4", isPdf ? "text-rose-300" : "text-teal-200")} />
+                <div className="flex items-center gap-2.5 rounded-xl border border-[#E4E4E7] bg-white px-3 py-2 text-xs text-[#171717] shadow-2xs">
+                  <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[#F4F4F5]">
+                    <FileText className={cn("size-4", isPdf ? "text-rose-600" : "text-[#008080]")} />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium text-white/95" title={doc.name}>
+                    <p className="truncate font-medium text-[#171717]" title={doc.name}>
                       {doc.name}
                     </p>
-                    <div className="mt-0.5 flex items-center gap-2 text-[10px] text-white/70">
-                      <span className="rounded bg-white/15 px-1 py-0.2 font-semibold uppercase">
+                    <div className="mt-0.5 flex items-center gap-2 text-[10px] text-[#6B7280]">
+                      <span className="rounded bg-[#F4F4F5] px-1 py-0.2 font-semibold uppercase text-[#4B5563]">
                         {doc.fileType || "Document"}
                       </span>
                       {doc.size && <span>{doc.size}</span>}
@@ -223,7 +225,7 @@ export function UserMessageBubble({
                         [idx]: !prev[idx],
                       }))
                     }
-                    className="inline-flex items-center gap-1 self-start px-1 text-[11px] text-white/60 hover:text-white transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1 self-start px-1 text-[11px] text-[#6B7280] hover:text-[#171717] transition-colors cursor-pointer"
                   >
                     {isExtractedOpen ? (
                       <>
@@ -240,7 +242,7 @@ export function UserMessageBubble({
                 )}
 
                 {isExtractedOpen && doc.text && (
-                  <div className="max-h-56 overflow-y-auto rounded-xl border border-white/15 bg-black/40 p-3 font-mono text-[11px] text-white/80 whitespace-pre-wrap">
+                  <div className="max-h-56 overflow-y-auto rounded-xl border border-[#E4E4E7] bg-white p-3 font-mono text-[11px] text-[#374151] whitespace-pre-wrap">
                     {doc.text}
                   </div>
                 )}

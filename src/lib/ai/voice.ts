@@ -481,6 +481,19 @@ export function useSpeechToText({
           }
           console.warn("[Voice] recognition error", event.error);
           fatalError = true;
+
+          if (
+            (event.error === "network" || event.error === "service-not-allowed") &&
+            hasMediaRecorder &&
+            !fallbackAttemptedRef.current
+          ) {
+            fallbackAttemptedRef.current = true;
+            clearRecognition(recognitionRef.current);
+            recognitionRef.current = null;
+            void startMediaRecorder();
+            return;
+          }
+
           isActiveRef.current = false;
           setIsListening(false);
 
@@ -544,7 +557,7 @@ export function useSpeechToText({
       setTranscript("");
       launch();
     },
-    [isSupported, selectedLanguage, clearRecognition],
+    [isSupported, selectedLanguage, clearRecognition, hasMediaRecorder, startMediaRecorder],
   );
 
   const toggleListening = useCallback(() => {

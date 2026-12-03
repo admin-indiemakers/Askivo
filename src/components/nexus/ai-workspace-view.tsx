@@ -1200,7 +1200,7 @@ function WorkspaceChatSession({
                       <div className="relative flex flex-col items-end max-w-[85%] sm:max-w-[78%]">
                         <UserMessageBubble
                           text={userText}
-                          className="rounded-2xl rounded-tr-xs bg-[#111111] text-white px-4.5 py-3 text-sm leading-relaxed shadow-xs font-normal selection:bg-white/20"
+                          className="rounded-2xl rounded-tr-xs bg-[#F4F4F5] text-[#171717] border border-[#E4E4E7]/80 px-4.5 py-3 text-sm leading-relaxed shadow-2xs font-normal"
                         />
                         <div className="opacity-0 group-hover/user:opacity-100 transition-opacity mt-1 flex items-center gap-1.5 text-[11px] text-[#888888] px-1">
                           <button
