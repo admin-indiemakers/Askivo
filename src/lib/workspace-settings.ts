@@ -397,6 +397,40 @@ export const DEFAULT_WORKSPACE_TESTING: WorkspaceTestingSettings = {
   ],
 };
 
+export interface WorkspaceMcpSettings {
+  enabled: boolean;
+  allowManagers: boolean;
+  allowMembers: boolean;
+  allowProjectCreation: boolean;
+  allowDeletions: boolean;
+  requireConfirmForDestructive: boolean;
+  allowedToolGroups: {
+    projects: boolean;
+    tasks: boolean;
+    testing: boolean;
+    crm: boolean;
+    team: boolean;
+    calendar: boolean;
+  };
+}
+
+export const DEFAULT_WORKSPACE_MCP: WorkspaceMcpSettings = {
+  enabled: true,
+  allowManagers: true,
+  allowMembers: true,
+  allowProjectCreation: false,
+  allowDeletions: false,
+  requireConfirmForDestructive: true,
+  allowedToolGroups: {
+    projects: true,
+    tasks: true,
+    testing: true,
+    crm: true,
+    team: true,
+    calendar: true,
+  },
+};
+
 export interface WorkspaceSettings {
   version: number;
   updatedAt: string;
@@ -404,6 +438,7 @@ export interface WorkspaceSettings {
   branding: WorkspaceBranding;
   layout?: WorkspaceLayoutSettings;
   testing?: WorkspaceTestingSettings;
+  mcp?: WorkspaceMcpSettings;
   navigation: WorkspaceNavigation;
   permissions: WorkspacePermissions;
   dashboard: WorkspaceDashboard;
@@ -635,6 +670,7 @@ export const DEFAULT_WORKSPACE_SETTINGS: WorkspaceSettings = {
   },
   layout: DEFAULT_WORKSPACE_LAYOUT,
   testing: DEFAULT_WORKSPACE_TESTING,
+  mcp: DEFAULT_WORKSPACE_MCP,
   navigation: {
     items: DEFAULT_NAVIGATION_ITEMS,
     defaultLandingPage: "/",

@@ -23,6 +23,7 @@ import { listAiActions, removeHardcodedData } from "@/lib/ai.functions";
 import { ROLE_LABEL } from "@/lib/permissions";
 import type { Role } from "@/lib/db-map";
 import { memberById } from "@/lib/selectors";
+import { McpSettingsTab } from "@/components/nexus/mcp-settings-tab";
 import { pageHead } from "@/lib/head";
 import { MemberAvatar, PageHeader, Panel } from "@/components/nexus/bits";
 import { AiConfigPanel } from "@/components/nexus/ai-config-dialog";
@@ -188,6 +189,12 @@ function SettingsPage() {
             AI Audit Trail
           </TabsTrigger>
           <TabsTrigger
+            value="mcp"
+            className="rounded-full px-4 py-1.5 text-xs font-medium text-[#6B7280] transition-colors data-[state=active]:border data-[state=active]:border-[#E9E4DC] data-[state=active]:bg-white data-[state=active]:font-semibold data-[state=active]:text-[#171717] data-[state=active]:shadow-2xs"
+          >
+            MCP Server
+          </TabsTrigger>
+          <TabsTrigger
             value="notifications"
             className="rounded-full px-4 py-1.5 text-xs font-medium text-[#6B7280] transition-colors data-[state=active]:border data-[state=active]:border-[#E9E4DC] data-[state=active]:bg-white data-[state=active]:font-semibold data-[state=active]:text-[#171717] data-[state=active]:shadow-2xs"
           >
@@ -342,6 +349,9 @@ function SettingsPage() {
         </TabsContent>
         <TabsContent value="audit">
           <AuditLog isAdmin={isAdmin} />
+        </TabsContent>
+        <TabsContent value="mcp">
+          <McpSettingsTab />
         </TabsContent>
       </Tabs>
     </div>

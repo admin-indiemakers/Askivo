@@ -29,6 +29,7 @@ import { Route as AuthenticatedTeamRouteImport } from './routes/_authenticated/t
 import { Route as AuthenticatedTestingRouteImport } from './routes/_authenticated/testing'
 import { Route as AuthenticatedTimelineRouteImport } from './routes/_authenticated/timeline'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
+import { Route as ApiMcpRouteImport } from './routes/api/mcp'
 import { Route as ApiSttRouteImport } from './routes/api/stt'
 import { Route as ApiTtsRouteImport } from './routes/api/tts'
 import { Route as AuthenticatedAiIndexRouteImport } from './routes/_authenticated/ai.index'
@@ -154,6 +155,11 @@ const AuthenticatedTimelineRoute = AuthenticatedTimelineRouteImport.update({
 const ApiChatRoute = ApiChatRouteImport.update({
   id: '/api/chat',
   path: '/api/chat',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMcpRoute = ApiMcpRouteImport.update({
+  id: '/api/mcp',
+  path: '/api/mcp',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiSttRoute = ApiSttRouteImport.update({
@@ -322,6 +328,7 @@ export interface FileRoutesByFullPath {
   '/testing': typeof AuthenticatedTestingRouteWithChildren
   '/timeline': typeof AuthenticatedTimelineRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/mcp': typeof ApiMcpRoute
   '/api/stt': typeof ApiSttRoute
   '/api/tts': typeof ApiTtsRoute
   '/ai/$threadId': typeof AuthenticatedAiThreadIdRoute
@@ -363,6 +370,7 @@ export interface FileRoutesByTo {
   '/team': typeof AuthenticatedTeamRoute
   '/timeline': typeof AuthenticatedTimelineRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/mcp': typeof ApiMcpRoute
   '/api/stt': typeof ApiSttRoute
   '/api/tts': typeof ApiTtsRoute
   '/': typeof AuthenticatedIndexRoute
@@ -411,6 +419,7 @@ export interface FileRoutesById {
   '/_authenticated/testing': typeof AuthenticatedTestingRouteWithChildren
   '/_authenticated/timeline': typeof AuthenticatedTimelineRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/mcp': typeof ApiMcpRoute
   '/api/stt': typeof ApiSttRoute
   '/api/tts': typeof ApiTtsRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
@@ -460,6 +469,7 @@ export interface FileRouteTypes {
     | '/testing'
     | '/timeline'
     | '/api/chat'
+    | '/api/mcp'
     | '/api/stt'
     | '/api/tts'
     | '/ai/$threadId'
@@ -501,6 +511,7 @@ export interface FileRouteTypes {
     | '/team'
     | '/timeline'
     | '/api/chat'
+    | '/api/mcp'
     | '/api/stt'
     | '/api/tts'
     | '/'
@@ -548,6 +559,7 @@ export interface FileRouteTypes {
     | '/_authenticated/testing'
     | '/_authenticated/timeline'
     | '/api/chat'
+    | '/api/mcp'
     | '/api/stt'
     | '/api/tts'
     | '/_authenticated/'
@@ -581,6 +593,7 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRoute
   InviteRoute: typeof InviteRoute
   ApiChatRoute: typeof ApiChatRoute
+  ApiMcpRoute: typeof ApiMcpRoute
   ApiSttRoute: typeof ApiSttRoute
   ApiTtsRoute: typeof ApiTtsRoute
 }
@@ -725,6 +738,13 @@ declare module '@tanstack/react-router' {
       path: '/api/chat'
       fullPath: '/api/chat'
       preLoaderRoute: typeof ApiChatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/mcp': {
+      id: '/api/mcp'
+      path: '/api/mcp'
+      fullPath: '/api/mcp'
+      preLoaderRoute: typeof ApiMcpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/stt': {
@@ -1043,6 +1063,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRoute,
   InviteRoute: InviteRoute,
   ApiChatRoute: ApiChatRoute,
+  ApiMcpRoute: ApiMcpRoute,
   ApiSttRoute: ApiSttRoute,
   ApiTtsRoute: ApiTtsRoute,
 }
