@@ -145,6 +145,8 @@ function WorkspaceAdminDetailPage() {
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteName, setInviteName] = useState("");
   const [inviteRole, setInviteRole] = useState<Role>("admin");
+  const [inviting, setInviting] = useState(false);
+  const [revokingInviteId, setRevokingInviteId] = useState<string | null>(null);
 
   // Support Access Modal
   const [supportModalOpen, setSupportModalOpen] = useState(false);
@@ -767,14 +769,22 @@ function WorkspaceAdminDetailPage() {
                       <Button
                         size="sm"
                         variant="ghost"
-                        className="h-6 text-[11px] text-rose-600"
+                        disabled={revokingInviteId === inv.id}
+                        className="h-6 text-[11px] text-rose-600 cursor-pointer"
                         onClick={async () => {
-                          await revokeInvite({ data: { workspaceId: w.id, invitationId: inv.id } });
-                          toast.success("Invitation revoked");
-                          await invalidate();
+                          setRevokingInviteId(inv.id);
+                          try {
+                            await revokeInvite({ data: { workspaceId: w.id, invitationId: inv.id } });
+                            toast.success("Invitation revoked");
+                            await invalidate();
+                          } catch (err) {
+                            toast.error((err as Error).message || "Could not revoke invitation.");
+                          } finally {
+                            setRevokingInviteId(null);
+                          }
                         }}
                       >
-                        Revoke
+                        {revokingInviteId === inv.id ? "Revoking…" : "Revoke"}
                       </Button>
                     )}
                   </div>
@@ -1267,6 +1277,7 @@ function WorkspaceAdminDetailPage() {
             className="space-y-3"
             onSubmit={async (e) => {
               e.preventDefault();
+              setInviting(true);
               try {
                 await inviteMember({
                   data: {
@@ -1283,7 +1294,9 @@ function WorkspaceAdminDetailPage() {
                 setInviteOpen(false);
                 await invalidate();
               } catch (err) {
-                toast.error((err as Error).message);
+                toast.error((err as Error).message || "Could not send invitation.");
+              } finally {
+                setInviting(false);
               }
             }}
           >
@@ -1317,8 +1330,8 @@ function WorkspaceAdminDetailPage() {
               <Button type="button" variant="outline" size="sm" onClick={() => setInviteOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" size="sm" className="bg-[#008080] text-white">
-                Send Invitation
+              <Button type="submit" size="sm" disabled={inviting} className="bg-[#008080] text-white">
+                {inviting ? "Sending…" : "Send Invitation"}
               </Button>
             </div>
           </form>

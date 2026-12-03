@@ -24,6 +24,10 @@ export interface Subtask {
   id: string;
   title: string;
   done: boolean;
+  assigneeId?: string | null;
+  priority?: Priority;
+  status?: Status;
+  dueDate?: string;
 }
 
 export interface Task {

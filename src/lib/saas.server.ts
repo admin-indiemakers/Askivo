@@ -343,6 +343,7 @@ export async function resolveWorkspaceAuthorization(
   sb: SbClient,
   userId: string,
   workspaceId: string,
+  options?: { allowSuperAdmin?: boolean },
 ): Promise<{
   workspace: TenantWorkspace;
   role: Role | null;
@@ -351,24 +352,34 @@ export async function resolveWorkspaceAuthorization(
   supportSession: SupportAccessSession | null;
   ceiling: WorkspaceCeiling;
 }> {
+  let isSuperAdmin = false;
+  let querySb = sb;
+  if (options?.allowSuperAdmin) {
+    const adminInfo = await getPlatformAdminRole(sb, userId);
+    if (adminInfo.role === "super_admin") {
+      isSuperAdmin = true;
+      querySb = (await getOptionalAdminClient()) || sb;
+    }
+  }
+
   const [wsRes, memRes, memberRes, subRes, ps, supportSession] = await Promise.all([
-    sb.from("workspaces").select("*").eq("id", workspaceId).maybeSingle(),
-    sb
+    querySb.from("workspaces").select("*").eq("id", workspaceId).maybeSingle(),
+    querySb
       .from("workspace_memberships")
       .select("role, status")
       .eq("workspace_id", workspaceId)
       .eq("user_id", userId)
       .eq("status", "active")
       .maybeSingle(),
-    sb
+    querySb
       .from("members")
       .select("id")
       .eq("workspace_id", workspaceId)
       .eq("user_id", userId)
       .maybeSingle(),
-    sb.from("workspace_subscriptions").select("*").eq("workspace_id", workspaceId).maybeSingle(),
-    loadPlatformSettingsServer(sb),
-    getActiveSupportSession(sb, workspaceId, userId),
+    querySb.from("workspace_subscriptions").select("*").eq("workspace_id", workspaceId).maybeSingle(),
+    loadPlatformSettingsServer(querySb),
+    getActiveSupportSession(querySb, workspaceId, userId),
   ]);
 
   if (wsRes.error) throw new Error(wsRes.error.message);
@@ -378,11 +389,11 @@ export async function resolveWorkspaceAuthorization(
   const membership = memRes.data;
   const isSupportAccess = !membership && !!supportSession;
 
-  if (!membership && !isSupportAccess) {
+  if (!membership && !isSupportAccess && !isSuperAdmin) {
     throw new Error("You are not authorized to access this company workspace.");
   }
 
-  if (membership && workspace.status !== "active" && workspace.status !== "trial") {
+  if (membership && !isSuperAdmin && workspace.status !== "active" && workspace.status !== "trial") {
     throw new Error(
       workspace.status === "suspended"
         ? `This workspace has been suspended${workspace.suspensionReason ? `: ${workspace.suspensionReason}` : "."}`
@@ -899,8 +910,10 @@ export async function createWorkspaceInvitationServer(
   }
 
   const adminCheck = await getPlatformAdminRole(sb, actorUserId);
-  const authz = await resolveWorkspaceAuthorization(sb, actorUserId, input.workspaceId);
   const isSuper = adminCheck.role === "super_admin";
+  const authz = await resolveWorkspaceAuthorization(sb, actorUserId, input.workspaceId, {
+    allowSuperAdmin: isSuper,
+  });
   if (!isSuper && authz.role !== "admin") {
     throw new Error("Only Company Admins or Super Admins can send workspace invitations.");
   }

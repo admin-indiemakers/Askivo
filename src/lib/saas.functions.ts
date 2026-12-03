@@ -145,14 +145,25 @@ export const revokeWorkspaceInvitationFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) => input as { workspaceId: string; invitationId: string })
   .handler(async ({ context, data }) => {
-    const { resolveWorkspaceAuthorization, getPlatformAdminRole, writePlatformAuditLog } =
-      await import("./saas.server");
-    const authz = await resolveWorkspaceAuthorization(context.supabase, context.userId, data.workspaceId);
+    const {
+      resolveWorkspaceAuthorization,
+      getPlatformAdminRole,
+      getOptionalAdminClient,
+      writePlatformAuditLog,
+    } = await import("./saas.server");
     const adminInfo = await getPlatformAdminRole(context.supabase, context.userId);
-    if (authz.role !== "admin" && adminInfo.role !== "super_admin") {
+    const isSuper = adminInfo.role === "super_admin";
+    const authz = await resolveWorkspaceAuthorization(
+      context.supabase,
+      context.userId,
+      data.workspaceId,
+      { allowSuperAdmin: isSuper },
+    );
+    if (authz.role !== "admin" && !isSuper) {
       throw new Error("Only Company Admins or Super Admins can revoke invitations.");
     }
-    const { error } = await context.supabase
+    const db = (await getOptionalAdminClient()) || context.supabase;
+    const { error } = await db
       .from("workspace_invitations")
       .update({ status: "revoked" })
       .eq("id", data.invitationId)
