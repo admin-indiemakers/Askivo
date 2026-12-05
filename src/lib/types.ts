@@ -44,6 +44,7 @@ export interface Task {
   labels: string[];
   subtasks: Subtask[];
   dependsOn: string[];
+  docIds?: string[];
   comments: Comment[];
   createdAt: string;
 }

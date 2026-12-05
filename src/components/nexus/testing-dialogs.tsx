@@ -5,6 +5,7 @@ import { useServerFn } from "@tanstack/react-start";
 import {
   AlertTriangle,
   Archive,
+  Copy,
   Check,
   ChevronDown,
   ChevronRight,
@@ -1351,18 +1352,18 @@ export function GithubRepoDialog({
   const [repo, setRepo] = useState(existing?.repoName ?? "");
   const [token, setToken] = useState("");
   const [syncMode, setSyncMode] = useState<TestingGitHubConnection["syncMode"]>(
-    existing?.syncMode ?? "manual",
+    existing?.syncMode ?? "github_to_askivo",
   );
   const [autoCreate, setAutoCreate] = useState(existing?.autoCreateGithubIssues ?? false);
   const [testing, setTesting] = useState(false);
-  const [importing, setImporting] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [testInfo, setTestInfo] = useState<string>("");
 
   useEffect(() => {
     if (!open) return;
     setOwner(existing?.repoOwner ?? "");
     setRepo(existing?.repoName ?? "");
-    setSyncMode(existing?.syncMode ?? "manual");
+    setSyncMode(existing?.syncMode ?? "github_to_askivo");
     setAutoCreate(existing?.autoCreateGithubIssues ?? false);
     setTestInfo("");
   }, [open, existing]);
@@ -1389,94 +1390,137 @@ export function GithubRepoDialog({
     }
   };
 
+  const syncAllFromGithub = async (repoOwner: string, repoName: string) => {
+    const ghIssues = await importIssuesFn({
+      data: { owner: repoOwner, repo: repoName, token: token.trim() || undefined },
+    });
+    const existingByNumber = new Map(
+      state.testingIssues
+        .filter((i) => i.projectId === projectId && i.githubIssueNumber != null)
+        .map((i) => [i.githubIssueNumber!, i]),
+    );
+    const proj = projectById(state, projectId);
+    const localIssues = [...state.testingIssues];
+    let importedCount = 0;
+    let updatedCount = 0;
+
+    for (const gh of ghIssues) {
+      const targetStatus: TestingIssue["status"] = gh.state === "closed" ? "closed" : "open";
+      const existingIssue = existingByNumber.get(gh.number);
+      if (existingIssue) {
+        const needsUpdate =
+          existingIssue.status !== targetStatus ||
+          existingIssue.title !== gh.title ||
+          existingIssue.description !== gh.description;
+        if (needsUpdate) {
+          await actions.updateTestingIssue(existingIssue.id, {
+            title: gh.title,
+            description: gh.description,
+            labels: gh.labels,
+            status: targetStatus,
+            githubIssueUrl: gh.url,
+            githubSyncStatus: "synced",
+          });
+          updatedCount++;
+        }
+        continue;
+      }
+
+      const issueKey = nextTestingIssueKey(proj, localIssues);
+      const created = await actions.addTestingIssue({
+        issueKey,
+        projectId,
+        title: gh.title,
+        description: gh.description,
+        category: "Other",
+        priority: "P2",
+        severity: "Major",
+        status: targetStatus,
+        assigneeId: null,
+        dueDate: null,
+        stepsToReproduce: "",
+        expectedResult: "",
+        actualResult: "",
+        reproducibility: "Always",
+        environment: "GitHub Import",
+        browser: "",
+        device: "",
+        os: "",
+        appVersion: "",
+        affectedModule: "",
+        url: gh.url,
+        labels: gh.labels,
+        attachments: [],
+        relatedTaskIds: [],
+        relatedIssueIds: [],
+        duplicateOfId: null,
+        githubIssueNumber: gh.number,
+        githubIssueUrl: gh.url,
+        githubSyncStatus: "synced",
+        githubPrUrl: null,
+        githubBranch: null,
+        statusReason: "",
+        archived: false,
+      });
+      if (created) {
+        localIssues.push(created);
+      } else {
+        localIssues.push({ ...state.testingIssues[0], issueKey } as TestingIssue);
+      }
+      importedCount++;
+    }
+    return { importedCount, updatedCount, total: ghIssues.length };
+  };
+
   const handleSave = async () => {
     if (!owner.trim() || !repo.trim()) {
       toast.error("Repository owner and name are required.");
       return;
     }
-    const ok = await actions.saveTestingGithubConnection({
-      projectId,
-      repoOwner: owner.trim(),
-      repoName: repo.trim(),
-      syncMode,
-      autoCreateGithubIssues: autoCreate,
-      autoSyncComments: true,
-      statusLabelMap: existing?.statusLabelMap ?? {},
-      connected: true,
-      lastSyncedAt: existing?.lastSyncedAt ?? null,
-      lastError: null,
-      updatedAt: new Date().toISOString(),
-    });
-    if (ok) {
-      toast.success("GitHub repository connected to project");
+    setSaving(true);
+    try {
+      const cleanOwner = owner.trim();
+      const cleanRepo = repo.trim();
+      const now = new Date().toISOString();
+      const ok = await actions.saveTestingGithubConnection({
+        projectId,
+        repoOwner: cleanOwner,
+        repoName: cleanRepo,
+        syncMode,
+        autoCreateGithubIssues: autoCreate,
+        autoSyncComments: true,
+        statusLabelMap: existing?.statusLabelMap ?? {},
+        connected: true,
+        lastSyncedAt: existing?.lastSyncedAt ?? null,
+        lastError: null,
+        updatedAt: now,
+      });
+      if (!ok) return;
+
+      if (syncMode === "github_to_askivo" || syncMode === "two_way") {
+        try {
+          const { importedCount, updatedCount } = await syncAllFromGithub(cleanOwner, cleanRepo);
+          toast.success(
+            importedCount > 0 || updatedCount > 0
+              ? `Connected! Synced ${importedCount} new and ${updatedCount} updated issue(s) from GitHub.`
+              : "GitHub repository connected — all issues are up to date.",
+          );
+        } catch (err: any) {
+          toast.warning(err?.message || "Connected, but initial GitHub sync failed.");
+        }
+      } else {
+        toast.success("GitHub repository connected to project");
+      }
       onOpenChange(false);
+    } finally {
+      setSaving(false);
     }
   };
 
-  const handleImport = async () => {
-    if (!owner.trim() || !repo.trim()) return;
-    setImporting(true);
-    try {
-      const ghIssues = await importIssuesFn({
-        data: { owner: owner.trim(), repo: repo.trim(), token: token.trim() || undefined },
-      });
-      const existingNumbers = new Set(
-        state.testingIssues
-          .filter((i) => i.projectId === projectId && i.githubIssueNumber != null)
-          .map((i) => i.githubIssueNumber!),
-      );
-      const proj = projectById(state, projectId);
-      let importedCount = 0;
-      for (const gh of ghIssues) {
-        if (existingNumbers.has(gh.number)) continue;
-        await actions.addTestingIssue({
-          issueKey: nextTestingIssueKey(proj, state.testingIssues),
-          projectId,
-          title: gh.title,
-          description: gh.description,
-          category: "Other",
-          priority: "P2",
-          severity: "Major",
-          status: gh.state === "closed" ? "closed" : "open",
-          assigneeId: null,
-          dueDate: null,
-          stepsToReproduce: "",
-          expectedResult: "",
-          actualResult: "",
-          reproducibility: "Always",
-          environment: "GitHub Import",
-          browser: "",
-          device: "",
-          os: "",
-          appVersion: "",
-          affectedModule: "",
-          url: gh.url,
-          labels: gh.labels,
-          attachments: [],
-          relatedTaskIds: [],
-          relatedIssueIds: [],
-          duplicateOfId: null,
-          githubIssueNumber: gh.number,
-          githubIssueUrl: gh.url,
-          githubSyncStatus: "synced",
-          githubPrUrl: null,
-          githubBranch: null,
-          statusReason: "",
-          archived: false,
-        });
-        importedCount++;
-      }
-      toast.success(
-        importedCount > 0
-          ? `Imported ${importedCount} GitHub issue(s)`
-          : "All fetched GitHub issues are already synced.",
-      );
-    } catch (e: any) {
-      toast.error(e?.message || "Failed to import GitHub issues");
-    } finally {
-      setImporting(false);
-    }
-  };
+  const webhookUrl =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/api/github-webhook`
+      : "https://askivo.in/api/github-webhook";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -1550,6 +1594,31 @@ export function GithubRepoDialog({
             </p>
           )}
 
+          <div className="rounded-xl border border-[#E9E4DC] bg-[#FAF8F5] p-3 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-[#171717]">
+                Automatic Webhook URL (GitHub → Askivo)
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  void navigator.clipboard.writeText(webhookUrl);
+                  toast.success("Webhook URL copied");
+                }}
+                className="h-6 rounded-full border-[#E9E4DC] bg-white px-2.5 text-[11px]"
+              >
+                <Copy className="size-3 mr-1" />
+                Copy
+              </Button>
+            </div>
+            <p className="text-[11px] font-mono text-[#008080] break-all select-all">{webhookUrl}</p>
+            <p className="text-[11px] text-[#6B7280]">
+              Add this in GitHub Repo → <strong>Settings → Webhooks</strong> (Content type: <code>application/json</code>, Events: <strong>Issues</strong>) so new &amp; closed issues sync automatically.
+            </p>
+          </div>
+
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
@@ -1562,18 +1631,6 @@ export function GithubRepoDialog({
               <RefreshCw className={cn("size-3.5 mr-1.5", testing && "animate-spin")} />
               Test Connection
             </Button>
-            {existing?.connected && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={importing}
-                onClick={() => void handleImport()}
-                className="rounded-full border-[#E9E4DC] text-xs h-8"
-              >
-                {importing ? "Importing…" : "Import GitHub Issues"}
-              </Button>
-            )}
           </div>
         </div>
 
@@ -1605,10 +1662,11 @@ export function GithubRepoDialog({
             </Button>
             <Button
               type="button"
+              disabled={saving}
               onClick={() => void handleSave()}
               className="rounded-full bg-[#008080] hover:bg-[#007070] text-white text-xs font-semibold"
             >
-              Save Connection
+              {saving ? "Syncing & Saving…" : "Save Connection"}
             </Button>
           </div>
         </DialogFooter>

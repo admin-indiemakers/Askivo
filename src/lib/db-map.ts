@@ -83,6 +83,7 @@ export const toTask = (r: Tables["tasks"]["Row"]): Task => ({
   labels: r.labels,
   subtasks: (r.subtasks as unknown as Subtask[]) ?? [],
   dependsOn: r.depends_on,
+  docIds: r.doc_ids ?? [],
   comments: (r.comments as unknown as Comment[]) ?? [],
   createdAt: r.created_at,
 });
@@ -150,6 +151,7 @@ export function taskPatchToRow(p: Partial<Task>): Tables["tasks"]["Update"] {
   if (p.labels !== undefined) o.labels = p.labels;
   if (p.subtasks !== undefined) o.subtasks = p.subtasks as never;
   if (p.dependsOn !== undefined) o.depends_on = p.dependsOn;
+  if (p.docIds !== undefined) o.doc_ids = p.docIds;
   if (p.comments !== undefined) o.comments = p.comments as never;
   return o;
 }

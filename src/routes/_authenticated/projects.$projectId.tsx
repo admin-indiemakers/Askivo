@@ -51,11 +51,15 @@ export const Route = createFileRoute("/_authenticated/projects/$projectId")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
+  validateSearch: (search: Record<string, unknown>): { tab?: string } =>
+    typeof search.tab === "string" ? { tab: search.tab } : {},
   component: ProjectPage,
 });
 
 function ProjectPage() {
   const { projectId } = Route.useParams();
+  const { tab } = Route.useSearch();
+  const navigate = Route.useNavigate();
   const { state, ui } = useStore();
   const { updateProject } = useActions();
   const p = state.projects.find((x) => x.id === projectId);
@@ -257,7 +261,14 @@ function ProjectPage() {
         </div>
       </div>
 
-      <Tabs defaultValue="overview">
+      <Tabs
+        value={
+          tab && ["overview", "tasks", "board", "timeline", "files", "activity"].includes(tab)
+            ? tab
+            : "overview"
+        }
+        onValueChange={(v) => navigate({ search: { tab: v }, replace: true })}
+      >
         <TabsList className="mb-5 inline-flex w-fit items-center gap-1 overflow-x-auto no-scrollbar max-w-full rounded-full border border-[#E9E4DC] bg-[#FAF6EE] p-1 touch-pan-x">
           {["overview", "tasks", "board", "timeline", "files", "activity"].map((t) => (
             <TabsTrigger

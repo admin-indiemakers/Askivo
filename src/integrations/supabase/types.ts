@@ -1129,6 +1129,7 @@ export type Database = {
           created_at: string;
           depends_on: string[];
           description: string;
+          doc_ids: string[];
           due_date: string;
           id: string;
           labels: string[];
@@ -1148,6 +1149,7 @@ export type Database = {
           created_at?: string;
           depends_on?: string[];
           description?: string;
+          doc_ids?: string[];
           due_date?: string;
           id?: string;
           labels?: string[];
@@ -1167,6 +1169,7 @@ export type Database = {
           created_at?: string;
           depends_on?: string[];
           description?: string;
+          doc_ids?: string[];
           due_date?: string;
           id?: string;
           labels?: string[];

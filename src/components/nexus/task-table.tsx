@@ -1,4 +1,5 @@
 import { Fragment, useMemo, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { format, parseISO } from "date-fns";
 import {
   ArrowDown,
@@ -9,6 +10,7 @@ import {
   ListChecks,
   MessageSquare,
   MoreHorizontal,
+  Paperclip,
   Plus,
   Search,
   Trash2,
@@ -88,30 +90,52 @@ export function TaskTable({
     const pct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
 
     return (
-      <div
-        className="rounded-2xl border border-[#E9E4DC] bg-white shadow-2xs overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-[#E9E4DC]/70 bg-[#FAF8F5]/60">
-          <span className="text-xs font-bold text-[#171717]">
-            Subtasks ({total})
-          </span>
-          <div className="flex items-center gap-2.5">
-            <div className="w-24 h-1.5 rounded-full bg-[#E9E4DC] overflow-hidden">
-              <div
-                className="h-full rounded-full bg-[#008080] transition-all duration-300"
-                style={{ width: `${pct}%` }}
-              />
+      <div className="relative pl-5" onClick={(e) => e.stopPropagation()}>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute left-1.5 -top-2 h-7 w-3.5 rounded-bl-lg border-b border-l border-[#E5DDD0]"
+        />
+        <div className="rounded-2xl border border-[#EFE6D8] bg-[#FBF6EE] shadow-2xs overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <ListChecks className="size-4 text-[#6B7280]" />
+              <span className="text-xs font-bold text-[#171717]">
+                Subtasks{total > 0 ? ` (${total})` : ""}
+              </span>
+              {total === 0 ? (
+                <span className="text-xs text-[#6B7280]">No subtasks yet</span>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <div className="w-24 h-1.5 rounded-full bg-[#E9E4DC] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#008080] transition-all duration-300"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                  <span className="text-[11px] font-medium text-[#6B7280] tabular-nums">
+                    {doneCount}/{total} completed ({pct}%)
+                  </span>
+                </div>
+              )}
             </div>
-            <span className="text-[11px] font-medium text-[#6B7280] tabular-nums">
-              {doneCount}/{total} completed ({pct}%)
-            </span>
+            {canEdit && addingSubtaskFor !== task.id && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAddingSubtaskFor(task.id);
+                  setNewSubtaskTitle("");
+                }}
+                className="inline-flex items-center gap-1 rounded-full border border-[#008080]/55 bg-white/80 px-3 py-1 text-xs font-medium text-[#008080] hover:bg-[#008080]/10 transition-colors cursor-pointer"
+              >
+                <Plus className="size-3.5" />
+                Add subtask
+              </button>
+            )}
           </div>
-        </div>
 
-        {total > 0 ? (
-          <div className="divide-y divide-[#E9E4DC]/60">
-            {task.subtasks.map((st) => {
+          {total > 0 && (
+            <div className="border-t border-[#EFE6D8] bg-white/85 divide-y divide-[#E9E4DC]/60">
+              {task.subtasks.map((st) => {
               const stDone = st.done || st.status === "done";
               const stStatus: Status = stDone
                 ? "done"
@@ -259,16 +283,11 @@ export function TaskTable({
                 </div>
               );
             })}
-          </div>
-        ) : (
-          <p className="px-4 py-3 text-xs text-[#6B7280]">
-            No subtasks yet. Add one below to break down this task.
-          </p>
-        )}
+            </div>
+          )}
 
-        {canEdit && (
-          <div className="border-t border-[#E9E4DC]/70 px-4 py-2 bg-[#FAF8F5]/40">
-            {addingSubtaskFor === task.id ? (
+          {canEdit && addingSubtaskFor === task.id && (
+            <div className="border-t border-[#EFE6D8] px-4 py-2.5 bg-white/60">
               <div className="flex items-center gap-2">
                 <Input
                   autoFocus
@@ -308,21 +327,9 @@ export function TaskTable({
                   Cancel
                 </Button>
               </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setAddingSubtaskFor(task.id);
-                  setNewSubtaskTitle("");
-                }}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#008080] hover:text-[#006666] cursor-pointer"
-              >
-                <Plus className="size-3.5" />
-                Add subtask
-              </button>
-            )}
-          </div>
-        )}
+            </div>
+          )}
+        </div>
       </div>
     );
   };
@@ -592,6 +599,9 @@ export function TaskTable({
               const isDone = t.status === "done";
               const isExpanded = Boolean(expandedIds[t.id]);
               const colCount = hideProject ? 6 : 7;
+              const linkedDocs = (t.docIds ?? [])
+                .map((docId) => state.docs.find((d) => d.id === docId))
+                .filter((d): d is NonNullable<typeof d> => Boolean(d));
               return (
                 <Fragment key={t.id}>
                   <tr
@@ -647,6 +657,23 @@ export function TaskTable({
                           >
                             {t.title}
                           </span>
+                          {linkedDocs.length > 0 && (
+                            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#6B7280]">
+                              <Paperclip className="size-3 shrink-0 text-[#9CA3AF]" />
+                              <span className="truncate max-w-[280px]">
+                                {linkedDocs.map((d) => d.fileName || d.title).join(", ")}
+                              </span>
+                              <Link
+                                to="/projects/$projectId"
+                                params={{ projectId: t.projectId }}
+                                search={{ tab: "files" }}
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex items-center gap-0.5 font-medium text-[#008080] underline decoration-[#008080]/40 underline-offset-2 hover:text-[#006666]"
+                              >
+                                View in Files →
+                              </Link>
+                            </div>
+                          )}
                           {(t.subtasks.length > 0 || t.comments.length > 0) && (
                             <div className="mt-0.5 flex items-center gap-3 text-[11px] text-[#6B7280]">
                               {t.subtasks.length > 0 && (

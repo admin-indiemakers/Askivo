@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
 import { formatDistanceToNow } from "date-fns";
 import {
   AlertCircle,
@@ -16,9 +17,12 @@ import {
   Paperclip,
   Plus,
   Search,
+  UploadCloud,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -28,6 +32,7 @@ import {
 } from "@/components/ui/select";
 import { useActions, useStore } from "@/lib/store";
 import { pageHead } from "@/lib/head";
+import { syncTestingIssueToGithubFn } from "@/lib/testing-github.functions";
 import {
   isTestingIssueCritical,
   isTestingIssueOpen,
@@ -87,6 +92,57 @@ export function ProjectTestingWorkspacePage() {
 
   const project = projectById(state, projectId);
   const ghConn = state.testingGithubConnections.find((c) => c.projectId === projectId);
+  const syncIssueFn = useServerFn(syncTestingIssueToGithubFn);
+  const [pushingAll, setPushingAll] = useState(false);
+
+  const unlinkedIssues = useMemo(
+    () =>
+      state.testingIssues.filter(
+        (i) => i.projectId === projectId && !i.archived && !i.githubIssueNumber,
+      ),
+    [state.testingIssues, projectId],
+  );
+
+  const handlePushUnlinkedToGithub = async () => {
+    if (!ghConn?.connected) return;
+    if (unlinkedIssues.length === 0) {
+      toast.info("All active workspace issues are already linked to GitHub.");
+      return;
+    }
+    setPushingAll(true);
+    let pushed = 0;
+    try {
+      for (const iss of unlinkedIssues) {
+        const res = await syncIssueFn({
+          data: {
+            owner: ghConn.repoOwner,
+            repo: ghConn.repoName,
+            issue: {
+              issueKey: iss.issueKey,
+              title: iss.title,
+              description: iss.description,
+              category: iss.category,
+              priority: iss.priority,
+              severity: iss.severity,
+              status: iss.status,
+              githubIssueNumber: null,
+            },
+          },
+        });
+        await actions.updateTestingIssue(iss.id, {
+          githubIssueNumber: res.number,
+          githubIssueUrl: res.url,
+          githubSyncStatus: "synced",
+        });
+        pushed++;
+      }
+      toast.success(`Pushed ${pushed} issue(s) to GitHub.`);
+    } catch (e: any) {
+      toast.error(e?.message || `Failed after pushing ${pushed} issue(s).`);
+    } finally {
+      setPushingAll(false);
+    }
+  };
 
   const [quickTab, setQuickTab] = useState<
     "all" | "reported_by_me" | "assigned_to_me" | "open" | "in_progress" | "resolved" | "rejected" | "critical"
@@ -290,6 +346,46 @@ export function ProjectTestingWorkspacePage() {
               <GitBranch className="size-3.5" />
               {ghConn?.connected ? `${ghConn.repoOwner}/${ghConn.repoName}` : "Connect GitHub"}
             </Button>
+
+            {ghConn?.connected && (
+              <>
+                <div className="inline-flex h-9 items-center gap-2 rounded-full border border-[#E9E4DC] bg-white px-3 text-xs shadow-2xs">
+                  <span className="text-[#6B7280] font-medium">Auto-push</span>
+                  <Switch
+                    checked={ghConn.autoCreateGithubIssues}
+                    onCheckedChange={(checked) => {
+                      void actions.saveTestingGithubConnection({
+                        ...ghConn,
+                        autoCreateGithubIssues: checked,
+                        updatedAt: new Date().toISOString(),
+                      });
+                      toast.success(
+                        checked
+                          ? "Auto-push enabled: new workspace issues will sync to GitHub."
+                          : "Auto-push disabled: new workspace issues stay local until you push.",
+                      );
+                    }}
+                    aria-label="Toggle auto-push workspace issues to GitHub"
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={pushingAll}
+                  onClick={() => void handlePushUnlinkedToGithub()}
+                  title="Push unlinked workspace issues to GitHub"
+                  className="h-9 rounded-full border-[#E9E4DC] bg-white hover:bg-[#FAF6EE] text-xs font-medium shadow-2xs gap-1.5 px-3.5 cursor-pointer"
+                >
+                  <UploadCloud className="size-3.5 text-[#008080]" />
+                  {pushingAll
+                    ? "Pushing…"
+                    : unlinkedIssues.length > 0
+                      ? `Push to GitHub (${unlinkedIssues.length})`
+                      : "Push to GitHub"}
+                </Button>
+              </>
+            )}
 
             {ui?.askAI && (
               <Button

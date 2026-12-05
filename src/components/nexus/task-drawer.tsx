@@ -8,7 +8,6 @@ import {
   Check,
   CheckSquare,
   ChevronDown,
-  CloudUpload,
   Copy,
   Flag,
   GitFork,
@@ -754,7 +753,7 @@ export function TaskDrawer() {
               )}
             </div>
 
-            {/* Collapsible Section 3: Attachments */}
+            {/* Collapsible Section 3: Connected Files */}
             <div className="rounded-2xl border border-[#EBE7DF] dark:border-border/80 bg-white dark:bg-card/60 shadow-2xs overflow-hidden transition-all">
               <button
                 type="button"
@@ -763,7 +762,12 @@ export function TaskDrawer() {
               >
                 <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
                   <Paperclip className="size-4 text-primary" />
-                  <span>Attachments</span>
+                  <span>Connected Files</span>
+                  {(task.docIds?.length ?? 0) > 0 && (
+                    <span className="ml-1 rounded-full bg-[#EFECE5] dark:bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                      {task.docIds!.length}
+                    </span>
+                  )}
                 </div>
                 <ChevronDown
                   className={cn(
@@ -774,15 +778,62 @@ export function TaskDrawer() {
               </button>
 
               {openAttachments && (
-                <div className="px-3.5 pb-3.5">
-                  <div className="group rounded-xl border border-dashed border-[#DDD7CB] dark:border-border bg-[#FAF8F5]/50 hover:bg-[#FAF8F5] dark:hover:bg-muted/30 p-4 text-center cursor-pointer transition-colors">
-                    <CloudUpload className="size-5 mx-auto text-primary mb-1.5 transition-transform group-hover:scale-110" />
-                    <p className="text-xs text-muted-foreground">
-                      Drag & drop files here, or{" "}
-                      <span className="text-primary font-medium underline underline-offset-2">
-                        browse
-                      </span>
-                    </p>
+                <div className="px-3.5 pb-3.5 space-y-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {(task.docIds ?? []).map((docId) => {
+                      const doc = state.docs.find((d) => d.id === docId);
+                      return (
+                        doc && (
+                          <span
+                            key={docId}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E0D8] bg-[#FAF8F5] px-2.5 py-1 text-xs font-medium text-foreground"
+                          >
+                            <Paperclip className="size-3 text-muted-foreground shrink-0" />
+                            <span className="truncate max-w-[200px]">{doc.fileName || doc.title}</span>
+                            <button
+                              type="button"
+                              aria-label="Unlink file"
+                              onClick={() =>
+                                updateTask(task.id, {
+                                  docIds: (task.docIds ?? []).filter((x) => x !== docId),
+                                })
+                              }
+                              className="text-muted-foreground hover:text-foreground cursor-pointer"
+                            >
+                              <X className="size-3" />
+                            </button>
+                          </span>
+                        )
+                      );
+                    })}
+
+                    <Select
+                      value=""
+                      onValueChange={(docId) =>
+                        updateTask(
+                          task.id,
+                          { docIds: [...(task.docIds ?? []), docId] },
+                          "linked a file to",
+                        )
+                      }
+                    >
+                      <SelectTrigger className="h-7 w-auto min-w-[160px] rounded-lg border-[#E5E0D8] bg-[#FAF8F5]/50 text-xs px-2.5">
+                        <SelectValue placeholder="+ Link existing file" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {state.docs
+                          .filter(
+                            (d) =>
+                              (d.projectId === task.projectId || !d.projectId) &&
+                              !(task.docIds ?? []).includes(d.id),
+                          )
+                          .map((d) => (
+                            <SelectItem key={d.id} value={d.id} className="text-xs">
+                              {d.fileName || d.title}
+                            </SelectItem>
+                          ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                 </div>
               )}

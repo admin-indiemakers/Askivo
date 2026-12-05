@@ -152,15 +152,7 @@ export const importGithubIssuesFn = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     await assertGithubAllowed(context.supabase, context.userId, data.workspaceId);
-    const res = await fetch(
-      `https://api.github.com/repos/${encodeURIComponent(data.owner)}/${encodeURIComponent(data.repo)}/issues?state=all&per_page=30`,
-      { headers: githubHeaders(data.token) },
-    );
-    if (!res.ok) {
-      const msg = await res.text().catch(() => res.statusText);
-      throw new Error(`GitHub import failed (${res.status}): ${msg.slice(0, 180)}`);
-    }
-    const items = (await res.json()) as Array<{
+    type GhRawIssue = {
       number: number;
       title: string;
       body: string | null;
@@ -169,8 +161,27 @@ export const importGithubIssuesFn = createServerFn({ method: "POST" })
       labels: Array<{ name?: string }>;
       pull_request?: unknown;
       created_at: string;
-    }>;
-    return items
+    };
+
+    const allItems: GhRawIssue[] = [];
+    const perPage = 100;
+    const maxPages = 20;
+
+    for (let page = 1; page <= maxPages; page++) {
+      const res = await fetch(
+        `https://api.github.com/repos/${encodeURIComponent(data.owner)}/${encodeURIComponent(data.repo)}/issues?state=all&per_page=${perPage}&page=${page}`,
+        { headers: githubHeaders(data.token) },
+      );
+      if (!res.ok) {
+        const msg = await res.text().catch(() => res.statusText);
+        throw new Error(`GitHub import failed (${res.status}): ${msg.slice(0, 180)}`);
+      }
+      const pageItems = (await res.json()) as GhRawIssue[];
+      allItems.push(...pageItems);
+      if (pageItems.length < perPage) break;
+    }
+
+    return allItems
       .filter((item) => !item.pull_request)
       .map((item) => ({
         number: item.number,

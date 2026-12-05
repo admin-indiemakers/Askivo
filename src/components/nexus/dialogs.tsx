@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { Wand2 } from "lucide-react";
+import { Paperclip, Wand2, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -253,10 +253,13 @@ export function CreateTaskDialog() {
     priority: "medium" as Priority,
     status: "todo" as Status,
     dueDate: d(7),
+    docIds: [] as string[],
   });
   const [err, setErr] = useState("");
   const projectId = f.projectId || preset?.projectId || state.projects[0]?.id || "";
   const dueDate = preset?.dueDate && f.dueDate === d(7) ? preset.dueDate : f.dueDate;
+  const projectDocs = state.docs.filter((doc) => doc.projectId === projectId);
+  const availableDocs = projectDocs.filter((doc) => !f.docIds.includes(doc.id));
 
   const submit = () => {
     if (!f.title.trim()) return setErr("Task title is required");
@@ -266,9 +269,10 @@ export function CreateTaskDialog() {
       projectId,
       dueDate,
       startDate: d(0) < dueDate ? d(0) : dueDate,
+      docIds: f.docIds,
     });
     toast.success("Task created");
-    setF({ ...f, title: "", description: "", projectId: "" });
+    setF({ ...f, title: "", description: "", projectId: "", docIds: [] });
     setErr("");
     ui.setCreateTaskOpen(null);
   };
@@ -362,6 +366,62 @@ export function CreateTaskDialog() {
               value={dueDate}
               onChange={(e) => setF({ ...f, dueDate: e.target.value })}
             />
+          </Field>
+          <Field label="Connect files" className="col-span-2">
+            <div className="space-y-2">
+              {f.docIds.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {f.docIds.map((docId) => {
+                    const doc = state.docs.find((x) => x.id === docId);
+                    if (!doc) return null;
+                    return (
+                      <span
+                        key={docId}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E0D8] bg-[#FAF8F5] px-2.5 py-1 text-xs font-medium text-foreground"
+                      >
+                        <Paperclip className="size-3 text-muted-foreground shrink-0" />
+                        <span className="truncate max-w-[220px]">{doc.fileName || doc.title}</span>
+                        <button
+                          type="button"
+                          aria-label="Remove connected file"
+                          onClick={() =>
+                            setF({ ...f, docIds: f.docIds.filter((id) => id !== docId) })
+                          }
+                          className="text-muted-foreground hover:text-foreground cursor-pointer"
+                        >
+                          <X className="size-3" />
+                        </button>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+              {availableDocs.length > 0 ? (
+                <Select
+                  value=""
+                  onValueChange={(docId) =>
+                    setF({ ...f, docIds: [...f.docIds, docId] })
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Link an existing file from project Files…" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {availableDocs.map((doc) => (
+                      <SelectItem key={doc.id} value={doc.id}>
+                        {doc.fileName || doc.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  {projectDocs.length === 0
+                    ? "No files uploaded to this project yet."
+                    : "All project files are connected."}
+                </p>
+              )}
+            </div>
           </Field>
         </div>
         <DialogFooter>

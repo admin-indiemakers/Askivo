@@ -29,6 +29,7 @@ import { Route as AuthenticatedTeamRouteImport } from './routes/_authenticated/t
 import { Route as AuthenticatedTestingRouteImport } from './routes/_authenticated/testing'
 import { Route as AuthenticatedTimelineRouteImport } from './routes/_authenticated/timeline'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
+import { Route as ApiGithubWebhookRouteImport } from './routes/api/github-webhook'
 import { Route as ApiMcpRouteImport } from './routes/api/mcp'
 import { Route as ApiSttRouteImport } from './routes/api/stt'
 import { Route as ApiTtsRouteImport } from './routes/api/tts'
@@ -156,6 +157,11 @@ const AuthenticatedTimelineRoute = AuthenticatedTimelineRouteImport.update({
 const ApiChatRoute = ApiChatRouteImport.update({
   id: '/api/chat',
   path: '/api/chat',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiGithubWebhookRoute = ApiGithubWebhookRouteImport.update({
+  id: '/api/github-webhook',
+  path: '/api/github-webhook',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiMcpRoute = ApiMcpRouteImport.update({
@@ -334,6 +340,7 @@ export interface FileRoutesByFullPath {
   '/testing': typeof AuthenticatedTestingRouteWithChildren
   '/timeline': typeof AuthenticatedTimelineRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/github-webhook': typeof ApiGithubWebhookRoute
   '/api/mcp': typeof ApiMcpRouteWithChildren
   '/api/stt': typeof ApiSttRoute
   '/api/tts': typeof ApiTtsRoute
@@ -377,6 +384,7 @@ export interface FileRoutesByTo {
   '/team': typeof AuthenticatedTeamRoute
   '/timeline': typeof AuthenticatedTimelineRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/github-webhook': typeof ApiGithubWebhookRoute
   '/api/mcp': typeof ApiMcpRouteWithChildren
   '/api/stt': typeof ApiSttRoute
   '/api/tts': typeof ApiTtsRoute
@@ -427,6 +435,7 @@ export interface FileRoutesById {
   '/_authenticated/testing': typeof AuthenticatedTestingRouteWithChildren
   '/_authenticated/timeline': typeof AuthenticatedTimelineRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/github-webhook': typeof ApiGithubWebhookRoute
   '/api/mcp': typeof ApiMcpRouteWithChildren
   '/api/stt': typeof ApiSttRoute
   '/api/tts': typeof ApiTtsRoute
@@ -478,6 +487,7 @@ export interface FileRouteTypes {
     | '/testing'
     | '/timeline'
     | '/api/chat'
+    | '/api/github-webhook'
     | '/api/mcp'
     | '/api/stt'
     | '/api/tts'
@@ -521,6 +531,7 @@ export interface FileRouteTypes {
     | '/team'
     | '/timeline'
     | '/api/chat'
+    | '/api/github-webhook'
     | '/api/mcp'
     | '/api/stt'
     | '/api/tts'
@@ -570,6 +581,7 @@ export interface FileRouteTypes {
     | '/_authenticated/testing'
     | '/_authenticated/timeline'
     | '/api/chat'
+    | '/api/github-webhook'
     | '/api/mcp'
     | '/api/stt'
     | '/api/tts'
@@ -605,6 +617,7 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRoute
   InviteRoute: typeof InviteRoute
   ApiChatRoute: typeof ApiChatRoute
+  ApiGithubWebhookRoute: typeof ApiGithubWebhookRoute
   ApiMcpRoute: typeof ApiMcpRouteWithChildren
   ApiSttRoute: typeof ApiSttRoute
   ApiTtsRoute: typeof ApiTtsRoute
@@ -750,6 +763,13 @@ declare module '@tanstack/react-router' {
       path: '/api/chat'
       fullPath: '/api/chat'
       preLoaderRoute: typeof ApiChatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/github-webhook': {
+      id: '/api/github-webhook'
+      path: '/api/github-webhook'
+      fullPath: '/api/github-webhook'
+      preLoaderRoute: typeof ApiGithubWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/mcp': {
@@ -1093,6 +1113,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRoute,
   InviteRoute: InviteRoute,
   ApiChatRoute: ApiChatRoute,
+  ApiGithubWebhookRoute: ApiGithubWebhookRoute,
   ApiMcpRoute: ApiMcpRouteWithChildren,
   ApiSttRoute: ApiSttRoute,
   ApiTtsRoute: ApiTtsRoute,

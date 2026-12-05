@@ -961,6 +961,7 @@ export function useActions() {
           labels: [],
           subtasks: [],
           dependsOn: [],
+          docIds: [],
           comments: [],
           createdAt: new Date().toISOString(),
           ...t,
