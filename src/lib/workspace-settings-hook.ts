@@ -1,5 +1,5 @@
 // Client hook for loading, updating, previewing, and applying per-workspace Settings.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -126,10 +126,22 @@ export function useWorkspaceSettings() {
   const [newSharedApiKey, setNewSharedApiKey] = useState<string>("");
   const [previewRole, setPreviewRole] = useState<Role | "actual">("actual");
   const [previewMemberId, setPreviewMemberId] = useState<string | "all">("all");
+  const lastBaseJsonRef = useRef<string>(JSON.stringify(baseSettings));
+  const lastWsIdRef = useRef<string>(wsId);
 
   useEffect(() => {
-    setDraftSettings(baseSettings);
-    applyThemeToDom(baseSettings.branding);
+    const nextBaseJson = JSON.stringify(baseSettings);
+    const wsChanged = lastWsIdRef.current !== wsId;
+    setDraftSettings((prevDraft) => {
+      const prevDraftJson = JSON.stringify(prevDraft);
+      if (wsChanged || prevDraftJson === lastBaseJsonRef.current) {
+        applyThemeToDom(baseSettings.branding);
+        return baseSettings;
+      }
+      return prevDraft;
+    });
+    lastBaseJsonRef.current = nextBaseJson;
+    lastWsIdRef.current = wsId;
   }, [baseSettings, wsId]);
 
   const hasUnsavedChanges = useMemo(() => {

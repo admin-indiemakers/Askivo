@@ -77,23 +77,23 @@ export const saveWorkspaceSettingsFn = createServerFn({ method: "POST" })
       .maybeSingle();
 
     const actor = {
-      id: member?.id || context.userId,
+      id: context.userId,
       name: member?.name || "Company Admin",
       ...(member?.email ? { email: member.email } : {}),
     };
 
+    const adminDb = (await getOptionalAdminClient()) || context.supabase;
     const updated = await saveWorkspaceSettingsServer(
       data.settings,
       data.newApiKey,
       actor,
       data.sectionChanged,
-      context.supabase,
+      adminDb,
       workspaceId,
       ceiling,
     );
 
     try {
-      const adminDb = (await getOptionalAdminClient()) || context.supabase;
       const nextName = updated.branding.name?.trim();
       await adminDb
         .from("workspaces")
@@ -204,16 +204,19 @@ export const resetWorkspaceSettingsFn = createServerFn({ method: "POST" })
       .eq("user_id", context.userId)
       .maybeSingle();
 
+    const { getOptionalAdminClient } = await import("./saas.server");
+    const adminDb = (await getOptionalAdminClient()) || context.supabase;
+
     const settings = await saveWorkspaceSettingsServer(
       DEFAULT_WORKSPACE_SETTINGS,
       "",
       {
-        id: member?.id || context.userId,
+        id: context.userId,
         name: member?.name || "Company Admin",
         ...(member?.email ? { email: member.email } : {}),
       },
       "all",
-      context.supabase,
+      adminDb,
       workspaceId,
     );
     return { ok: true, settings };

@@ -356,35 +356,47 @@ export async function saveWorkspaceSettingsServer(
 
   // Persist to Postgres workspace_settings_store & workspace_ai_secrets
   if (client) {
-    try {
-      await client.from("workspace_settings_store").upsert(
-        {
-          workspace_id: workspaceId,
-          settings: updatedSettings as unknown as Json,
-          updated_by: actor?.id || null,
-        },
-        { onConflict: "workspace_id" },
-      );
+    const isUuid = (val?: string | null): val is string =>
+      Boolean(val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val));
+    const updatedByUuid = isUuid(actor?.id) ? actor!.id : null;
 
-      if (typeof newApiKey === "string") {
-        if (nextEncryptedKey) {
-          await client.from("workspace_ai_secrets").upsert(
-            {
-              workspace_id: workspaceId,
-              provider: updatedSettings.apiManagement.sharedProvider || "gemini",
-              default_model: updatedSettings.apiManagement.sharedModel || "gemini-2.5-flash",
-              encrypted_key: nextEncryptedKey,
-              masked_key: masked || "",
-              updated_by: actor?.id || null,
-            },
-            { onConflict: "workspace_id" },
-          );
-        } else {
-          await client.from("workspace_ai_secrets").delete().eq("workspace_id", workspaceId);
+    const { error: settingsErr } = await client.from("workspace_settings_store").upsert(
+      {
+        workspace_id: workspaceId,
+        settings: updatedSettings as unknown as Json,
+        updated_by: updatedByUuid,
+      },
+      { onConflict: "workspace_id" },
+    );
+    if (settingsErr) {
+      throw new Error(`Failed to save workspace settings: ${settingsErr.message}`);
+    }
+
+    if (typeof newApiKey === "string") {
+      if (nextEncryptedKey) {
+        const { error: secretErr } = await client.from("workspace_ai_secrets").upsert(
+          {
+            workspace_id: workspaceId,
+            provider: updatedSettings.apiManagement.sharedProvider || "gemini",
+            default_model: updatedSettings.apiManagement.sharedModel || "gemini-2.5-flash",
+            encrypted_key: nextEncryptedKey,
+            masked_key: masked || "",
+            updated_by: updatedByUuid,
+          },
+          { onConflict: "workspace_id" },
+        );
+        if (secretErr) {
+          throw new Error(`Failed to save workspace AI key: ${secretErr.message}`);
+        }
+      } else {
+        const { error: delErr } = await client
+          .from("workspace_ai_secrets")
+          .delete()
+          .eq("workspace_id", workspaceId);
+        if (delErr) {
+          throw new Error(`Failed to clear workspace AI key: ${delErr.message}`);
         }
       }
-    } catch (err) {
-      console.warn("[workspace-settings] DB persistence fallback:", (err as Error).message);
     }
   }
 
