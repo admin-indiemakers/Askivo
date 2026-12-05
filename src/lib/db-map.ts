@@ -501,6 +501,8 @@ export const toTestingGithubConnection = (r: Record<string, any>): TestingGitHub
   autoSyncComments: r.auto_sync_comments !== false,
   statusLabelMap: (r.status_label_map && typeof r.status_label_map === "object" ? r.status_label_map : {}) as Record<string, string>,
   connected: Boolean(r.connected),
+  githubUsername: r.github_username ?? null,
+  hasOAuthToken: Boolean(r.access_token_enc),
   lastSyncedAt: r.last_synced_at ?? null,
   lastError: r.last_error ?? null,
   updatedAt: String(r.updated_at ?? new Date().toISOString()),

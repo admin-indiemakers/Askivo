@@ -71,7 +71,10 @@ import {
 import { memberById, nextTestingIssueKey, projectById } from "@/lib/selectors";
 import { useWorkspaceSettings } from "@/lib/workspace-settings-hook";
 import {
+  ensureGithubWebhookFn,
   importGithubIssuesFn,
+  listGithubReposFn,
+  startGithubOAuthFn,
   syncTestingIssueToGithubFn,
   testGithubRepoFn,
 } from "@/lib/testing-github.functions";
@@ -326,6 +329,7 @@ export function NewIssueDialog({
             try {
               const res = await syncIssueFn({
                 data: {
+                  projectId,
                   owner: ghConn.repoOwner,
                   repo: ghConn.repoName,
                   issueKey: created.issueKey,
@@ -872,6 +876,7 @@ export function IssueDetailSheet({
     try {
       const res = await syncIssueFn({
         data: {
+          projectId: issue.projectId,
           owner: ghConn.repoOwner,
           repo: ghConn.repoName,
           issueKey: issue.issueKey,
@@ -1347,6 +1352,9 @@ export function GithubRepoDialog({
   const actions = useActions();
   const testRepoFn = useServerFn(testGithubRepoFn);
   const importIssuesFn = useServerFn(importGithubIssuesFn);
+  const startOAuthFn = useServerFn(startGithubOAuthFn);
+  const listReposFn = useServerFn(listGithubReposFn);
+  const ensureWebhookFn = useServerFn(ensureGithubWebhookFn);
 
   const [owner, setOwner] = useState(existing?.repoOwner ?? "");
   const [repo, setRepo] = useState(existing?.repoName ?? "");
@@ -1357,6 +1365,12 @@ export function GithubRepoDialog({
   const [autoCreate, setAutoCreate] = useState(existing?.autoCreateGithubIssues ?? false);
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [authorizing, setAuthorizing] = useState(false);
+  const [loadingRepos, setLoadingRepos] = useState(false);
+  const [repos, setRepos] = useState<
+    Array<{ fullName: string; owner: string; name: string; private: boolean; openIssuesCount: number }>
+  >([]);
+  const [showManual, setShowManual] = useState(false);
   const [testInfo, setTestInfo] = useState<string>("");
 
   useEffect(() => {
@@ -1366,7 +1380,38 @@ export function GithubRepoDialog({
     setSyncMode(existing?.syncMode ?? "github_to_askivo");
     setAutoCreate(existing?.autoCreateGithubIssues ?? false);
     setTestInfo("");
-  }, [open, existing]);
+    setShowManual(false);
+
+    if (existing?.hasOAuthToken) {
+      setLoadingRepos(true);
+      void listReposFn({ data: { projectId, workspaceId: state.workspaceId } })
+        .then((list) => setRepos(list))
+        .catch(() => setRepos([]))
+        .finally(() => setLoadingRepos(false));
+    } else {
+      setRepos([]);
+    }
+  }, [open, existing, projectId, state.workspaceId]);
+
+  const handleAuthorizeGithub = async () => {
+    setAuthorizing(true);
+    try {
+      const origin = window.location.origin;
+      const returnTo = window.location.pathname;
+      const { url } = await startOAuthFn({
+        data: {
+          projectId,
+          workspaceId: state.workspaceId,
+          origin,
+          returnTo,
+        },
+      });
+      window.location.href = url;
+    } catch (e: any) {
+      toast.error(e?.message || "Could not start GitHub authorization");
+      setAuthorizing(false);
+    }
+  };
 
   const handleTest = async () => {
     if (!owner.trim() || !repo.trim()) {
@@ -1376,7 +1421,7 @@ export function GithubRepoDialog({
     setTesting(true);
     try {
       const info = await testRepoFn({
-        data: { owner: owner.trim(), repo: repo.trim(), token: token.trim() || undefined },
+        data: { projectId, owner: owner.trim(), repo: repo.trim(), token: token.trim() || undefined },
       });
       setTestInfo(
         `Connected to ${info.fullName} (${info.private ? "Private" : "Public"} · ${info.openIssuesCount} open GitHub issues)`,
@@ -1392,7 +1437,7 @@ export function GithubRepoDialog({
 
   const syncAllFromGithub = async (repoOwner: string, repoName: string) => {
     const ghIssues = await importIssuesFn({
-      data: { owner: repoOwner, repo: repoName, token: token.trim() || undefined },
+      data: { projectId, owner: repoOwner, repo: repoName, token: token.trim() || undefined },
     });
     const existingByNumber = new Map(
       state.testingIssues
@@ -1499,6 +1544,17 @@ export function GithubRepoDialog({
 
       if (syncMode === "github_to_askivo" || syncMode === "two_way") {
         try {
+          if (existing?.hasOAuthToken) {
+            await ensureWebhookFn({
+              data: {
+                projectId,
+                workspaceId: state.workspaceId,
+                owner: cleanOwner,
+                repo: cleanRepo,
+                webhookUrl,
+              },
+            }).catch(() => undefined);
+          }
           const { importedCount, updatedCount } = await syncAllFromGithub(cleanOwner, cleanRepo);
           toast.success(
             importedCount > 0 || updatedCount > 0
@@ -1533,39 +1589,116 @@ export function GithubRepoDialog({
         </DialogHeader>
 
         <div className="space-y-4 py-1">
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Owner / Organization</Label>
-              <Input
-                value={owner}
-                onChange={(e) => setOwner(e.target.value)}
-                placeholder="e.g. askivo-ai"
-                className="rounded-xl border-[#E9E4DC] text-xs"
-              />
+          {/* One-click GitHub OAuth Connect */}
+          <div className="rounded-xl border border-[#E9E4DC] bg-[#FAF8F5] p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-[#171717]">
+                  {existing?.hasOAuthToken
+                    ? `Authorized as @${existing.githubUsername || "GitHub user"}`
+                    : "Connect directly with GitHub"}
+                </p>
+                <p className="text-[11px] text-[#6B7280]">
+                  {existing?.hasOAuthToken
+                    ? "Pick any repository below — no token pasting required."
+                    : "One-click authorization (like Continue with Google) to pick your repository."}
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant={existing?.hasOAuthToken ? "outline" : "default"}
+                disabled={authorizing}
+                onClick={() => void handleAuthorizeGithub()}
+                className={cn(
+                  "rounded-full text-xs h-8 shrink-0 cursor-pointer",
+                  !existing?.hasOAuthToken && "bg-[#171717] hover:bg-[#2b2b2b] text-white",
+                )}
+              >
+                <GitBranch className="size-3.5 mr-1.5" />
+                {authorizing
+                  ? "Redirecting…"
+                  : existing?.hasOAuthToken
+                    ? "Reconnect"
+                    : "Authorize GitHub"}
+              </Button>
             </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Repository Name</Label>
-              <Input
-                value={repo}
-                onChange={(e) => setRepo(e.target.value)}
-                placeholder="e.g. web-app"
-                className="rounded-xl border-[#E9E4DC] text-xs"
-              />
-            </div>
+
+            {existing?.hasOAuthToken && (
+              <div className="space-y-1.5">
+                <Label className="text-[11px] font-semibold">Select Repository</Label>
+                <Select
+                  value={owner && repo ? `${owner}/${repo}` : ""}
+                  onValueChange={(fullName) => {
+                    const picked = repos.find((r) => r.fullName === fullName);
+                    if (picked) {
+                      setOwner(picked.owner);
+                      setRepo(picked.name);
+                    }
+                  }}
+                >
+                  <SelectTrigger className="rounded-xl border-[#E9E4DC] bg-white text-xs h-9">
+                    <SelectValue
+                      placeholder={loadingRepos ? "Loading your repositories…" : "Choose a repository…"}
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {repos.map((r) => (
+                      <SelectItem key={r.fullName} value={r.fullName} className="text-xs">
+                        {r.fullName} {r.private ? "(Private)" : "(Public)"}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
           </div>
 
-          <div className="space-y-1.5">
-            <Label className="text-xs font-semibold">
-              GitHub Token (Optional for public repos, or uses server GITHUB_TOKEN)
-            </Label>
-            <Input
-              type="password"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              placeholder="ghp_..."
-              className="rounded-xl border-[#E9E4DC] text-xs"
-            />
-          </div>
+          <button
+            type="button"
+            onClick={() => setShowManual((v) => !v)}
+            className="text-[11px] font-medium text-[#008080] hover:underline cursor-pointer"
+          >
+            {showManual ? "Hide manual repo & token fields" : "Or enter owner, repo & token manually"}
+          </button>
+
+          {(showManual || !existing?.hasOAuthToken) && (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold">Owner / Organization</Label>
+                  <Input
+                    value={owner}
+                    onChange={(e) => setOwner(e.target.value)}
+                    placeholder="e.g. Asimovx-Technologies-AB"
+                    className="rounded-xl border-[#E9E4DC] text-xs"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold">Repository Name</Label>
+                  <Input
+                    value={repo}
+                    onChange={(e) => setRepo(e.target.value)}
+                    placeholder="e.g. next-gen-workforce"
+                    className="rounded-xl border-[#E9E4DC] text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold">
+                  GitHub Token (Optional if authorized above or server GITHUB_TOKEN is set)
+                </Label>
+                <Input
+                  type="password"
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                  placeholder="ghp_..."
+                  className="rounded-xl border-[#E9E4DC] text-xs"
+                />
+              </div>
+            </>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">

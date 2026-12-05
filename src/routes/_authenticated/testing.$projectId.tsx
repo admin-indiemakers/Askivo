@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { formatDistanceToNow } from "date-fns";
@@ -115,6 +115,7 @@ export function ProjectTestingWorkspacePage() {
       for (const iss of unlinkedIssues) {
         const res = await syncIssueFn({
           data: {
+            projectId,
             owner: ghConn.repoOwner,
             repo: ghConn.repoName,
             issue: {
@@ -166,6 +167,26 @@ export function ProjectTestingWorkspacePage() {
   const [editingIssue, setEditingIssue] = useState<TestingIssue | null>(null);
   const [selectedIssue, setSelectedIssue] = useState<TestingIssue | null>(null);
   const [ghDialogOpen, setGhDialogOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const ghOauth = params.get("gh_oauth");
+    const ghError = params.get("gh_error");
+    if (!ghOauth && !ghError) return;
+    if (ghOauth === "1") {
+      toast.success("GitHub authorized! Select your repository to finish connecting.");
+      setGhDialogOpen(true);
+    } else if (ghError) {
+      toast.error(ghError);
+      setGhDialogOpen(true);
+    }
+    params.delete("gh_oauth");
+    params.delete("gh_error");
+    const nextSearch = params.toString();
+    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}`;
+    window.history.replaceState({}, "", nextUrl);
+  }, []);
 
   const projectIssues = useMemo(
     () => state.testingIssues.filter((i) => i.projectId === projectId && !i.archived),

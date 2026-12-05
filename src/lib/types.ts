@@ -469,6 +469,8 @@ export interface TestingGitHubConnection {
   autoSyncComments: boolean;
   statusLabelMap: Record<string, string>;
   connected: boolean;
+  githubUsername?: string | null;
+  hasOAuthToken?: boolean;
   lastSyncedAt: string | null;
   lastError: string | null;
   updatedAt: string;

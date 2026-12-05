@@ -54,6 +54,7 @@ import { Route as AuthenticatedSuperAdminUsersRouteImport } from './routes/_auth
 import { Route as AuthenticatedTestingIndexRouteImport } from './routes/_authenticated/testing.index'
 import { Route as AuthenticatedTestingProjectIdRouteImport } from './routes/_authenticated/testing.$projectId'
 import { Route as AuthenticatedWorkspaceSlugRouteImport } from './routes/_authenticated/workspace.$slug'
+import { Route as ApiGithubCallbackRouteImport } from './routes/api/github/callback'
 import { Route as ApiMcpPlatformRouteImport } from './routes/api/mcp.platform'
 import { Route as AuthenticatedSuperAdminWorkspacesIndexRouteImport } from './routes/_authenticated/super-admin/workspaces.index'
 import { Route as AuthenticatedSuperAdminWorkspacesWorkspaceIdRouteImport } from './routes/_authenticated/super-admin/workspaces.$workspaceId'
@@ -302,6 +303,11 @@ const AuthenticatedWorkspaceSlugRoute =
     path: '/workspace/$slug',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const ApiGithubCallbackRoute = ApiGithubCallbackRouteImport.update({
+  id: '/api/github/callback',
+  path: '/api/github/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiMcpPlatformRoute = ApiMcpPlatformRouteImport.update({
   id: '/platform',
   path: '/platform',
@@ -360,6 +366,7 @@ export interface FileRoutesByFullPath {
   '/super-admin/users': typeof AuthenticatedSuperAdminUsersRoute
   '/testing/$projectId': typeof AuthenticatedTestingProjectIdRoute
   '/workspace/$slug': typeof AuthenticatedWorkspaceSlugRoute
+  '/api/github/callback': typeof ApiGithubCallbackRoute
   '/api/mcp/platform': typeof ApiMcpPlatformRoute
   '/ai/': typeof AuthenticatedAiIndexRoute
   '/projects/': typeof AuthenticatedProjectsIndexRoute
@@ -405,6 +412,7 @@ export interface FileRoutesByTo {
   '/super-admin/users': typeof AuthenticatedSuperAdminUsersRoute
   '/testing/$projectId': typeof AuthenticatedTestingProjectIdRoute
   '/workspace/$slug': typeof AuthenticatedWorkspaceSlugRoute
+  '/api/github/callback': typeof ApiGithubCallbackRoute
   '/api/mcp/platform': typeof ApiMcpPlatformRoute
   '/ai': typeof AuthenticatedAiIndexRoute
   '/projects': typeof AuthenticatedProjectsIndexRoute
@@ -456,6 +464,7 @@ export interface FileRoutesById {
   '/_authenticated/super-admin/users': typeof AuthenticatedSuperAdminUsersRoute
   '/_authenticated/testing/$projectId': typeof AuthenticatedTestingProjectIdRoute
   '/_authenticated/workspace/$slug': typeof AuthenticatedWorkspaceSlugRoute
+  '/api/github/callback': typeof ApiGithubCallbackRoute
   '/api/mcp/platform': typeof ApiMcpPlatformRoute
   '/_authenticated/ai/': typeof AuthenticatedAiIndexRoute
   '/_authenticated/projects/': typeof AuthenticatedProjectsIndexRoute
@@ -507,6 +516,7 @@ export interface FileRouteTypes {
     | '/super-admin/users'
     | '/testing/$projectId'
     | '/workspace/$slug'
+    | '/api/github/callback'
     | '/api/mcp/platform'
     | '/ai/'
     | '/projects/'
@@ -552,6 +562,7 @@ export interface FileRouteTypes {
     | '/super-admin/users'
     | '/testing/$projectId'
     | '/workspace/$slug'
+    | '/api/github/callback'
     | '/api/mcp/platform'
     | '/ai'
     | '/projects'
@@ -602,6 +613,7 @@ export interface FileRouteTypes {
     | '/_authenticated/super-admin/users'
     | '/_authenticated/testing/$projectId'
     | '/_authenticated/workspace/$slug'
+    | '/api/github/callback'
     | '/api/mcp/platform'
     | '/_authenticated/ai/'
     | '/_authenticated/projects/'
@@ -621,6 +633,7 @@ export interface RootRouteChildren {
   ApiMcpRoute: typeof ApiMcpRouteWithChildren
   ApiSttRoute: typeof ApiSttRoute
   ApiTtsRoute: typeof ApiTtsRoute
+  ApiGithubCallbackRoute: typeof ApiGithubCallbackRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -940,6 +953,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWorkspaceSlugRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/github/callback': {
+      id: '/api/github/callback'
+      path: '/api/github/callback'
+      fullPath: '/api/github/callback'
+      preLoaderRoute: typeof ApiGithubCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/mcp/platform': {
       id: '/api/mcp/platform'
       path: '/platform'
@@ -1117,6 +1137,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiMcpRoute: ApiMcpRouteWithChildren,
   ApiSttRoute: ApiSttRoute,
   ApiTtsRoute: ApiTtsRoute,
+  ApiGithubCallbackRoute: ApiGithubCallbackRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
