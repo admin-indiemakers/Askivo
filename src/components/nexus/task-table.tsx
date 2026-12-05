@@ -347,6 +347,11 @@ export function TaskTable({
       }
     };
     r = [...r].sort((a, b) => {
+      if (!(sort.k === "status" && sort.dir === -1)) {
+        const aDone = a.status === "done" ? 1 : 0;
+        const bDone = b.status === "done" ? 1 : 0;
+        if (aDone !== bDone) return aDone - bDone;
+      }
       const x = val(a)!,
         y = val(b)!;
       return (x > y ? 1 : x < y ? -1 : 0) * sort.dir;
