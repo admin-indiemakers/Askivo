@@ -75,7 +75,13 @@ function ProjectPage() {
       </Panel>
     );
   const s = projectStats(p, state.tasks);
-  const members = p.memberIds.map((id) => memberById(state, id)!).filter(Boolean);
+  const projectMemberIds = Array.from(
+    new Set([
+      ...p.memberIds,
+      ...s.tasks.map((t) => t.assigneeId).filter((id): id is string => Boolean(id)),
+    ]),
+  );
+  const members = projectMemberIds.map((id) => memberById(state, id)!).filter(Boolean);
   const chart = STATUSES.map((st) => ({
     name: st.label,
     count: s.tasks.filter((t) => t.status === st.id).length,

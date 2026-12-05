@@ -234,7 +234,7 @@ export async function createTask(ctx: OpsContext, input: CreateTaskInput): Promi
   if (!ctx.meId) return fail("Your account isn’t linked to a team member yet.");
   if (!canAssignTo(ctx.role, ctx.meId, input.assigneeId))
     return fail("Only admins and project managers can assign tasks to other people.");
-  let projQ = ctx.sb.from("projects").select("id, name").eq("id", input.projectId);
+  let projQ = ctx.sb.from("projects").select("id, name, member_ids").eq("id", input.projectId);
   if (ctx.workspaceId) projQ = projQ.eq("workspace_id", ctx.workspaceId);
   const { data: project } = await projQ.maybeSingle();
   if (!project) return fail(`Project ${input.projectId} does not exist.`);
@@ -266,6 +266,10 @@ export async function createTask(ctx: OpsContext, input: CreateTaskInput): Promi
     .single();
   if (error || !data) return fail(error?.message ?? "The database did not confirm the new task.");
   const task = toTask(data);
+  if (task.assigneeId && !((project.member_ids ?? []) as string[]).includes(task.assigneeId)) {
+    const nextMembers = [...((project.member_ids ?? []) as string[]), task.assigneeId];
+    await ctx.sb.from("projects").update({ member_ids: nextMembers }).eq("id", project.id);
+  }
   const who = await memberName(ctx, task.assigneeId);
   await logAi(
     ctx,
@@ -401,6 +405,8 @@ export interface ProjectChange {
   deadline?: string | null;
   color?: string | null;
   icon?: string | null;
+  addMembers?: string[] | null;
+  removeMembers?: string[] | null;
 }
 
 export async function updateProjectOp(ctx: OpsContext, c: ProjectChange): Promise<OpResult<Project>> {
@@ -484,6 +490,49 @@ export async function updateProjectOp(ctx: OpsContext, c: ProjectChange): Promis
   } else if (c.color) {
     patch.color = existingIcon ? `${newBaseColor}|${existingIcon}` : newBaseColor;
     changesSummary.push(`color to ${newBaseColor}`);
+  }
+
+  if ((c.addMembers && c.addMembers.length > 0) || (c.removeMembers && c.removeMembers.length > 0)) {
+    let memQ = ctx.sb.from("members").select("id, name, email");
+    if (ctx.workspaceId) memQ = memQ.eq("workspace_id", ctx.workspaceId);
+    const { data: wsMembers } = await memQ;
+    const resolveMemberId = (token: string): string | null => {
+      const q = token.trim().toLowerCase();
+      if (!q) return null;
+      const found = (wsMembers ?? []).find(
+        (m) =>
+          m.id.toLowerCase() === q ||
+          (m.email ?? "").toLowerCase() === q ||
+          m.name.toLowerCase() === q ||
+          m.name.toLowerCase().includes(q),
+      );
+      return found?.id ?? null;
+    };
+
+    const currentSet = new Set<string>((prjRow.member_ids ?? []) as string[]);
+    const addedNames: string[] = [];
+    const removedNames: string[] = [];
+
+    for (const token of c.addMembers ?? []) {
+      const id = resolveMemberId(token);
+      if (id && !currentSet.has(id)) {
+        currentSet.add(id);
+        const m = (wsMembers ?? []).find((x) => x.id === id);
+        if (m) addedNames.push(m.name);
+      }
+    }
+    for (const token of c.removeMembers ?? []) {
+      const id = resolveMemberId(token);
+      if (id && currentSet.has(id)) {
+        currentSet.delete(id);
+        const m = (wsMembers ?? []).find((x) => x.id === id);
+        if (m) removedNames.push(m.name);
+      }
+    }
+
+    patch.member_ids = Array.from(currentSet);
+    if (addedNames.length > 0) changesSummary.push(`added ${addedNames.join(", ")}`);
+    if (removedNames.length > 0) changesSummary.push(`removed ${removedNames.join(", ")}`);
   }
 
   const { data: updated, error } = await ctx.sb
