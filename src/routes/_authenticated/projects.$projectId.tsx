@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { format, formatDistanceToNow, parseISO } from "date-fns";
-import { Bot, Camera, MoreHorizontal, Plus, Share2 } from "lucide-react";
+import { Bot, Camera, Download, ExternalLink, FileText, MoreHorizontal, Plus, Share2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -391,10 +391,137 @@ function ProjectPage() {
         </TabsContent>
         <TabsContent value="files">
           <Panel>
-            <Empty
-              title="No files yet"
-              hint="File storage isn’t connected yet. Documents linked to this project appear on the Documents page."
-            />
+            {(() => {
+              const projectDocs = state.docs.filter((d) => d.projectId === p.id);
+              const formatBytes = (bytes?: number) => {
+                if (!bytes) return null;
+                if (bytes < 1024) return `${bytes} B`;
+                if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+                return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+              };
+              const handleOpenFile = async (filePath: string) => {
+                const { data, error } = await supabase.storage
+                  .from("workspace-docs")
+                  .createSignedUrl(filePath, 60 * 60);
+                if (error || !data?.signedUrl) {
+                  toast.error("Failed to open file");
+                  return;
+                }
+                window.open(data.signedUrl, "_blank", "noopener,noreferrer");
+              };
+              const handleDownloadDoc = async (doc: (typeof projectDocs)[number]) => {
+                if (doc.filePath) {
+                  const downloadName = doc.fileName || doc.title;
+                  const { data, error } = await supabase.storage
+                    .from("workspace-docs")
+                    .createSignedUrl(doc.filePath, 60 * 60, { download: downloadName });
+                  if (error || !data?.signedUrl) {
+                    toast.error("Failed to download file");
+                    return;
+                  }
+                  const a = document.createElement("a");
+                  a.href = data.signedUrl;
+                  a.download = downloadName;
+                  a.click();
+                  return;
+                }
+                const blob = new Blob([`# ${doc.title}\n\n${doc.body || ""}`], {
+                  type: "text/markdown;charset=utf-8",
+                });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `${doc.title.replace(/[^a-z0-9-_]+/gi, "-").toLowerCase() || "document"}.md`;
+                a.click();
+                URL.revokeObjectURL(url);
+              };
+
+              if (projectDocs.length === 0) {
+                return (
+                  <div className="flex flex-col items-center">
+                    <Empty
+                      title="No files yet"
+                      hint="Documents and uploaded files linked to this project will appear here."
+                    />
+                    <Link to="/documents" className="mb-6">
+                      <Button variant="outline" size="sm">
+                        Go to Documents
+                      </Button>
+                    </Link>
+                  </div>
+                );
+              }
+
+              return (
+                <div className="divide-y divide-[var(--hairline)]">
+                  <div className="flex items-center justify-between px-4 py-3">
+                    <span className="text-[12px] text-[var(--ink-3)]">
+                      {projectDocs.length} {projectDocs.length === 1 ? "document" : "documents"} linked to this project
+                    </span>
+                    <Link to="/documents">
+                      <Button variant="ghost" size="sm">
+                        View in Documents
+                      </Button>
+                    </Link>
+                  </div>
+                  {projectDocs.map((doc) => {
+                    const author = state.members.find((m) => m.id === doc.authorId);
+                    const sizeLabel = formatBytes(doc.fileSize);
+                    const updatedLabel = doc.updatedAt
+                      ? formatDistanceToNow(parseISO(doc.updatedAt), { addSuffix: true })
+                      : null;
+
+                    return (
+                      <div
+                        key={doc.id}
+                        className="flex items-center justify-between gap-4 px-4 py-3 hover:bg-[var(--surface-2)]/50 transition-colors"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--hairline)] bg-[var(--surface-2)] text-[var(--ink-2)]">
+                            <FileText className="h-4 w-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="truncate text-[13px] font-medium text-[var(--ink)]">
+                              {doc.fileName || doc.title}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--ink-3)]">
+                              {author && (
+                                <span className="inline-flex items-center gap-1">
+                                  <MemberAvatar member={author} size="xs" />
+                                  <span>{author.name}</span>
+                                </span>
+                              )}
+                              {sizeLabel && <span>· {sizeLabel}</span>}
+                              {updatedLabel && <span>· Updated {updatedLabel}</span>}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          {doc.filePath && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleOpenFile(doc.filePath!)}
+                            >
+                              <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
+                              Open
+                            </Button>
+                          )}
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleDownloadDoc(doc)}
+                          >
+                            <Download className="mr-1.5 h-3.5 w-3.5" />
+                            Download
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </Panel>
         </TabsContent>
         <TabsContent value="activity">
